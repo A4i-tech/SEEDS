@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Box,
   Container,
@@ -16,6 +16,7 @@ import { showToast } from "../utils/toast";
 import { isLocalStorageAvailable } from "../utils/authHelpers";
 import { isValidPhoneNumber } from "../utils/phoneUtils";
 import { useAuthContext } from "../contexts/AuthContext";
+import { fetchTTSPrompt } from "../services/voiceCommandService";
 
 const getLoginErrorMessage = (error) => {
   if (error.status === 401) {
@@ -36,6 +37,19 @@ function Login() {
   const [formError, setFormError] = useState("");
   const [phoneNumber, setPhoneNumber] = useState("");
   const [password, setPassword] = useState("");
+  const welcomeAudioRef = useRef(null);
+
+  // Pre-fetch welcome audio so it's ready to play the instant login succeeds
+  useEffect(() => {
+    (async () => {
+      try {
+        const { audioBase64 } = await fetchTTSPrompt("welcome");
+        if (audioBase64) {
+          welcomeAudioRef.current = new Audio(`data:audio/mp3;base64,${audioBase64}`);
+        }
+      } catch (_) { /* ignore - TTS is non-blocking */ }
+    })();
+  }, []);
 
   useEffect(() => clearLoginError, [clearLoginError]);
 
@@ -68,6 +82,10 @@ function Login() {
       return;
     }
     showToast.success("Login successful!");
+    if (welcomeAudioRef.current && !sessionStorage.getItem("seeds_welcomed")) {
+      sessionStorage.setItem("seeds_welcomed", "1");
+      welcomeAudioRef.current.play().catch(() => {});
+    }
     navigate.goToClassroom();
   };
 
