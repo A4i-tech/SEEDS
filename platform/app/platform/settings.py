@@ -101,6 +101,11 @@ class Settings(BaseSettings):
     transcription_model: str = "whisper-1"
     embedding_model: str = "text-embedding-3-small"
 
+    @field_validator("openai_base_url", "transcription_base_url", "embedding_base_url", mode="before")
+    @classmethod
+    def _empty_urls_to_none(cls, v: object) -> object:
+        return None if isinstance(v, str) and not v.strip() else v
+
     mistral_ocr_api_key: str = Field(default="", repr=False)
     mistral_ocr_endpoint: str = ""
     mistral_ocr_model: str = ""
