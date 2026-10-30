@@ -95,9 +95,9 @@ class Settings(BaseSettings):
 
     openai_api_key: str = Field(default="", repr=False)
     openai_org_id: str = ""
-    openai_base_url: str = ""
-    transcription_base_url: str = ""
-    embedding_base_url: str = ""
+    openai_base_url: str | None = None
+    transcription_base_url: str | None = None
+    embedding_base_url: str | None = None
     transcription_model: str = "whisper-1"
     embedding_model: str = "text-embedding-3-small"
 
@@ -203,12 +203,6 @@ class Settings(BaseSettings):
                 "AZURE_TRANSLATION_KEY and TTS_REGION are required when TRANSLATION_PROVIDER "
                 "is 'azure'. Set both, or set TRANSLATION_PROVIDER to 'openai'."
             )
-        return self
-
-    @model_validator(mode="after")
-    def _default_base_urls(self) -> Settings:
-        self.transcription_base_url = self.transcription_base_url or self.openai_base_url
-        self.embedding_base_url = self.embedding_base_url or self.openai_base_url
         return self
 
     @property
