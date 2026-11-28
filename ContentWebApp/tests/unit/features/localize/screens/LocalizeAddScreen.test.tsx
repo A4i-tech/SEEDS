@@ -199,32 +199,30 @@ describe('LocalizeAddScreen', () => {
       expect(vi.mocked(updateSite).mock.calls[0][1].name).toBe('')
     })
 
-    it('requires a language', async () => {
+    it('pauses a site that has no languages', async () => {
       vi.mocked(listSites).mockResolvedValue([site([])])
+      vi.mocked(updateSite).mockResolvedValue(site([]))
       renderWithProviders(<LocalizeAddScreen />)
       await screen.findByRole('checkbox', { name: 'Hindi' })
-      fireEvent.click(await screen.findByRole('button', { name: 'Save changes' }))
-      expect(await screen.findByText('Select at least one language.')).toBeInTheDocument()
-      expect(updateSite).not.toHaveBeenCalled()
+      fireEvent.mouseDown(screen.getByRole('combobox', { name: /Site status/ }))
+      fireEvent.click(await screen.findByRole('option', { name: 'Inactive', hidden: true }))
+      fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+      await waitFor(() => expect(updateSite).toHaveBeenCalled())
+      expect(vi.mocked(updateSite).mock.calls[0][1]).toMatchObject({ status: 'Inactive', languages: [] })
+      expect(screen.queryByText('Select at least one language.')).toBeNull()
     })
 
-    it('sends only languages that are still available', async () => {
+    it('keeps saved languages that are missing from the loaded list', async () => {
       vi.mocked(listSites).mockResolvedValue([site(['hi', 'xx'])])
-      vi.mocked(updateSite).mockResolvedValue(site(['hi']))
+      vi.mocked(updateSite).mockResolvedValue(site(['hi', 'xx']))
       renderWithProviders(<LocalizeAddScreen />)
       await screen.findByRole('checkbox', { name: 'Hindi' })
       fireEvent.click(await screen.findByRole('button', { name: 'Save changes' }))
       await waitFor(() => expect(updateSite).toHaveBeenCalled())
-      expect(vi.mocked(updateSite).mock.calls[0][1].languages).toEqual([{ code: 'hi', enabled: true }])
-    })
-
-    it('blocks saving when no selected language is still available', async () => {
-      vi.mocked(listSites).mockResolvedValue([site(['xx'])])
-      renderWithProviders(<LocalizeAddScreen />)
-      await screen.findByRole('checkbox', { name: 'Hindi' })
-      fireEvent.click(await screen.findByRole('button', { name: 'Save changes' }))
-      expect(await screen.findByText('Select at least one language.')).toBeInTheDocument()
-      expect(updateSite).not.toHaveBeenCalled()
+      expect(vi.mocked(updateSite).mock.calls[0][1].languages).toEqual([
+        { code: 'hi', enabled: true },
+        { code: 'xx', enabled: true },
+      ])
     })
   })
 

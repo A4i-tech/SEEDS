@@ -39,8 +39,7 @@ function SiteForm({ site }: { site: SiteDraft }) {
   });
 
   const handleSave = form.onSubmit(({ name, domain, status, codes }) => {
-    const validCodes = codes.filter((code) => languages.some((lang) => lang.code === code));
-    if (validCodes.length === 0) {
+    if (!edit && codes.length === 0) {
       form.setFieldError('codes', t('localize.languageRequired'));
       return;
     }
@@ -49,7 +48,7 @@ function SiteForm({ site }: { site: SiteDraft }) {
       domain: cleanDomain,
       name: name.trim() || (edit ? '' : deriveNameFromDomain(cleanDomain)),
       status,
-      languages: validCodes.map((code) => ({ code, enabled: true })),
+      languages: codes.map((code) => ({ code, enabled: true })),
     };
     const onSuccess = () => void navigate({ to: '/localize' });
     if (edit) update({ id: site.id, fields }, { onSuccess });
