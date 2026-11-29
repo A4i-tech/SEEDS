@@ -277,6 +277,7 @@ class TestLifespan:
             "TranslationRepository": _patch_repo(monkeypatch, "app.repositories.translation_repository", "TranslationRepository"),
             "TranslationVersionRepository": _patch_repo(monkeypatch, "app.repositories.translation_version_repository", "TranslationVersionRepository"),
             "TranslationAuditRepository": _patch_repo(monkeypatch, "app.repositories.translation_audit_repository", "TranslationAuditRepository"),
+            "TranslationRuleRepository": _patch_repo(monkeypatch, "app.repositories.translation_rule_repository", "TranslationRuleRepository"),
             "IntegrationClientRepository": _patch_repo(monkeypatch, "app.repositories.integration_client_repository", "IntegrationClientRepository"),
             "IntegrationTokenRepository": _patch_repo(monkeypatch, "app.repositories.integration_token_repository", "IntegrationTokenRepository"),
             "UserRefreshTokenRepository": _patch_repo(monkeypatch, "app.repositories.user_refresh_token_repository", "UserRefreshTokenRepository"),
