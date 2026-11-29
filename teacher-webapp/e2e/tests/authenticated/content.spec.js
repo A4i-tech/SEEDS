@@ -3,7 +3,7 @@ const { test, expect } = require('@playwright/test');
 const { ClassroomListPage } = require('../../pages/ClassroomListPage');
 const { ContentDrawerPage } = require('../../pages/ContentDrawerPage');
 const { ContentDetailsPage } = require('../../pages/ContentDetailsPage');
-const { openLibraryOrSkip } = require('../../fixtures/classroomHelpers');
+const { openLibrary } = require('../../fixtures/classroomHelpers');
 
 const readCards = (page) =>
   page
@@ -29,11 +29,10 @@ test('TC-TCONT-001 Content Library opens from classrooms page and lists content'
 test('TC-TCONT-002 filtering the Content Library by type shows only matching content', async ({ page }) => {
   const contentDrawerPage = new ContentDrawerPage(page);
 
-  await openLibraryOrSkip(page);
+  await openLibrary(page);
 
   const typeTabs = contentDrawerPage.filterGroup.getByRole('button').filter({ hasNotText: 'All' });
-  const hasTypeTab = (await typeTabs.count()) > 0;
-  test.skip(!hasTypeTab, 'Only a single content type is available for this tenant; no type filter to test');
+  expect(await typeTabs.count(), 'Only one content type in the E2E tenant; seed content of at least two types to run TC-TCONT-002').toBeGreaterThan(0);
   const filterTab = typeTabs.first();
 
   const typeLabel = (await filterTab.innerText()).trim().toUpperCase();
@@ -53,11 +52,10 @@ test('TC-TCONT-002 filtering the Content Library by type shows only matching con
 test('TC-TCONT-003 selecting the "All" filter resets the content list', async ({ page }) => {
   const contentDrawerPage = new ContentDrawerPage(page);
 
-  await openLibraryOrSkip(page);
+  await openLibrary(page);
 
   const typeTabs = contentDrawerPage.filterGroup.getByRole('button').filter({ hasNotText: 'All' });
-  const hasTypeTab = (await typeTabs.count()) > 0;
-  test.skip(!hasTypeTab, 'No type filter tabs available for this tenant');
+  expect(await typeTabs.count(), 'Only one content type in the E2E tenant; seed content of at least two types to run TC-TCONT-003').toBeGreaterThan(0);
 
   const filterTab = typeTabs.first();
   const typeLabel = (await filterTab.innerText()).trim().toUpperCase();
@@ -75,7 +73,7 @@ test('TC-TCONT-003 selecting the "All" filter resets the content list', async ({
 test('TC-TCONT-004 searching the Content Library narrows the list to matching items', async ({ page }) => {
   const contentDrawerPage = new ContentDrawerPage(page);
 
-  await openLibraryOrSkip(page);
+  await openLibrary(page);
 
   const title = (await contentDrawerPage.firstContentItem().innerText()).trim();
   const searchTerm = title.slice(0, Math.max(3, Math.floor(title.length / 2)));
@@ -106,10 +104,9 @@ test('TC-TCONT-005 searching the Content Library with no matches shows an empty 
 test('TC-TCONT-006 Load more appends additional content items', async ({ page }) => {
   const contentDrawerPage = new ContentDrawerPage(page);
 
-  await openLibraryOrSkip(page);
+  await openLibrary(page);
 
-  const hasLoadMore = await contentDrawerPage.loadMoreButton.isVisible().catch(() => false);
-  test.skip(!hasLoadMore, 'Content list fits on a single page for this tenant; Load more is not available');
+  await expect(contentDrawerPage.loadMoreButton, 'Content Library fits on one page; seed more than one page of content to run TC-TCONT-006').toBeVisible();
 
   const items = page.locator('[role="presentation"] .MuiTypography-body2');
   const beforeCount = await items.count();
@@ -128,7 +125,7 @@ test('TC-TCONT-006 Load more appends additional content items', async ({ page })
 test('TC-TCONT-007 opening a content item plays it with the correct title and duration', async ({ page }) => {
   const contentDrawerPage = new ContentDrawerPage(page);
 
-  await openLibraryOrSkip(page);
+  await openLibrary(page);
 
   const title = (await contentDrawerPage.firstContentItem().innerText()).trim();
 
@@ -151,7 +148,7 @@ test('TC-TCONT-007 opening a content item plays it with the correct title and du
 test('TC-TCONT-008 pausing and resuming playback keeps position', async ({ page }) => {
   const contentDrawerPage = new ContentDrawerPage(page);
 
-  await openLibraryOrSkip(page);
+  await openLibrary(page);
 
   const title = (await contentDrawerPage.firstContentItem().innerText()).trim();
   await contentDrawerPage.playContent(title);
@@ -186,7 +183,7 @@ test('TC-TCONT-008 pausing and resuming playback keeps position', async ({ page 
 test('TC-TCONT-009 rewind control moves playback position back', async ({ page }) => {
   const contentDrawerPage = new ContentDrawerPage(page);
 
-  await openLibraryOrSkip(page);
+  await openLibrary(page);
 
   const title = (await contentDrawerPage.firstContentItem().innerText()).trim();
   await contentDrawerPage.playContent(title);
@@ -209,7 +206,7 @@ test('TC-TCONT-009 rewind control moves playback position back', async ({ page }
 test('TC-TCONT-010 selecting a playback speed changes the audio playback rate', async ({ page }) => {
   const contentDrawerPage = new ContentDrawerPage(page);
 
-  await openLibraryOrSkip(page);
+  await openLibrary(page);
 
   const title = (await contentDrawerPage.firstContentItem().innerText()).trim();
   await contentDrawerPage.playContent(title);
@@ -250,7 +247,7 @@ test('TC-TCONT-011 closing the Content Library closes the dialog', async ({ page
 test('REG-594-TITLE [#594 regression] content details page title matches the API response', async ({ page }) => {
   const contentDrawerPage = new ContentDrawerPage(page);
 
-  await openLibraryOrSkip(page);
+  await openLibrary(page);
 
   const title = (await contentDrawerPage.firstContentItem().innerText()).trim();
 

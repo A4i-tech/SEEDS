@@ -1,7 +1,7 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
 const { uniqueClassroomName } = require('../../fixtures/instances');
-const { createClassroomWithStudents, openLibraryOrSkip, cleanupClassrooms, registerClassroomForCleanup } = require('../../fixtures/classroomHelpers');
+const { createClassroomWithStudents, openLibrary, cleanupClassrooms, registerClassroomForCleanup } = require('../../fixtures/classroomHelpers');
 const { ClassroomListPage } = require('../../pages/ClassroomListPage');
 const { ClassroomFormPage } = require('../../pages/ClassroomFormPage');
 const { ClassroomDetailPage } = require('../../pages/ClassroomDetailPage');
@@ -59,7 +59,7 @@ test('TC-TNEG-004 selecting content shows an error when the audio URL fetch fail
   await page.route('**/content/sasUrl*', (route) => route.fulfill({ status: 500, body: 'error' }));
 
   const contentDrawerPage = new ContentDrawerPage(page);
-  await openLibraryOrSkip(page);
+  await openLibrary(page);
 
   const title = (await contentDrawerPage.firstContentItem().innerText()).trim();
   await contentDrawerPage.playContent(title);
@@ -105,9 +105,9 @@ test('TC-TNEG-006 content library pagination does not issue an extra fetch past 
   });
 
   const firstResponse = page.waitForResponse((res) => isContentList(res.request()));
-  await openLibraryOrSkip(page);
+  await openLibrary(page);
   let { pagination } = await (await firstResponse).json();
-  test.skip(!pagination.has_more, 'Content Library has only a single page for this tenant; no pagination to verify');
+  expect(pagination.has_more, 'Content Library fits on one page; seed more than one page of content to run TC-TNEG-006').toBe(true);
 
   let pages = 1;
   while (pagination.has_more) {

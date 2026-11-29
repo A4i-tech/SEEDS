@@ -78,14 +78,29 @@ jobs:
 
       - name: Verify tests actually ran
         if: always()
+        env:
+          E2E_INSTANCE: ${{ inputs.e2e_instance }}
+          E2E_TEACHER_PHONE: ${{ secrets.E2E_TEACHER_PHONE }}
+          E2E_TEACHER_PASSWORD: ${{ secrets.E2E_TEACHER_PASSWORD }}
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/e2e-list.json
         run: |
+          npx playwright test --list --reporter=json
           node -e "
-            const r = require('./e2e-results.json');
-            const tests = [];
-            const walk = (s) => { (s.specs || []).forEach((sp) => tests.push(...sp.tests)); (s.suites || []).forEach(walk); };
-            r.suites.forEach(walk);
-            const ran = tests.filter((t) => t.projectName === 'chromium-teacher-authenticated' && t.status !== 'skipped').length;
-            if (!ran) { console.error('No authenticated tests ran.'); process.exit(1); }
+            const { stats } = require('./e2e-results.json');
+            const counts = ['expected', 'unexpected', 'flaky', 'skipped'].map((k) => stats?.[k]);
+            if (!counts.every((n) => Number.isInteger(n) && n >= 0)) {
+              console.error('e2e-results.json has invalid stats: ' + JSON.stringify(stats));
+              process.exit(1);
+            }
+            const [expected, unexpected, flaky, skipped] = counts;
+            const ran = expected + unexpected + flaky;
+            const listed = [];
+            const walk = (s) => { (s.specs || []).forEach((sp) => listed.push(...sp.tests)); (s.suites || []).forEach(walk); };
+            require(process.env.PLAYWRIGHT_JSON_OUTPUT_NAME).suites.forEach(walk);
+            if (skipped || !ran || ran !== listed.length) {
+              console.error(skipped + ' skipped, ' + ran + ' of ' + listed.length + ' listed tests ran. Every E2E test must run.');
+              process.exit(1);
+            }
           "
 
       - name: Upload Playwright report

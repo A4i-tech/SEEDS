@@ -1,5 +1,5 @@
 // @ts-check
-const { test, expect } = require('@playwright/test');
+const { expect } = require('@playwright/test');
 const { uniqueClassroomName } = require('./instances');
 const { ClassroomListPage } = require('../pages/ClassroomListPage');
 const { ClassroomFormPage } = require('../pages/ClassroomFormPage');
@@ -48,7 +48,7 @@ function registerClassroomForCleanup(name) {
   classroomsToCleanup.push(name);
 }
 
-async function openLibraryOrSkip(page) {
+async function openLibrary(page) {
   const classroomListPage = new ClassroomListPage(page);
   const contentDrawerPage = new ContentDrawerPage(page);
   await classroomListPage.goto();
@@ -58,7 +58,7 @@ async function openLibraryOrSkip(page) {
   ]);
   await contentDrawerPage.searchInput.waitFor();
   const body = await response.json();
-  test.skip(body.data.length === 0, 'No content available in the library for this tenant');
+  expect(body.data.length, 'No content in the library for the E2E tenant; seed at least one content item').toBeGreaterThan(0);
   await expect(contentDrawerPage.firstContentItem()).toBeVisible({ timeout: 10000 });
 }
 
@@ -66,5 +66,5 @@ module.exports = {
   createClassroomWithStudents,
   cleanupClassrooms,
   registerClassroomForCleanup,
-  openLibraryOrSkip,
+  openLibrary,
 };

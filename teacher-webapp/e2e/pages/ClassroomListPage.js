@@ -15,7 +15,7 @@ class ClassroomListPage {
   }
 
   classroomCard(name) {
-    return this.page.locator('.MuiCard-root', { hasText: name });
+    return this.page.locator('.MuiCard-root').filter({ has: this.page.getByRole('heading', { name, exact: true }) });
   }
 
   async openCreate() {

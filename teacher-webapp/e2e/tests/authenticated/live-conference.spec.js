@@ -52,7 +52,7 @@ test('TC-TCONF-003 Start Conference button is disabled until a student is select
   await expect(classroomDetailPage.startConferenceButton).toBeEnabled();
 });
 
-test('TC-TCONF-START starting a conference against the real backend reaches the call screen', async ({ page }) => {
+test('TC-TCONF-START Start Conference creates a conference on the real backend and opens the call screen without starting the call', async ({ page }) => {
   const classroomListPage = new ClassroomListPage(page);
   const classroomDetailPage = new ClassroomDetailPage(page);
   const { name, studentNames } = await createClassroomWithStudents(page, 1);
