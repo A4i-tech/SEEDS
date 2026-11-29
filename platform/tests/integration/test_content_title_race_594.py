@@ -69,7 +69,9 @@ async def test_job_completion_does_not_overwrite_concurrent_title_edit(mock_db):
     )
 
     mock_blob = MagicMock()
-    mock_blob.download_from_url = AsyncMock(return_value=b"fake_audio_data_12345")
+    mock_blob.download_from_url_to_file = AsyncMock(
+        side_effect=lambda url, path: path.write_bytes(b"fake_audio_data_12345")
+    )
     mock_blob.upload_file = AsyncMock(
         return_value="https://myaccount.blob.core.windows.net/output-container/test.wav"
     )
