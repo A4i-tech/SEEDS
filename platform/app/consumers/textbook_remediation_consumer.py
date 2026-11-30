@@ -123,7 +123,7 @@ async def _upload_source_pages(blob_provider: BlobStorageProvider, job_id: str, 
     # pdfium is not thread-safe, so every call goes through omni-ingest's single pdfium thread
     doc = await loop.run_in_executor(PDFIUM, pdfium.PdfDocument, pdf)
     try:
-        page_count = len(doc)
+        page_count = await loop.run_in_executor(PDFIUM, len, doc)
         for page_index in range(page_count):
             try:
                 data = await loop.run_in_executor(PDFIUM, _render_page_jpeg, doc, page_index)
