@@ -154,46 +154,54 @@ async def _transcode_to_wav(input_path: str, output_path: str) -> None:
     logger.info("ffmpeg: completed %s", output_path)
 
 
-async def _apply_atempo(input_bytes: bytes, speed: float, content_id: str, ext: str) -> bytes:
-    fmt = ext.lstrip(".")
-    cmd = ["ffmpeg", "-y", "-f", fmt, "-i", "pipe:0", "-filter:a", f"atempo={speed}", "-f", fmt, "pipe:1"]
+async def _apply_atempo(input_path: str, output_path: str, speed: float, content_id: str) -> None:
+    _validate_temp_path(input_path)
+    _validate_temp_path(output_path)
+    cmd = ["ffmpeg", "-nostdin", "-y", "-i", input_path, "-filter:a", f"atempo={speed}", output_path]
 
     logger.info("ffmpeg: generating speed variant %sx for content_id=%s", speed, content_id)
 
     proc = await asyncio.create_subprocess_exec(  # nosec B603 — list form, no shell=True
         *cmd,
-        stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
     try:
         stdout, stderr = await asyncio.wait_for(
-            proc.communicate(input_bytes), timeout=FFMPEG_TIMEOUT_SECONDS
+            proc.communicate(), timeout=FFMPEG_TIMEOUT_SECONDS
         )
     except TimeoutError as exc:
         proc.kill()
         await proc.wait()
         raise subprocess.TimeoutExpired(cmd, FFMPEG_TIMEOUT_SECONDS) from exc
+    except asyncio.CancelledError:
+        proc.kill()
+        await proc.wait()
+        raise
 
     if proc.returncode != 0:
         raise subprocess.CalledProcessError(proc.returncode, cmd, output=stdout, stderr=stderr)
 
-    return stdout
 
-
-async def _generate_speed_variants(input_bytes: bytes, content_id: str, ext: str) -> dict[float, bytes]:
-    variants: dict[float, bytes] = {}
-    for speed in SUPPORTED_SPEEDS:
-        if speed == 1.0:
-            continue
-        try:
-            variants[speed] = await _apply_atempo(input_bytes, speed, content_id, ext)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning(
-                "content_job: failed to generate %sx speed variant for content_id=%s — %s: %s",
-                speed, content_id, type(exc).__name__, exc,
-                exc_info=exc,
-            )
+async def _generate_speed_variants(input_path: str, content_id: str) -> dict[float, str]:
+    variants: dict[float, str] = {}
+    try:
+        for speed in SUPPORTED_SPEEDS:
+            if speed == 1.0:
+                continue
+            variants[speed] = _make_temp_output_path(content_id)
+            try:
+                await _apply_atempo(input_path, variants[speed], speed, content_id)
+            except Exception as exc:  # noqa: BLE001
+                _cleanup_temp_files(variants.pop(speed))
+                logger.warning(
+                    "content_job: failed to generate %sx speed variant for content_id=%s — %s: %s",
+                    speed, content_id, type(exc).__name__, exc,
+                    exc_info=exc,
+                )
+    except BaseException:
+        _cleanup_temp_files(*variants.values())
+        raise
     return variants
 
 
@@ -294,13 +302,17 @@ async def _process_audio_item(
             new_url = await blob_provider.upload_file("output-container", wav_blob_name, fh, "audio/wav")
 
         # Pitch-preserving speed variants (see #577)
-        variants = await _generate_speed_variants(transcoded, content_id, ".wav")
-        for speed, variant_bytes in variants.items():
-            variant_blob_name = _variant_blob_name(wav_blob_name, speed)
-            try:
-                await blob_provider.upload_file("output-container", variant_blob_name, variant_bytes, "audio/wav")
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("content_job: %sx variant upload failed content_id=%s — %s", speed, content_id, exc)
+        variants = await _generate_speed_variants(output_path, content_id)
+        try:
+            for speed, variant_path in variants.items():
+                variant_blob_name = _variant_blob_name(wav_blob_name, speed)
+                try:
+                    with open(variant_path, "rb") as fh:
+                        await blob_provider.upload_file("output-container", variant_blob_name, fh, "audio/wav")
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("content_job: %sx variant upload failed content_id=%s — %s", speed, content_id, exc)
+        finally:
+            _cleanup_temp_files(*variants.values())
 
         return new_url, duration
 
