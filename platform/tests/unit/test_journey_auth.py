@@ -6,7 +6,10 @@ import pytest
 from app.models.user import UserCreate, UserRole
 from app.platform.auth.hashing import hash_password
 from app.platform.auth.journey_permissions import grants_for
-from app.platform.error_handling import UnauthorizedError
+from starlette.requests import Request
+
+from app.platform.auth.dependencies import get_current_user, get_header_token_user
+from app.platform.error_handling import ForbiddenError, UnauthorizedError
 from app.platform.settings import Settings
 from app.platform.telemetry import configure_telemetry
 from app.repositories.user_repository import UserRepository
@@ -72,5 +75,54 @@ class TestLogoutAll:
 
 def test_grants_are_school_scoped():
     assert grants_for("teacher", "school-1") == [{"permission": "agentic.journey.use", "scopeType": "SCHOOL", "dep": "school-1"}]
-    assert grants_for("teacher", None)[0]["dep"] is None
     assert grants_for("tenant", "school-1") == []
+
+
+@pytest.mark.parametrize("school_id", [None, ""])
+def test_a_teacher_without_a_school_gets_no_grants(school_id):
+    with pytest.raises(ForbiddenError):
+        grants_for("teacher", school_id)
+
+
+async def test_a_teacher_without_a_school_cannot_log_in_and_no_session_is_created(mock_db):
+    await _user(mock_db, school_id=None)
+    with pytest.raises(ForbiddenError):
+        await AuthService(mock_db).login_teacher("9000000001", PASSWORD)
+    assert await mock_db["userRefreshTokens"].count_documents({}) == 0
+
+
+def _request(query: bytes = b"", headers: list[tuple[bytes, bytes]] | None = None) -> Request:
+    return Request({"type": "http", "method": "GET", "path": "/journey/me", "query_string": query, "headers": headers or []})
+
+
+async def test_the_journey_dependency_ignores_a_token_in_the_query_string():
+    with pytest.raises(UnauthorizedError):
+        await get_header_token_user(_request(b"token=anything"), None)
+
+
+async def test_the_journey_dependency_ignores_a_query_token_the_shared_one_reads(monkeypatch):
+    seen = {}
+
+    def fake_verify(token):
+        seen["token"] = token
+        return {"sub": "u1", "role": "teacher"}
+
+    monkeypatch.setattr("app.platform.auth.dependencies.verify_token", fake_verify)
+    # The shared dependency still reads the query token (streaming clients); the journey one must not.
+    assert (await get_current_user(_request(b"token=abc"), None))["sub"] == "u1" and seen["token"] == "abc"
+    seen.clear()
+    with pytest.raises(UnauthorizedError):
+        await get_header_token_user(_request(b"token=abc"), None)
+    assert seen == {}
+    assert (await get_header_token_user(_request(), "from-header"))["sub"] == "u1" and seen["token"] == "from-header"
+
+
+def test_me_and_logout_use_the_header_only_dependency():
+    """Wiring: both authenticated journey routes depend on the header-only user, not the shared one."""
+    import inspect
+
+    from app.controllers.journey_auth_controller import journey_logout, journey_me
+
+    for endpoint in (journey_me, journey_logout):
+        check = inspect.signature(endpoint).parameters["current_user"].default.dependency
+        assert inspect.signature(check).parameters["user"].default.dependency is get_header_token_user

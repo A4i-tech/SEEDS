@@ -32,7 +32,7 @@ from app.platform.auth.dependencies import get_db
 from app.platform.auth.hashing import hash_password, verify_password
 from app.platform.auth.jwt import create_access_token, parse_expires_delta
 from app.platform.auth.refresh_tokens import TokenPair
-from app.platform.error_handling import AppError, ConflictError, NotFoundError, UnauthorizedError
+from app.platform.error_handling import AppError, ConflictError, ForbiddenError, NotFoundError, UnauthorizedError
 from app.platform.settings import Settings, get_settings
 from app.platform.telemetry import get_counter
 from app.repositories.classroom_repository import ClassroomRepository
@@ -240,6 +240,10 @@ async def login_teacher(
         logger.warning("auth: journey teacher login failed")
         auth_failures.add(1, {"reason": "invalid_credentials"})
         raise UnauthorizedError("Invalid credentials")
+    if not user.school_id:
+        # Journey access is school-scoped (dep = school id). No school, no session: refuse before issuing any token.
+        logger.warning("auth: journey teacher login refused, no school")
+        raise ForbiddenError("teacher is not attached to a school")
 
     pair = await _issue_token_pair(user, db)
     return {**pair, "user": _user_public(user)}

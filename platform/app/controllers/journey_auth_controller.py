@@ -1,14 +1,14 @@
 """Platform-neutral identity contract for the agentic journey.
 
-Shiksha exposes the same two routes, so a client logs in to, and resolves a token from, either
-backend identically:
+A client logs in with the identifier and secret below and resolves a token with /journey/me:
 
     POST /journey/login  {identifier, secret}  ->  {success, data: {token, user, permissions}}
     GET  /journey/me     Authorization: Bearer ->  {success, data: {user, permissions}}
     POST /journey/logout Authorization: Bearer ->  {success}
 
-user = {id, name, phone, profile}; permissions = grants [{permission, scopeType, dep}] (SEEDS: SCHOOL scope, dep = the teacher's school id).
-Teachers only. Existing /teacher/* and /auth/login routes are unchanged.
+user = {id, name, phone, profile}; permissions = grants [{permission, scopeType, dep}] (SCHOOL scope, dep = the teacher's school id).
+Teachers only, and only teachers attached to a school. The token is read from the Authorization header only; a token in the
+query string or path is never accepted. Existing /teacher/* and /auth/login routes are unchanged.
 """
 
 from __future__ import annotations
@@ -59,7 +59,7 @@ async def journey_login(
 
 @router.get("/me", summary="Journey session (teacher)", status_code=status.HTTP_200_OK)
 async def journey_me(
-    current_user: dict[str, Any] = Depends(require_role("teacher")),
+    current_user: dict[str, Any] = Depends(require_role("teacher", header_only=True)),
     service: AuthService = Depends(get_auth_service),
 ) -> dict[str, Any]:
     user = await service.get_user_profile(current_user.get("sub", ""), "Teacher")
@@ -72,7 +72,7 @@ async def journey_me(
 
 @router.post("/logout", summary="Journey logout (teacher)", status_code=status.HTTP_200_OK)
 async def journey_logout(
-    current_user: dict[str, Any] = Depends(require_role("teacher")),
+    current_user: dict[str, Any] = Depends(require_role("teacher", header_only=True)),
     service: AuthService = Depends(get_auth_service),
 ) -> dict[str, Any]:
     """Revokes the teacher's refresh sessions. The short-lived access token expires on its own."""
