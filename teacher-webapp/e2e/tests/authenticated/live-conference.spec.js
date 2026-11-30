@@ -52,7 +52,7 @@ test('TC-TCONF-003 Start Conference button is disabled until a student is select
   await expect(classroomDetailPage.startConferenceButton).toBeEnabled();
 });
 
-test('TC-TCONF-START Start Conference creates a conference on the real backend and opens the call screen without starting the call', async ({ page }) => {
+test('TC-TCONF-START Start Conference opens the call screen', async ({ page }) => {
   const classroomListPage = new ClassroomListPage(page);
   const classroomDetailPage = new ClassroomDetailPage(page);
   const { name, studentNames } = await createClassroomWithStudents(page, 1);
@@ -65,16 +65,17 @@ test('TC-TCONF-START Start Conference creates a conference on the real backend a
     (res) => res.request().method() === 'POST' && new URL(res.url()).pathname.endsWith('/conference/create')
   );
 
+  let conferenceId;
   try {
     await classroomDetailPage.startConference();
     const response = await createResponse;
     expect(response.ok(), `POST /conference/create returned ${response.status()}`).toBe(true);
-    const conference = await response.json();
-    expect(conference.id, 'conference id missing').toMatch(/\S/);
+    conferenceId = (await response.json()).id;
+    expect(conferenceId, 'conference id missing').toMatch(/\S/);
     await expect(classroomDetailPage.callScreenHeading).toBeVisible({ timeout: 15000 });
     await expect(classroomDetailPage.endConferenceButton).toBeVisible();
   } finally {
-    if (await classroomDetailPage.endConferenceButton.isVisible()) {
+    if (conferenceId) {
       await classroomDetailPage.endConferenceButton.click();
     }
   }

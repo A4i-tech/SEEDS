@@ -86,19 +86,13 @@ jobs:
         run: |
           npx playwright test --list --reporter=json
           node -e "
-            const { stats } = require('./e2e-results.json');
-            const counts = ['expected', 'unexpected', 'flaky', 'skipped'].map((k) => stats?.[k]);
-            if (!counts.every((n) => Number.isInteger(n) && n >= 0)) {
-              console.error('e2e-results.json has invalid stats: ' + JSON.stringify(stats));
-              process.exit(1);
-            }
-            const [expected, unexpected, flaky, skipped] = counts;
+            const { stats: { expected, unexpected, flaky } } = require('./e2e-results.json');
             const ran = expected + unexpected + flaky;
             const listed = [];
-            const walk = (s) => { (s.specs || []).forEach((sp) => listed.push(...sp.tests)); (s.suites || []).forEach(walk); };
+            const walk = (s) => { s.specs.forEach((sp) => listed.push(...sp.tests)); (s.suites || []).forEach(walk); };
             require(process.env.PLAYWRIGHT_JSON_OUTPUT_NAME).suites.forEach(walk);
-            if (skipped || !ran || ran !== listed.length) {
-              console.error(skipped + ' skipped, ' + ran + ' of ' + listed.length + ' listed tests ran. Every E2E test must run.');
+            if (ran !== listed.length) {
+              console.error(ran + ' of ' + listed.length + ' listed tests ran. Every E2E test must run.');
               process.exit(1);
             }
           "

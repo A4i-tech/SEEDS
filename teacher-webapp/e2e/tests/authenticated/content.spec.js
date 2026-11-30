@@ -32,7 +32,7 @@ test('TC-TCONT-002 filtering the Content Library by type shows only matching con
   await openLibrary(page);
 
   const typeTabs = contentDrawerPage.filterGroup.getByRole('button').filter({ hasNotText: 'All' });
-  expect(await typeTabs.count(), 'Only one content type in the E2E tenant; seed content of at least two types to run TC-TCONT-002').toBeGreaterThan(0);
+  expect(await typeTabs.count(), 'Seed two content types for TC-TCONT-002').toBeGreaterThan(1);
   const filterTab = typeTabs.first();
 
   const typeLabel = (await filterTab.innerText()).trim().toUpperCase();
@@ -55,7 +55,7 @@ test('TC-TCONT-003 selecting the "All" filter resets the content list', async ({
   await openLibrary(page);
 
   const typeTabs = contentDrawerPage.filterGroup.getByRole('button').filter({ hasNotText: 'All' });
-  expect(await typeTabs.count(), 'Only one content type in the E2E tenant; seed content of at least two types to run TC-TCONT-003').toBeGreaterThan(0);
+  expect(await typeTabs.count(), 'Seed two content types for TC-TCONT-003').toBeGreaterThan(1);
 
   const filterTab = typeTabs.first();
   const typeLabel = (await filterTab.innerText()).trim().toUpperCase();
@@ -106,7 +106,7 @@ test('TC-TCONT-006 Load more appends additional content items', async ({ page })
 
   await openLibrary(page);
 
-  await expect(contentDrawerPage.loadMoreButton, 'Content Library fits on one page; seed more than one page of content to run TC-TCONT-006').toBeVisible();
+  await expect(contentDrawerPage.loadMoreButton, 'Seed more than one page of content for TC-TCONT-006').toBeVisible();
 
   const items = page.locator('[role="presentation"] .MuiTypography-body2');
   const beforeCount = await items.count();
@@ -129,18 +129,14 @@ test('TC-TCONT-007 opening a content item plays it with the correct title and du
 
   const title = (await contentDrawerPage.firstContentItem().innerText()).trim();
 
-  const sasUrlResponse = page.waitForResponse(
-    (res) => res.url().includes('/content/') && res.request().method() === 'GET'
-  );
   await contentDrawerPage.playContent(title);
-  await sasUrlResponse;
 
   await expect(contentDrawerPage.nowPlayingLabel).toBeVisible({ timeout: 15000 });
   await expect(contentDrawerPage.nowPlayingTitle).toHaveText(title, { timeout: 15000 });
   await expect(contentDrawerPage.playPauseButton).toBeVisible();
 
   await expect.poll(
-    async () => contentDrawerPage.audio.evaluate((el) => el.duration).catch(() => NaN),
+    async () => contentDrawerPage.audio.evaluate((el) => el.duration),
     { timeout: 15000 }
   ).toBeGreaterThan(0);
 });
@@ -155,7 +151,7 @@ test('TC-TCONT-008 pausing and resuming playback keeps position', async ({ page 
   await expect(contentDrawerPage.nowPlayingLabel).toBeVisible({ timeout: 15000 });
 
   await expect.poll(
-    async () => contentDrawerPage.audio.evaluate((el) => !el.paused).catch(() => false),
+    async () => contentDrawerPage.audio.evaluate((el) => !el.paused),
     { timeout: 15000 }
   ).toBe(true);
 
@@ -163,7 +159,7 @@ test('TC-TCONT-008 pausing and resuming playback keeps position', async ({ page 
   await contentDrawerPage.playPauseButton.click();
 
   await expect.poll(
-    async () => contentDrawerPage.audio.evaluate((el) => el.paused).catch(() => false),
+    async () => contentDrawerPage.audio.evaluate((el) => el.paused),
     { timeout: 10000 }
   ).toBe(true);
   const pausedAt = await contentDrawerPage.getCurrentTime();
@@ -172,12 +168,10 @@ test('TC-TCONT-008 pausing and resuming playback keeps position', async ({ page 
   await contentDrawerPage.playPauseButton.click();
 
   await expect.poll(
-    async () => contentDrawerPage.audio.evaluate((el) => !el.paused).catch(() => false),
+    async () => contentDrawerPage.audio.evaluate((el) => !el.paused),
     { timeout: 10000 }
   ).toBe(true);
-  const resumedAt = await contentDrawerPage.getCurrentTime();
-
-  expect(resumedAt).toBeGreaterThanOrEqual(pausedAt - 0.5);
+  await expect.poll(() => contentDrawerPage.getCurrentTime(), { timeout: 10000 }).toBeGreaterThan(pausedAt);
 });
 
 test('TC-TCONT-009 rewind control moves playback position back', async ({ page }) => {
@@ -190,7 +184,7 @@ test('TC-TCONT-009 rewind control moves playback position back', async ({ page }
   await expect(contentDrawerPage.nowPlayingLabel).toBeVisible({ timeout: 15000 });
 
   await expect.poll(
-    async () => contentDrawerPage.audio.evaluate((el) => el.currentTime).catch(() => 0),
+    async () => contentDrawerPage.audio.evaluate((el) => el.currentTime),
     { timeout: 15000 }
   ).toBeGreaterThan(1);
 

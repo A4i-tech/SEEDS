@@ -70,6 +70,7 @@ test('TC-TNEG-004 selecting content shows an error when the audio URL fetch fail
 test('TC-TNEG-005 a student already assigned to a classroom cannot be re-added as a duplicate', async ({ page }) => {
   const classroomListPage = new ClassroomListPage(page);
   const classroomFormPage = new ClassroomFormPage(page);
+  const classroomDetailPage = new ClassroomDetailPage(page);
   const name = uniqueClassroomName();
 
   await classroomListPage.goto();
@@ -93,6 +94,10 @@ test('TC-TNEG-005 a student already assigned to a classroom cannot be re-added a
   await expect(classroomFormPage.nameInput).toBeVisible();
   await classroomFormPage.submit();
   await classroomListPage.heading.waitFor();
+
+  await classroomListPage.viewClassroom(name);
+  await classroomDetailPage.editButton.waitFor();
+  await expect(classroomDetailPage.studentListItem(studentName)).toHaveCount(1);
 });
 
 test('TC-TNEG-006 content library pagination does not issue an extra fetch past the last page', async ({ page }) => {
@@ -107,7 +112,7 @@ test('TC-TNEG-006 content library pagination does not issue an extra fetch past 
   const firstResponse = page.waitForResponse((res) => isContentList(res.request()));
   await openLibrary(page);
   let { pagination } = await (await firstResponse).json();
-  expect(pagination.has_more, 'Content Library fits on one page; seed more than one page of content to run TC-TNEG-006').toBe(true);
+  expect(pagination.has_more, 'Seed more than one page of content for TC-TNEG-006').toBe(true);
 
   let pages = 1;
   while (pagination.has_more) {
