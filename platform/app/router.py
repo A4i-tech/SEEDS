@@ -12,6 +12,7 @@ from app.controllers import (
     audit_controller,
     # Unified ContentWebApp login
     auth_controller,
+    journey_auth_controller,
     call_controller,
     class_controller,
     # Calls (split from call_controller)
@@ -55,6 +56,7 @@ api_router = APIRouter()
 
 # Auth
 api_router.include_router(auth_controller.router)
+api_router.include_router(journey_auth_controller.router)
 api_router.include_router(teacher_auth_controller.router)
 api_router.include_router(tenant_auth_controller.router)
 api_router.include_router(volunteer_controller.router)
