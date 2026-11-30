@@ -404,7 +404,7 @@ async def test_translate_website_serves_an_override_instead_of_the_stored_row(cl
     resp = await _translate_website(client, "Hello")
 
     assert resp.status_code == 200
-    assert resp.json()["translatedContent"] == "namaste"
+    assert resp.json()["translated_content"] == "namaste"
 
 
 async def test_translate_website_keeps_an_excluded_line_in_the_source_language(client, mock_db):
@@ -415,4 +415,4 @@ async def test_translate_website_keeps_an_excluded_line_in_the_source_language(c
     resp = await _translate_website(client, "Hello")
 
     assert resp.status_code == 200
-    assert resp.json()["translatedContent"] == "Hello"
+    assert resp.json()["translated_content"] == "Hello"

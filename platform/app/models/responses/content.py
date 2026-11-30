@@ -134,6 +134,6 @@ class WebsiteExtractResponse(BaseModel):
 
 
 class WebsiteTranslationResponse(BaseModel):
-    translatedContent: str
+    translated_content: str
     persisted: bool
-    itemCount: int | None = None
+    item_count: int | None = None

@@ -24,8 +24,8 @@ export async function getContentSasUrl(audioUrl: string) {
   language: text,
   hidden: flag,
   synced: flag,
-  lastSyncedAt: text,
-  lastRunId: text,
+  last_synced_at: text,
+  last_run_id: text,
 });
 
 export type Course = z.infer<typeof courseSchema>;
@@ -117,7 +117,7 @@ export async function updateProblemBlock(
 }
 
 export async function syncAllCourses() {
-  const { data } = await apiClient.post('/content-aggregators/sync', { onlyNew: true });
+  const { data } = await apiClient.post('/content-aggregators/sync', { only_new: true });
   return jobIdSchema.parse(data);
 }
 

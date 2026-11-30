@@ -368,7 +368,7 @@ class TestInstiHelpers:
             {"language": "klingon", "theme": {}, "title": {}},
         ]
         sorted_cats, values_to_urls, sorted_keys = handle_language(content, "1.0", {})
-        # klingon not in languageDialogUrls, should be filtered
+        # klingon not in language_dialog_urls, should be filtered
         assert "klingon" not in sorted_keys
 
     def test_extract_parent_info_valid(self) -> None:
@@ -445,7 +445,7 @@ class TestInstiHandlers:
         assert len(sorted_keys) == 2  # unique themes
 
     def test_handle_type_audio_only(self) -> None:
-        """handle_type filters by experienceDialogAudioUrls — 'audio' may not be in it, so test gracefully."""
+        """handle_type filters by experience_dialog_audio_urls — 'audio' may not be in it, so test gracefully."""
         from app.services.fsm.instantiation.insti import handle_type
 
         content = [
@@ -453,7 +453,7 @@ class TestInstiHandlers:
             self._make_content_item(content_type="quiz"),
         ]
         sorted_cats, values_to_urls, sorted_keys = handle_type(content, "1.0", {"language": "english"})
-        # The result may be empty if types not in experienceDialogAudioUrls — just verify no crash
+        # The result may be empty if types not in experience_dialog_audio_urls — just verify no crash
         assert isinstance(sorted_keys, list)
 
     def test_handle_title_returns_sorted(self) -> None:

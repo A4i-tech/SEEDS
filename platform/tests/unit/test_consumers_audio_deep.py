@@ -241,7 +241,7 @@ class TestPureAudioBuilder:
         pa_data = self._make_pure_audio_data()
         pa = PureAudio(content_data=pa_data, speech_rate="1.0")
         assert pa.language == "english"
-        assert pa.speechRate == "1.0"
+        assert pa.speech_rate == "1.0"
 
     def test_pure_audio_generate_state(self) -> None:
         from app.services.fsm.fsm import FSM

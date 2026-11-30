@@ -29,12 +29,12 @@ async def add_term(
 
 @router.get("", summary="List glossary terms, optionally filtered by target language")
 async def list_terms(
-    targetLang: str | None = None,
+    target_lang: str | None = None,
     db: AsyncDatabase = Depends(get_db),  # type: ignore[type-arg]
     user: dict[str, Any] = Depends(require_tenant),
 ) -> list[GlossaryTermResponse]:
     repo = GlossaryRepository(db)
-    docs = await (repo.find_by_lang(targetLang) if targetLang else repo.find_all())
+    docs = await (repo.find_by_lang(target_lang) if target_lang else repo.find_all())
     return [GlossaryTermResponse.from_doc(doc) for doc in docs]
 
 

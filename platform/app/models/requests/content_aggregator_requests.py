@@ -1,6 +1,20 @@
 from __future__ import annotations
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+class SyncAllRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    only_new: bool = False
+    dry_run: bool = False
+    limit: int = Field(default=-1, ge=-1)
+
+
+class SyncCourseRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    dry_run: bool = False
 
 
 class ContentAggregatorTokenRequest(BaseModel):

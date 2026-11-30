@@ -14,7 +14,7 @@ from app.providers.vonage_actions.input_action import InputAction
 from app.providers.vonage_actions.stream_action import StreamAction
 from app.providers.vonage_actions.talk_action import TalkAction
 from app.services.fsm.instantiation.ivr_constants import (
-    audioGoingTobePlayedDialogUrl,
+    audio_going_to_be_played_dialog_url,
     get_pull_menu_main_url,
     previous_category_level_key,
     repeat_current_categories_key,
@@ -55,7 +55,7 @@ class PureAudio:
 
     def __init__(self, content_data, speech_rate: str) -> None:  # noqa: ANN001
         self.content_data = content_data
-        self.speechRate = speech_rate
+        self.speech_rate = speech_rate
         self.language = content_data.language
 
     def generate_state(
@@ -68,18 +68,18 @@ class PureAudio:
     ) -> FSM:
 
         settings = get_settings()
-        pullMenuMainUrl = get_pull_menu_main_url()
+        pull_menu_main_url = get_pull_menu_main_url()
         state_id = prefix_state_id.rstrip("-")
         actions = []
 
         # "Going to be played" dialog
         blob_lang = get_blob_language_name(self.language)
         going_to_play_url = (
-            audioGoingTobePlayedDialogUrl
+            audio_going_to_be_played_dialog_url
             .replace("{language}", blob_lang)
-            .replace("{speechRate}", self.speechRate)
+            .replace("{speech_rate}", self.speech_rate)
         )
-        actions.append(StreamAction(pullMenuMainUrl + going_to_play_url))
+        actions.append(StreamAction(pull_menu_main_url + going_to_play_url))
 
         # Duration + speed + pause announcements
         if self.content_data.audio_content:

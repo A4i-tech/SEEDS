@@ -87,11 +87,11 @@ class TestQuizModel:
 
 class TestIVRConstants:
     def test_language_dialog_urls_has_all_languages(self) -> None:
-        from app.services.fsm.instantiation.ivr_constants import languageDialogUrls
+        from app.services.fsm.instantiation.ivr_constants import language_dialog_urls
 
         expected = ["en", "kn", "hi", "bn", "ta", "or", "mr"]
         for lang in expected:
-            assert lang in languageDialogUrls
+            assert lang in language_dialog_urls
 
     def test_get_pull_menu_main_url(self) -> None:
         from app.services.fsm.instantiation.ivr_constants import get_pull_menu_main_url

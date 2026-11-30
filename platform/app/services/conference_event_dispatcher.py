@@ -45,7 +45,7 @@ async def dispatch_conference_event(
 
         new_state = {
             "call_status": status_enum.value,
-            "onHold": status_enum == CallStatus.ON_HOLD,
+            "on_hold": status_enum == CallStatus.ON_HOLD,
         }
         asyncio.create_task(
             caller_state_manager.update_state(

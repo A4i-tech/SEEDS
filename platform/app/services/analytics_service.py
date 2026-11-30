@@ -22,8 +22,8 @@ class AnalyticsService:
             if not website or website.get("tenant_id") != tenant_id:
                 raise NotFoundError("website", site_id)
         summary = await self._translations.get_analytics(site_id)
-        summary["totalProjects"] = await self._projects.count()
-        summary["totalSites"] = await self._websites.count()
+        summary["total_projects"] = await self._projects.count()
+        summary["total_sites"] = await self._websites.count()
         return summary
 
 
