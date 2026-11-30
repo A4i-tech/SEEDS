@@ -12,7 +12,7 @@ REACT_APP_GOOGLE_SITE_VERIFICATION=<value>
 REACT_APP_UMAMI_URL=<value>
 REACT_APP_UMAMI_WEBSITE_ID=<value>
 ```
-Set the two Umami variables to empty strings to turn Umami off.
+The two Umami variables are optional. Empty or unset turns Umami off.
 
 nginx fills `default.conf.template` from these variables at start. It serves them to the app as `/env.js`. It also writes the Google site verification tag into every HTML page.
 

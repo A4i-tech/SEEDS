@@ -114,8 +114,9 @@ jobs:
       - name: Container serves env.js from env vars
         run: |
           set -euo pipefail
-          envs="-e REACT_APP_API_BASE_URL=ci-marker -e REACT_APP_STORAGE_ACCOUNT_NAME=ci-marker -e REACT_APP_GOOGLE_SITE_VERIFICATION=ci-marker"
+          envs="-e REACT_APP_API_BASE_URL=ci-marker -e REACT_APP_STORAGE_ACCOUNT_NAME=ci-marker -e REACT_APP_GOOGLE_SITE_VERIFICATION=ci-marker -e REACT_APP_UMAMI_URL=http://umami.ci"
           CID=$(docker run -d -p 8080:8080 $envs app)
           curl -fsS --retry 10 --retry-delay 1 --retry-all-errors localhost:8080/env.js | grep -q "REACT_APP_API_BASE_URL:'ci-marker'" || { docker logs "$CID"; exit 1; }
+          curl -fsS localhost:8080/env.js | grep -q "REACT_APP_UMAMI_URL:'http://umami.ci'"
           curl -sI localhost:8080/env.js | grep -qi "^cache-control: no-store"
           ! docker exec "$CID" grep -rq ci-marker /usr/share/nginx/html
