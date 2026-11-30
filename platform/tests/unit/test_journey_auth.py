@@ -2,13 +2,12 @@
 from __future__ import annotations
 
 import pytest
-
-from app.models.user import UserCreate, UserRole
-from app.platform.auth.hashing import hash_password
-from app.platform.auth.journey_permissions import grants_for
 from starlette.requests import Request
 
+from app.models.user import UserCreate, UserRole
 from app.platform.auth.dependencies import get_current_user, get_header_token_user
+from app.platform.auth.hashing import hash_password
+from app.platform.auth.journey_permissions import grants_for
 from app.platform.error_handling import ForbiddenError, UnauthorizedError
 from app.platform.settings import Settings
 from app.platform.telemetry import configure_telemetry

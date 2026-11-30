@@ -12,7 +12,6 @@ from app.controllers import (
     audit_controller,
     # Unified ContentWebApp login
     auth_controller,
-    journey_auth_controller,
     call_controller,
     class_controller,
     # Calls (split from call_controller)
@@ -26,6 +25,7 @@ from app.controllers import (
     # Other
     ivr_structure_controller,
     ivr_webhook_controller,
+    journey_auth_controller,
     language_controller,
     # Onboarding
     onboarding_controller,
