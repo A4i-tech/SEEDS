@@ -727,6 +727,48 @@ class TestSchoolService:
             await svc.create_school(name="Dup School", email="dup@test.com", tenant_id=self.TENANT_ID, plain_password="pass")
 
     @pytest.mark.asyncio
+    async def test_create_school_rejects_tenant_email(self, db) -> None:
+        from app.platform.error_handling import ConflictError
+        from app.services.school_service import SchoolService
+
+        await db["users"].insert_one({"role": "tenant", "name": "Org", "email": "org@test.com"})
+
+        with pytest.raises(ConflictError):
+            await SchoolService(db).create_school(
+                name="School", email="org@test.com", tenant_id=self.TENANT_ID, plain_password="pass"
+            )
+
+    def test_school_requests_strip_email(self) -> None:
+        from app.models.requests.school_requests import SchoolCreateRequest, SchoolUpdateRequest
+
+        assert SchoolCreateRequest(name="A", email="a@test.com ", password="pass").email == "a@test.com"
+        assert SchoolUpdateRequest(email=" a@test.com").email == "a@test.com"
+
+    @pytest.mark.asyncio
+    async def test_update_school_rejects_taken_email(self, db) -> None:
+        from app.models.requests.school_requests import SchoolUpdateRequest
+        from app.platform.error_handling import ConflictError
+        from app.services.school_service import SchoolService
+
+        svc = SchoolService(db)
+        await svc.create_school(name="A", email="a@test.com", tenant_id=self.TENANT_ID, plain_password="pass")
+        school_b = await svc.create_school(name="B", email="b@test.com", tenant_id=self.TENANT_ID, plain_password="pass")
+
+        with pytest.raises(ConflictError):
+            await svc.update_school(school_b.id, SchoolUpdateRequest(email="a@test.com"), self.TENANT_ID)
+
+    @pytest.mark.asyncio
+    async def test_update_school_keeps_own_email(self, db) -> None:
+        from app.models.requests.school_requests import SchoolUpdateRequest
+        from app.services.school_service import SchoolService
+
+        svc = SchoolService(db)
+        school = await svc.create_school(name="A", email="a@test.com", tenant_id=self.TENANT_ID, plain_password="pass")
+
+        updated = await svc.update_school(school.id, SchoolUpdateRequest(email="a@test.com", name="A2"), self.TENANT_ID)
+        assert updated.name == "A2"
+
+    @pytest.mark.asyncio
     async def test_get_school_not_found(self, db) -> None:
         from app.platform.error_handling import NotFoundError
         from app.services.school_service import SchoolService

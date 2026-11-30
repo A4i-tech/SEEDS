@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class SchoolCreateRequest(BaseModel):
@@ -10,11 +10,21 @@ class SchoolCreateRequest(BaseModel):
     email: str
     password: str
 
+    @field_validator("email")
+    @classmethod
+    def strip_email(cls, value: str) -> str:
+        return value.strip()
+
 
 class SchoolUpdateRequest(BaseModel):
     name: str | None = None
     email: str | None = None
     password: str | None = None
+
+    @field_validator("email")
+    @classmethod
+    def strip_email(cls, value: str | None) -> str | None:
+        return value and value.strip()
 
 
 class TeacherTransferRequest(BaseModel):
