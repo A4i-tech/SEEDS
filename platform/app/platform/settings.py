@@ -121,7 +121,6 @@ class Settings(BaseSettings):
     translation_base_url: str = ""
     translation_api_key: str = Field(default="", repr=False)
     translation_model: str = ""
-    openai_base_url: str = ""
 
     low_confidence_threshold: float = 0.7
     enable_dev_localhost_origin_alias: bool = False
