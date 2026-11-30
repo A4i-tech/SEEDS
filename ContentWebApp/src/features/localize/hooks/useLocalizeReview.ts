@@ -1,0 +1,94 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef } from 'react';
+import { notifications } from '@mantine/notifications';
+import { useTranslation } from 'react-i18next';
+import { useAuthStore } from '@features/auth/store/useAuthStore';
+import { generateForReview } from '../api/scripts';
+import {
+  approveTranslation,
+  bulkApproveTranslations,
+  listTranslations,
+  updateTranslation,
+} from '../api/review';
+import { toSegment } from '../utils/segments';
+import { localizeKeys } from '../types/localize.types';
+import { toApiState } from '@shared/utils/apiState';
+import { notifyApiError } from '@shared/utils/notifyApiError';
+import { useMutationDone } from './useMutationDone';
+
+ interface LocalizeReviewScope {
+  siteId: string;
+  route: string;
+  lang: string;
+}
+
+export function useLocalizeReview({ siteId, route, lang }: LocalizeReviewScope) {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const authStatus = useAuthStore((s) => s.status);
+  const enabled = authStatus === 'authenticated' && route !== '';
+
+  const list = useQuery({
+    queryKey: localizeKeys.review(siteId, route),
+    queryFn: () => listTranslations(siteId, route),
+    enabled,
+  });
+
+  const invalidate = () => {
+    void queryClient.invalidateQueries({ queryKey: localizeKeys.reviews });
+  };
+
+  const done = useMutationDone([localizeKeys.reviews]);
+
+  const generate = useMutation({
+    mutationFn: () => generateForReview(siteId, route, lang),
+    ...done('localize.generated'),
+  });
+
+  const requested = useRef('');
+  const scope = `${siteId}|${route}|${lang}`;
+  const missing = lang !== '' && list.data?.some((item) => !item.translations[lang]?.text);
+
+  useEffect(() => {
+    if (!missing || requested.current === scope) return;
+    requested.current = scope;
+    generate.mutate();
+  }, [missing, scope, generate]);
+
+  const saveEdit = useMutation({
+    mutationFn: ({ id, text }: { id: string; text: string }) => updateTranslation(id, { lang, text }),
+    ...done('localize.saved'),
+  });
+
+  const approve = useMutation({
+    mutationFn: (id: string) => approveTranslation(id, { lang }),
+    ...done('localize.approved'),
+  });
+
+  const approveAll = useMutation({
+    mutationFn: async ({ ids, whole }: { ids: string[]; whole: boolean }) => {
+      if (whole) return bulkApproveTranslations(siteId, { route, lang });
+      const results = await Promise.allSettled(ids.map((id) => approveTranslation(id, { lang })));
+      const approved = results.filter((result) => result.status === 'fulfilled').length;
+      return { approved, skipped: 0, failed: ids.length - approved };
+    },
+    onSuccess: ({ approved, skipped, failed }) => {
+      const key = failed || skipped ? 'localize.approvedPartial' : 'localize.approvedCount';
+      notifications.show({ message: t(key, { count: approved, approved, skipped, failed }), color: failed ? 'red' : undefined });
+      invalidate();
+    },
+    onError: notifyApiError,
+  });
+
+  const state = toApiState(list);
+
+  return {
+    state,
+    segments: (state.status === 'done' ? state.data : []).map((item) => toSegment(item, lang)),
+    generating: generate.isPending,
+    saveEdit: saveEdit.mutate,
+    approve: approve.mutate,
+    approveAll: approveAll.mutate,
+    approvingAll: approveAll.isPending,
+  };
+}
