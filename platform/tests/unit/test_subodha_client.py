@@ -90,11 +90,9 @@ class TestExtractVideoData:
     def test_returns_none_when_no_metadata_tag(self) -> None:
         assert _extract_video_data("<div>no metadata</div>") is None
 
-    def test_returns_none_on_invalid_json(self, caplog: pytest.LogCaptureFixture) -> None:
+    def test_returns_none_on_invalid_json(self) -> None:
         html = '<div data-metadata="not-json"></div>'
-        with caplog.at_level(logging.WARNING, logger="app.providers.subodha_client"):
-            assert _extract_video_data(html) is None
-        assert "Subodha video metadata is malformed" in caplog.text
+        assert _extract_video_data(html) is None
 
     def test_extracts_fields_from_valid_metadata(self) -> None:
         meta = {

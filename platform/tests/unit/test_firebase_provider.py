@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import logging
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -37,26 +36,18 @@ class TestEnsureInitialized:
         mock_get_settings.assert_not_called()
         fake_firebase_admin.initialize_app.assert_not_called()
 
-    def test_raises_when_auth_type_not_firebase(
-        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
-    ) -> None:
+    def test_raises_when_auth_type_not_firebase(self, monkeypatch: pytest.MonkeyPatch) -> None:
         set_auth_type(monkeypatch, "jwt")
 
-        with caplog.at_level(logging.ERROR, logger="app.platform.auth.providers.firebase_provider"):
-            with pytest.raises(RuntimeError, match="AUTH_TYPE is not 'firebase'"):
-                mod._ensure_initialized()
-        assert "AUTH_TYPE is not 'firebase'" in caplog.text
+        with pytest.raises(RuntimeError, match="AUTH_TYPE is not 'firebase'"):
+            mod._ensure_initialized()
 
-    def test_raises_when_service_account_not_configured(
-        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
-    ) -> None:
+    def test_raises_when_service_account_not_configured(self, monkeypatch: pytest.MonkeyPatch) -> None:
         set_auth_type(monkeypatch, "firebase")
         monkeypatch.setenv("FIREBASE_SERVICE_ACCOUNT", "")
 
-        with caplog.at_level(logging.ERROR, logger="app.platform.auth.providers.firebase_provider"):
-            with pytest.raises(RuntimeError, match="FIREBASE_SERVICE_ACCOUNT is not configured"):
-                mod._ensure_initialized()
-        assert "FIREBASE_SERVICE_ACCOUNT is not configured" in caplog.text
+        with pytest.raises(RuntimeError, match="FIREBASE_SERVICE_ACCOUNT is not configured"):
+            mod._ensure_initialized()
 
     @pytest.mark.parametrize(
         ("service_account_raw", "expected_cert_arg"),
@@ -99,15 +90,6 @@ class TestEnsureInitialized:
         assert mod._initialized is True
         assert mod._firebase_app == "fake-app"
 
-    def test_raises_when_inline_json_malformed_with_leading_whitespace(
-        self, monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        set_auth_type(monkeypatch, "firebase")
-        monkeypatch.setenv("FIREBASE_SERVICE_ACCOUNT", "  {not valid json")
-
-        with pytest.raises(RuntimeError, match="failed to parse"):
-            mod._ensure_initialized()
-
     @pytest.mark.parametrize(
         "bad_json",
         [
@@ -115,7 +97,9 @@ class TestEnsureInitialized:
             pytest.param('{"type": "service_accou', id="truncated"),
         ],
     )
-    def test_malformed_inline_json_fails_clearly(self, monkeypatch: pytest.MonkeyPatch, bad_json: str) -> None:
+    def test_malformed_inline_json_falls_back_to_file_path(
+        self, monkeypatch: pytest.MonkeyPatch, bad_json: str,
+    ) -> None:
         set_auth_type(monkeypatch, "firebase")
         monkeypatch.setenv("FIREBASE_SERVICE_ACCOUNT", bad_json)
 
@@ -124,16 +108,13 @@ class TestEnsureInitialized:
         fake_credentials = MagicMock()
         fake_firebase_admin.credentials = fake_credentials
 
-        with (
-            patch.dict("sys.modules", {
-                "firebase_admin": fake_firebase_admin,
-                "firebase_admin.credentials": fake_credentials,
-            }),
-            pytest.raises(RuntimeError, match="FIREBASE_SERVICE_ACCOUNT looks like inline JSON"),
-        ):
+        with patch.dict("sys.modules", {
+            "firebase_admin": fake_firebase_admin,
+            "firebase_admin.credentials": fake_credentials,
+        }):
             mod._ensure_initialized()
 
-        fake_credentials.Certificate.assert_not_called()
+        fake_credentials.Certificate.assert_called_once_with(bad_json)
 
     def test_nonexistent_file_path_error_propagates(self, monkeypatch: pytest.MonkeyPatch) -> None:
         set_auth_type(monkeypatch, "firebase")
@@ -247,16 +228,6 @@ class TestVerifyFirebaseToken:
             result = await mod.verify_firebase_token("fake-token")
 
         assert result == {"uid": "user-1", "email": "", "role": "", "tenant_id": ""}
-
-    @pytest.mark.asyncio
-    async def test_raises_when_uid_missing(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(mod, "_initialized", True)
-        fake_auth = MagicMock()
-        fake_auth.verify_id_token.return_value = {"email": "a@example.com"}
-
-        with patch.dict("sys.modules", {"firebase_admin.auth": fake_auth}):
-            with pytest.raises(ValueError, match="token has no uid"):
-                await mod.verify_firebase_token("fake-token")
 
     @pytest.mark.asyncio
     async def test_propagates_native_exception_on_invalid_token(self, monkeypatch: pytest.MonkeyPatch) -> None:

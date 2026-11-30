@@ -36,33 +36,26 @@ def _ensure_initialized() -> None:
     settings = get_settings()
 
     if settings.auth_type != "firebase":
-        msg = "Firebase auth provider called but AUTH_TYPE is not 'firebase'."
-        logger.error(msg)
-        raise RuntimeError(msg)
+        raise RuntimeError(
+            "Firebase auth provider called but AUTH_TYPE is not 'firebase'."
+        )
 
     service_account_raw: str = settings.firebase_service_account
     if not service_account_raw:
-        msg = (
+        raise RuntimeError(
             "FIREBASE_SERVICE_ACCOUNT is not configured. "
             "Set it to a JSON string or a path to the service account file."
         )
-        logger.error(msg)
-        raise RuntimeError(msg)
 
     import firebase_admin  # noqa: PLC0415
     from firebase_admin import credentials  # noqa: PLC0415
 
     # Accept either a raw JSON string or a file path.
-    stripped = service_account_raw.lstrip()
-    if stripped.startswith("{"):
-        try:
-            service_account_dict = json.loads(service_account_raw)
-        except json.JSONDecodeError as exc:
-            msg = f"FIREBASE_SERVICE_ACCOUNT looks like inline JSON but failed to parse: {exc}"
-            logger.error(msg)
-            raise RuntimeError(msg) from exc
+    try:
+        service_account_dict = json.loads(service_account_raw)
         cred = credentials.Certificate(service_account_dict)
-    else:
+    except (json.JSONDecodeError, ValueError):
+        # Treat as a file path
         cred = credentials.Certificate(service_account_raw)
 
     if not firebase_admin.app._apps:  # type: ignore[attr-defined]
@@ -89,10 +82,7 @@ async def verify_firebase_token(id_token: str) -> dict[str, Any]:
 
     decoded: dict[str, Any] = firebase_auth.verify_id_token(id_token)  # type: ignore[arg-type]
 
-    try:
-        uid: str = decoded["uid"]
-    except KeyError as exc:
-        raise ValueError("token has no uid") from exc
+    uid: str = decoded.get("uid", "")
     email: str = decoded.get("email", "")
 
     # Custom claims are nested under the token payload.

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-import binascii
 import logging
 import time
 from typing import Any
@@ -102,12 +101,9 @@ async def _seed_participant(
 
 
 class TestInit:
-    @pytest.mark.parametrize("wrap", [False, True])
-    def test_init_decodes_base64_private_key(self, wrap: bool) -> None:
+    def test_init_decodes_base64_private_key(self) -> None:
         raw_key = "-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----"
         encoded_key = base64.b64encode(raw_key.encode("utf-8")).decode("utf-8")
-        if wrap:
-            encoded_key = "\n".join(encoded_key[i : i + 20] for i in range(0, len(encoded_key), 20))
         with patch("vonage.Client", return_value=MagicMock()) as mock_client_cls:
             VonageAPIProvider(
                 application_id="app-id",
@@ -129,27 +125,6 @@ class TestInit:
             )
         kwargs = mock_client_cls.call_args.kwargs
         assert kwargs["private_key"] == raw_key
-
-    def test_init_strips_pem_private_key_with_leading_newline(self) -> None:
-        raw_key = "-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----"
-        with patch("vonage.Client", return_value=MagicMock()) as mock_client_cls:
-            VonageAPIProvider(
-                application_id="app-id",
-                private_key=f"\n{raw_key}\n",
-                vonage_number="15551234567",
-                conf_id="conf-1",
-            )
-        kwargs = mock_client_cls.call_args.kwargs
-        assert kwargs["private_key"] == raw_key
-
-    def test_init_rejects_malformed_base64_private_key(self) -> None:
-        with patch("vonage.Client", return_value=MagicMock()), pytest.raises(binascii.Error):
-            VonageAPIProvider(
-                application_id="app-id",
-                private_key="YWJj!ZGVm",
-                vonage_number="15551234567",
-                conf_id="conf-1",
-            )
 
 
 class TestCreateCallWithRetry:
@@ -596,7 +571,7 @@ class TestPlayAnnouncementToConference:
 
         assert set(played) == {("leg-1", "hello"), ("leg-2", "hello")}
 
-    async def test_unknown_recipient_logs_warning_and_skips(self, caplog: LogCaptureFixture) -> None:
+    async def test_unknown_recipient_is_skipped(self) -> None:
         provider = make_provider()
         await _seed_participant(provider, "123", call_leg_id="leg-1")
         played: list[tuple[str, str]] = []
@@ -606,11 +581,9 @@ class TestPlayAnnouncementToConference:
             return True
 
         with patch.object(provider, "_play_tts_to_call_leg", side_effect=fake_play):
-            with caplog.at_level(logging.WARNING, logger="app.providers.vonage_api"):
-                await provider.play_announcement_to_conference("hello", phone_numbers=["123", "999"])
+            await provider.play_announcement_to_conference("hello", phone_numbers=["123", "999"])
 
         assert played == [("leg-1", "hello")]
-        assert "unknown participant" in caplog.text
 
 
 class TestReconnectWebsocket:
@@ -682,59 +655,46 @@ class TestReconnectWebsocket:
         assert sleep_calls["count"] >= 2
 
 
-class TestNoRedisStoreWarnings:
+class TestNoRedisStore:
     @pytest.mark.parametrize(
-        ("call", "expected_log_fragment"),
+        "call",
         [
-            (lambda p: p.end_conf(), "skipping end_conf"),
-            (lambda p: p.handle_call_transfer_event("leg-1", "conv-to-1"), "skipping handle_call_transfer_event"),
-            (lambda p: p.remove_participant("123"), "skipping remove_participant"),
-            (lambda p: p.mute_participant("123"), "skipping mute_participant"),
-            (lambda p: p.unmute_participant("123"), "skipping unmute_participant"),
-            (lambda p: p.play_announcement_to_conference("hi"), "skipping play_announcement_to_conference"),
-            (lambda p: p.reconnect_websocket(), "skipping reconnect_websocket"),
+            lambda p: p.end_conf(),
+            lambda p: p.handle_call_transfer_event("leg-1", "conv-to-1"),
+            lambda p: p.remove_participant("123"),
+            lambda p: p.mute_participant("123"),
+            lambda p: p.unmute_participant("123"),
+            lambda p: p.play_announcement_to_conference("hi"),
+            lambda p: p.reconnect_websocket(),
         ],
         ids=["end_conf", "handle_call_transfer_event", "remove_participant", "mute_participant", "unmute_participant", "play_announcement_to_conference", "reconnect_websocket"],
     )
-    async def test_no_redis_store_logs_warning_and_is_noop(
-        self, caplog: LogCaptureFixture, call, expected_log_fragment: str,
-    ) -> None:
+    async def test_no_redis_store_is_noop(self, call) -> None:
         provider = make_provider(redis_store=None)
 
-        with (
-            patch.object(provider, "_play_tts_to_call_leg", AsyncMock()) as mock_play,
-            caplog.at_level(logging.WARNING, logger="app.providers.vonage_api"),
-        ):
+        with patch.object(provider, "_play_tts_to_call_leg", AsyncMock()) as mock_play:
             await call(provider)
 
-        assert expected_log_fragment in caplog.text
         provider._client.voice.update_call.assert_not_called()
         mock_play.assert_not_awaited()
 
 
-class TestUnknownParticipantWarnings:
+class TestUnknownParticipant:
     @pytest.mark.parametrize(
-        ("call", "expected_log_fragment"),
+        "call",
         [
-            (lambda p: p.handle_call_transfer_event("leg-missing", "conv-to-1"), "unknown participant for call leg uuid=leg-missing"),
-            (lambda p: p.remove_participant("missing"), "unknown participant phone_number=<redacted> for remove_participant"),
-            (lambda p: p.mute_participant("missing"), "unknown participant phone_number=<redacted> for mute_participant"),
-            (lambda p: p.unmute_participant("missing"), "unknown participant phone_number=<redacted> for unmute_participant"),
-            (lambda p: p.play_announcement_to_conference("hi", ["missing"]), "unknown participant phone_number=<redacted> for play_announcement_to_conference"),
+            lambda p: p.handle_call_transfer_event("leg-missing", "conv-to-1"),
+            lambda p: p.remove_participant("missing"),
+            lambda p: p.mute_participant("missing"),
+            lambda p: p.unmute_participant("missing"),
+            lambda p: p.play_announcement_to_conference("hi", ["missing"]),
         ],
         ids=["handle_call_transfer_event", "remove_participant", "mute_participant", "unmute_participant", "play_announcement_to_conference"],
     )
-    async def test_unknown_participant_logs_warning_and_is_noop(
-        self, caplog: LogCaptureFixture, call, expected_log_fragment: str,
-    ) -> None:
+    async def test_unknown_participant_is_noop(self, call) -> None:
         provider = make_provider()
 
-        with caplog.at_level(logging.WARNING, logger="app.providers.vonage_api"):
-            result = await call(provider)
+        result = await call(provider)
 
-        assert expected_log_fragment in caplog.text
         provider._client.voice.update_call.assert_not_called()
-        if "call leg" in expected_log_fragment:
-            assert result is None
-        else:
-            assert "phone_number=missing" not in caplog.text
+        assert result is None

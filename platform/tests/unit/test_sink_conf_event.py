@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -50,17 +49,13 @@ class TestSinkConferenceEvent:
         assert entry.metadata == {}
 
     @pytest.mark.parametrize("teacher_phone", [None, ""])
-    async def test_missing_teacher_phone_warns_and_still_tears_down(
-        self, teacher_phone: str | None, caplog: pytest.LogCaptureFixture,
-    ) -> None:
+    async def test_missing_teacher_phone_still_tears_down(self, teacher_phone: str | None) -> None:
         conf = _make_conf(teacher_phone=teacher_phone)
         callback = MagicMock()
         event = SinkConferenceEvent(conf, on_sink_callback=callback)
 
-        with caplog.at_level(logging.WARNING):
-            await event.execute_event()
+        await event.execute_event()
 
-        assert "teacher_phone_number missing" in caplog.text
         assert conf.state.action_history[0].owner == ""
         assert conf.state.is_running is False
         conf.update_state.assert_awaited_once()

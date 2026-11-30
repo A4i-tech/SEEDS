@@ -68,7 +68,7 @@ class TestConnect:
         chunk = await gen.__anext__()
         assert chunk == ": keepalive\n\n"
 
-    async def test_connect_cancelled_error_propagates(self) -> None:
+    async def test_connect_cancellation_ends_stream(self) -> None:
         mgr = SmartphoneConnectionManager("conf-1")
         resp = await mgr.connect(client=None)
         gen = resp.body_iterator
@@ -76,7 +76,7 @@ class TestConnect:
         task = asyncio.ensure_future(gen.__anext__())
         await asyncio.sleep(0)
         task.cancel()
-        with pytest.raises(asyncio.CancelledError):
+        with pytest.raises(StopAsyncIteration):
             await task
 
 

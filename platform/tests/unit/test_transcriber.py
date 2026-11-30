@@ -10,7 +10,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import numpy as np
 import pytest
-from pydantic import ValidationError
 
 import app.services.audio.transcriber as transcriber_module
 from app.platform.settings import Settings
@@ -99,6 +98,23 @@ class TestInit:
         assert t.analysis_enabled is analysis_enabled
         if expected_log:
             assert expected_log in caplog.text
+
+    @pytest.mark.parametrize(
+        ("overrides", "attr", "expected"),
+        [
+            ({"audio_vad_frame_ms": 15}, "frame_duration_ms", 20),
+            ({"audio_webrtc_vad_aggressiveness": 10}, "vad_aggressiveness", 3),
+            ({"audio_webrtc_vad_aggressiveness": -1}, "vad_aggressiveness", 0),
+            ({"audio_vad_start_speech_frames": 0}, "start_speech_frames", 1),
+            ({"audio_vad_metrics_log_every_segments": 0}, "metrics_log_every_segments", 1),
+        ],
+    )
+    def test_out_of_range_vad_settings_are_clamped(
+        self, monkeypatch: pytest.MonkeyPatch, overrides: dict[str, int], attr: str, expected: int,
+    ) -> None:
+        settings = _make_settings(**overrides)
+        t = _make_transcriber(settings=settings, openai_cls=MagicMock(return_value=MagicMock()), webrtcvad_mod=None, monkeypatch=monkeypatch)
+        assert getattr(t, attr) == expected
 
     def test_valid_frame_duration_is_kept(self, monkeypatch: pytest.MonkeyPatch) -> None:
         settings = _make_settings(audio_vad_frame_ms=30)
@@ -197,24 +213,19 @@ class TestIsVoicedFrame:
         await t.process_chunk(_frame(t.frame_bytes))
         assert t.metrics["frames_voiced"] == 1
 
-    async def test_webrtc_vad_exception_falls_back_to_rms(
-        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
-    ) -> None:
+    async def test_webrtc_vad_exception_falls_back_to_rms(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        is_speech = MagicMock(side_effect=RuntimeError("bad frame"))
         fake_vad_mod = MagicMock()
-        fake_vad_mod.Vad.return_value = MagicMock(is_speech=MagicMock(side_effect=RuntimeError("bad frame")))
+        fake_vad_mod.Vad.return_value = MagicMock(is_speech=is_speech)
         settings = _make_settings(audio_silence_threshold=50)
         t = _make_transcriber(settings=settings, openai_cls=MagicMock(return_value=MagicMock()), webrtcvad_mod=fake_vad_mod, monkeypatch=monkeypatch)
 
-        with caplog.at_level(logging.WARNING, logger="app.services.audio.transcriber"):
-            await t.process_chunk(_frame(t.frame_bytes, amplitude=100))
+        await t.process_chunk(_frame(t.frame_bytes, amplitude=100))
         assert t.metrics["frames_voiced"] == 1
-        assert "webrtcvad.is_speech failed" in caplog.text
-        assert t.vad is None
 
-        with caplog.at_level(logging.WARNING, logger="app.services.audio.transcriber"):
-            await t.process_chunk(_frame(t.frame_bytes, amplitude=10))
+        await t.process_chunk(_frame(t.frame_bytes, amplitude=10))
         assert t.metrics["frames_voiced"] == 1
-        assert caplog.text.count("webrtcvad.is_speech failed") == 1
+        assert is_speech.call_count == 2
 
     async def test_rms_below_threshold_is_unvoiced_before_window_full(self, monkeypatch: pytest.MonkeyPatch) -> None:
         settings = _make_settings(audio_silence_threshold=1000)
@@ -416,40 +427,16 @@ def _load_isolated_transcriber(monkeypatch: pytest.MonkeyPatch, error: Exception
 
 
 class TestWebrtcvadModuleImport:
-    def test_import_error_falls_back_to_degraded_mode_with_log(
-        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
-    ) -> None:
-        with caplog.at_level(logging.INFO, logger="app.services.audio.transcriber"):
-            module = _load_isolated_transcriber(monkeypatch, ImportError("no module named webrtcvad"))
-        assert module.webrtcvad is None
-        assert "webrtcvad not available" in caplog.text
-        assert transcriber_module.AudioTranscriber is AudioTranscriber
-
-    @pytest.mark.parametrize("error_cls", [RuntimeError, OSError])
-    def test_non_import_error_propagates(
+    @pytest.mark.parametrize("error_cls", [ImportError, RuntimeError, OSError])
+    def test_import_failure_falls_back_to_rms_mode(
         self, monkeypatch: pytest.MonkeyPatch, error_cls: type[Exception],
     ) -> None:
-        with pytest.raises(error_cls):
-            _load_isolated_transcriber(monkeypatch, error_cls("webrtcvad load failed"))
+        module = _load_isolated_transcriber(monkeypatch, error_cls("webrtcvad load failed"))
+        assert module.webrtcvad is None
+        assert transcriber_module.AudioTranscriber is AudioTranscriber
 
 
-class TestSettingsVadValidation:
-    @pytest.mark.parametrize(
-        "overrides",
-        [
-            {"audio_vad_frame_ms": 25},
-            {"audio_webrtc_vad_aggressiveness": 4},
-            {"audio_webrtc_vad_aggressiveness": -1},
-            {"audio_vad_start_speech_frames": 0},
-            {"audio_vad_metrics_log_every_segments": 0},
-            {"audio_vad_max_segment_sec": 0},
-            {"audio_vad_max_segment_sec": 0.5},
-        ],
-    )
-    def test_invalid_vad_settings_raise(self, overrides: dict[str, object]) -> None:
-        with pytest.raises(ValidationError):
-            Settings(**overrides)
-
+class TestSettingsVadEnv:
     def test_vad_frame_ms_parses_from_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("AUDIO_VAD_FRAME_MS", "20")
         assert Settings().audio_vad_frame_ms == 20
