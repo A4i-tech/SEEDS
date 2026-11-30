@@ -26,10 +26,10 @@ from app.controllers import (
     ivr_structure_controller,
     ivr_webhook_controller,
     language_controller,
-    # Onboarding
-    onboarding_controller,
     # Meta (Seeds AI assistant)
     meta_controller,
+    # Onboarding
+    onboarding_controller,
     participants_controller,
     # Conference features
     playback_controller,
