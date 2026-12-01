@@ -8,8 +8,9 @@ import type { AudioContentItem, ContentItem } from '../types/content.types';
 
 export function AudioPreview({ item }: { item: AudioContentItem }) {
   const { t } = useTranslation();
+  const isText = item.file_url.toLowerCase().endsWith('.txt');
   const track = item.audio_content[0];
-  const audioUrl = track.audio_url;
+  const audioUrl = isText ? item.file_url : track.audio_url;
   const audio = useQuery({
     queryKey: libraryKeys.contentAudio(item.id),
     queryFn: () => getContentSasUrl(audioUrl),
@@ -19,11 +20,13 @@ export function AudioPreview({ item }: { item: AudioContentItem }) {
   const audioError = audioState.status === 'error' ? audioState.error.message : '';
   return (
     <Stack gap="xs">
-      <Text variant="label">{t('library.audio')}</Text>
+      <Text variant="label">{isText ? t('library.textFile') : t('library.audio')}</Text>
       {audioState.status === 'done' && item.is_processed && audioUrl !== '' && (
         <Stack gap="xs">
-          {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
-          <Box component="audio" controls src={audioState.data} w="100%" />
+          {!isText && (
+            // eslint-disable-next-line jsx-a11y/media-has-caption
+            <Box component="audio" controls src={audioState.data} w="100%" />
+          )}
           <Button component="a" href={audioState.data} download variant="outline">
             {t('library.download')}
           </Button>
@@ -32,7 +35,7 @@ export function AudioPreview({ item }: { item: AudioContentItem }) {
       {audioUrl === '' && <Text c="dimmed">{t('library.audioMissing')}</Text>}
       {audioError && <Alert>{audioError}</Alert>}
       {!item.is_processed && <Text c="dimmed">{t('library.audioProcessing')}</Text>}
-      {track.description && (
+      {!isText && track.description && (
         <Text size="sm" c="dimmed">
           {track.description}
         </Text>
