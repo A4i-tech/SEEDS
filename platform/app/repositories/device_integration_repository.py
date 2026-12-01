@@ -19,3 +19,7 @@ class DeviceIntegrationRepository(BaseRepository):
     async def find_enabled_by_device_type(self, device_type: str) -> DeviceIntegration | None:
         doc = await self._col.find_one({"device_type": device_type, "enabled": True})
         return DeviceIntegration.model_validate(doc) if doc else None
+
+    async def find_enabled(self) -> list[DeviceIntegration]:
+        docs = await self._col.find({"enabled": True}).sort("device_type", 1).to_list(None)
+        return [DeviceIntegration.model_validate(doc) for doc in docs]

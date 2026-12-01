@@ -6,11 +6,23 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, Request
 
 from app.models.requests.device_push_requests import DevicePushRequest
-from app.models.responses.device_push import DevicePushResponse, DevicePushStatusResponse
+from app.models.responses.device_push import (
+    DevicePushResponse,
+    DevicePushStatusResponse,
+    DeviceTypeResponse,
+)
 from app.platform.auth.dependencies import require_content_write
 from app.services.device_push_service import DevicePushService, get_device_push_service
 
 router = APIRouter(prefix="/devices/push", tags=["Device push"])
+
+
+@router.get("/integrations", summary="Device types that can receive a push")
+async def list_device_types(
+    user: Mapping[str, str] = Depends(require_content_write),
+    service: DevicePushService = Depends(get_device_push_service),
+) -> list[DeviceTypeResponse]:
+    return await service.list_device_types()
 
 
 @router.post("", summary="Send a content item to a device through its integration")

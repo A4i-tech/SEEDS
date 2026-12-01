@@ -209,6 +209,15 @@ void i18n.use(initReactI18next).init({
           emptyOption: 'empty',
           transition: '{{input}} → {{dest}}',
         },
+        push: {
+          title: 'Push to device',
+          deviceType: 'Device type',
+          deviceId: 'Device ID',
+          push: 'Push',
+          status: 'Status: {{status}}',
+          noDevices: 'No device takes this kind of file.',
+          notReady: 'The content must be processed and have a file before it can be pushed.',
+        },
         library: {
           title: 'Content Library',
           description: 'Add and manage educational content.',

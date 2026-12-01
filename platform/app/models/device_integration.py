@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -8,5 +10,6 @@ class DeviceIntegration(BaseModel):
     provider: str
     base_url: str
     api_key: str = Field(repr=False)
+    accepted_file: Literal["text", "audio"]
     timeout_seconds: float
     enabled: bool
