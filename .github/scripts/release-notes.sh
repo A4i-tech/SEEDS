@@ -18,10 +18,10 @@ case "${1:?}" in
           query($number: Int!) {
             repository(owner: "'"${repo%/*}"'", name: "'"${repo#*/}"'") {
               pullRequest(number: $number) {
-                closingIssuesReferences(first: 10) { nodes { title url } }
+                closingIssuesReferences(first: 10) { nodes { url } }
               }
             }
-          }' --jq '.data.repository.pullRequest.closingIssuesReferences.nodes[] | "[\(.title)](\(.url))"'
+          }' --jq '.data.repository.pullRequest.closingIssuesReferences.nodes[].url'
       done | sort -u
     )
     echo "## Release $version"
