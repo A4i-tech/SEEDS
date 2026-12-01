@@ -21,7 +21,7 @@ case "${1:?}" in
                 closingIssuesReferences(first: 10) { nodes { title url } }
               }
             }
-          }' --jq '.data.repository.pullRequest.closingIssuesReferences.nodes[] | "\(.title) (\(.url))"'
+          }' --jq '.data.repository.pullRequest.closingIssuesReferences.nodes[] | "[\(.title)](\(.url))"'
       done | sort -u
     )
     echo "## Release $version"
