@@ -7,6 +7,12 @@ from pydantic import BaseModel
 from app.models.device_push import PushStatus
 
 
+class DeviceTypeResponse(BaseModel):
+    device_type: str
+    provider: str
+    accepted_file: str
+
+
 class DevicePushResponse(BaseModel):
     source_id: str
     status: PushStatus

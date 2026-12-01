@@ -44,6 +44,7 @@ def _integration(device_type, **overrides):
         "provider": "vembi",
         "base_url": "https://vembi.test",
         "api_key": "key",
+        "accepted_file": "text" if device_type == "hexis" else "audio",
         "timeout_seconds": 10,
         "enabled": True,
     }
@@ -488,6 +489,28 @@ async def test_unknown_device_type_is_rejected(client, db, vembi_calls):
     content_id = await _content(db)
 
     response = await _push(client, content_id, device_type="braille-x")
+
+    assert response.status_code == 422
+    assert vembi_calls == []
+
+
+async def test_device_types_list_shows_enabled_types_without_secrets(client, db):
+    await db["deviceIntegrations"].insert_one(_integration("braille-x", enabled=False))
+
+    response = await client.get("/devices/push/integrations")
+
+    assert response.status_code == 200
+    assert response.json() == [
+        {"device_type": "hexis", "provider": "vembi", "accepted_file": "text"},
+        {"device_type": "iris", "provider": "vembi", "accepted_file": "audio"},
+    ]
+
+
+@pytest.mark.parametrize(("device_type", "file_url"), [("hexis", WAV), ("iris", TXT)])
+async def test_device_refuses_a_file_it_does_not_take(client, db, vembi_calls, device_type, file_url):
+    content_id = await _content(db, file_url=file_url)
+
+    response = await _push(client, content_id, device_type=device_type)
 
     assert response.status_code == 422
     assert vembi_calls == []

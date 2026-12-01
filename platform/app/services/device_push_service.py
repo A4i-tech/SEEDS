@@ -13,6 +13,7 @@ from app.models.responses.device_push import (
     DevicePushDevice,
     DevicePushResponse,
     DevicePushStatusResponse,
+    DeviceTypeResponse,
 )
 from app.platform.auth.dependencies import get_db
 from app.platform.error_handling import (
@@ -45,6 +46,9 @@ class DevicePushService:
             raise AppError("CONTENT_NOT_PROCESSED", "Content is not processed yet", 409)
         if not content.file_url:
             raise ValidationError("Content has no file")
+        file_kind = "text" if content.file_url.lower().endswith(".txt") else "audio"
+        if file_kind != integration.accepted_file:
+            raise ValidationError(f"{body.device_type} takes {integration.accepted_file} files")
         blob = get_blob_storage_provider()
         try:
             blob.own_blob(content.file_url, OUTPUT_CONTAINER)
@@ -73,6 +77,16 @@ class DevicePushService:
             )
         )
         return DevicePushResponse(source_id=record.source_id, status=record.status)
+
+    async def list_device_types(self) -> list[DeviceTypeResponse]:
+        return [
+            DeviceTypeResponse(
+                device_type=integration.device_type,
+                provider=integration.provider,
+                accepted_file=integration.accepted_file,
+            )
+            for integration in await self._integration_repo.find_enabled()
+        ]
 
     async def get_status(self, tenant_id: str, source_id: str) -> DevicePushStatusResponse:
         record = await self._push_repo.find_by_source_id_and_tenant(source_id, tenant_id)
