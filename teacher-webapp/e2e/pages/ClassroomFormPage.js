@@ -1,5 +1,3 @@
-// @ts-check
-
 class ClassroomFormPage {
   constructor(page) {
     this.page = page;
@@ -7,11 +5,6 @@ class ClassroomFormPage {
     this.studentSearchInput = page.getByRole('textbox', { name: 'Search and Add Student' });
     this.submitButton = page.getByRole('button', { name: /Create Classroom|Update Classroom/ });
     this.cancelButton = page.getByRole('button', { name: 'Cancel' });
-  }
-
-  async gotoNew() {
-    await this.page.goto('/classrooms/new');
-    await this.nameInput.waitFor();
   }
 
   async fillName(name) {
@@ -22,24 +15,13 @@ class ClassroomFormPage {
     await this.studentSearchInput.click();
     await this.studentSearchInput.press('ArrowDown');
     const firstOption = this.page.getByRole('option').first();
-    let hasOption = true;
-    try {
-      await firstOption.waitFor({ timeout: 5000 });
-    } catch (error) {
-      if (error.name !== 'TimeoutError') throw error;
-      hasOption = false;
-    }
-    if (!hasOption) {
-      await this.page.keyboard.press('Escape');
-      return null;
-    }
     const label = (await firstOption.innerText()).trim();
     await firstOption.click();
-    return label;
+    return label.split(' - ')[0];
   }
 
   studentListItem(studentName) {
-    return this.page.locator('.MuiListItem-root', { hasText: studentName });
+    return this.page.locator('.MuiListItem-root').filter({ has: this.page.getByText(studentName, { exact: true }) });
   }
 
   async removeStudent(studentName) {

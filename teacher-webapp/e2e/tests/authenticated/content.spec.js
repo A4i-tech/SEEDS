@@ -1,9 +1,8 @@
-// @ts-check
 const { test, expect } = require('@playwright/test');
 const { ClassroomListPage } = require('../../pages/ClassroomListPage');
 const { ContentDrawerPage } = require('../../pages/ContentDrawerPage');
 const { ContentDetailsPage } = require('../../pages/ContentDetailsPage');
-const { openLibrary } = require('../../fixtures/classroomHelpers');
+const { openLibrary, isContentList } = require('../../fixtures/classroomHelpers');
 
 const readCards = (page) =>
   page
@@ -11,7 +10,7 @@ const readCards = (page) =>
     .evaluateAll((els) => els.map((el) => ({
       title: el.querySelector(':scope > .MuiTypography-body2').innerText.trim(),
       local: el.querySelector(':scope > .MuiTypography-caption')?.innerText.trim() ?? '',
-      type: el.querySelector('.MuiChip-label')?.innerText.trim() ?? '',
+      type: el.querySelector('.MuiChip-label').innerText.trim(),
     })));
 const readTitles = async (page) => (await readCards(page)).map((card) => card.title);
 
@@ -111,9 +110,7 @@ test('TC-TCONT-006 Load more appends additional content items', async ({ page })
   const items = page.locator('[role="presentation"] .MuiTypography-body2');
   const beforeCount = await items.count();
 
-  const listResponse = page.waitForResponse(
-    (res) => res.url().includes('/content') && res.request().method() === 'GET'
-  );
+  const listResponse = page.waitForResponse((res) => isContentList(res.request()));
   await contentDrawerPage.loadMoreButton.click();
   await listResponse;
 
@@ -245,14 +242,16 @@ test('REG-594-TITLE [#594 regression] content details page title matches the API
 
   const title = (await contentDrawerPage.firstContentItem().innerText()).trim();
 
-  const playResponse = page.waitForResponse(
-    (res) => res.url().includes('/content/') && res.request().method() === 'GET'
+  const byIdResponse = page.waitForResponse(
+    (res) => res.request().method() === 'GET' && /\/content\/(?!sasUrl$)[^/]+$/.test(new URL(res.url()).pathname)
   );
   await contentDrawerPage.playContent(title);
-  const contentId = new URL((await playResponse).url()).pathname.split('/').filter(Boolean).pop();
+  const response = await byIdResponse;
+  const contentId = new URL(response.url()).pathname.split('/').pop();
+  const { title: apiTitle } = await response.json();
 
   const contentDetailsPage = new ContentDetailsPage(page);
   await contentDetailsPage.goto(contentId);
 
-  await expect(contentDetailsPage.title).toContainText(title, { timeout: 10000 });
+  await expect(contentDetailsPage.title).toContainText(apiTitle.english, { timeout: 10000 });
 });

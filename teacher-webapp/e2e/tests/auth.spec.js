@@ -1,4 +1,3 @@
-// @ts-check
 const { test, expect } = require('@playwright/test');
 const { PERSONAS } = require('../fixtures/instances');
 const { LoginPage } = require('../pages/LoginPage');
@@ -21,7 +20,7 @@ test('TC-TAUTH-002 login fails with wrong password for a registered phone number
 
   await loginPage.login(identifier, 'WrongPass@1');
 
-  await expect(page.getByRole('alert').getByText('Invalid phone or password', { exact: true })).toBeVisible({
+  await expect(page.getByRole('alert').getByText('Username or password incorrect', { exact: true })).toBeVisible({
     timeout: 10000,
   });
   expect(new URL(page.url()).pathname).not.toBe('/classrooms');
@@ -32,7 +31,7 @@ test('TC-TAUTH-003 login fails with an unregistered phone number', async ({ page
 
   await loginPage.login('9999999999', 'SomePass@1');
 
-  await expect(page.getByRole('alert').getByText('Invalid phone or password', { exact: true })).toBeVisible({
+  await expect(page.getByRole('alert').getByText('Username or password incorrect', { exact: true })).toBeVisible({
     timeout: 10000,
   });
   expect(new URL(page.url()).pathname).not.toBe('/classrooms');

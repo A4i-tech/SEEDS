@@ -1,4 +1,3 @@
-// @ts-check
 const { test, expect } = require('@playwright/test');
 const { uniqueClassroomName } = require('../../fixtures/instances');
 const { createClassroomWithStudents, cleanupClassrooms, registerClassroomForCleanup } = require('../../fixtures/classroomHelpers');
@@ -14,8 +13,10 @@ test.afterEach(async ({ page }) => {
 
 test('TC-TCLS-001 My Classrooms list loads and shows the classroom list', async ({ page }) => {
   const classroomListPage = new ClassroomListPage(page);
+  const { name } = await createClassroomWithStudents(page, 1);
+
   await classroomListPage.goto();
-  await expect(classroomListPage.heading).toBeVisible();
+  await expect(classroomListPage.classroomCard(name)).toBeVisible();
 });
 
 test('TC-TCLS-002 create classroom with a valid name persists with correct student count', async ({ page }) => {
@@ -75,14 +76,10 @@ test('TC-TCLS-005 removing and re-adding a student updates the detail view and c
   await classroomListPage.goto();
   await classroomListPage.editClassroom(name);
   await classroomFormPage.nameInput.waitFor();
-  const addedLabel = await classroomFormPage.addFirstAvailableStudent();
-  if (!addedLabel) {
-    throw new Error('No students registered for the E2E teacher account; seed at least one student fixture to run TC-TCLS-005');
-  }
+  const studentName = await classroomFormPage.addFirstAvailableStudent();
   await classroomFormPage.submit();
   await classroomListPage.heading.waitFor();
 
-  const studentName = addedLabel.split(' - ')[0];
   await classroomListPage.viewClassroom(name);
   await classroomDetailPage.editButton.waitFor();
 
@@ -105,9 +102,9 @@ test('TC-TCLS-006 edit classroom name updates it in the dashboard', async ({ pag
   await classroomFormPage.nameInput.waitFor();
   await classroomFormPage.fillName(renamedName);
   await classroomFormPage.submit();
+  registerClassroomForCleanup(renamedName);
 
   await classroomListPage.heading.waitFor();
-  registerClassroomForCleanup(renamedName);
   await expect(classroomListPage.classroomCard(renamedName)).toBeVisible();
   await expect(classroomListPage.classroomCard(originalName)).toHaveCount(0);
 });
@@ -120,11 +117,7 @@ test('TC-TCLS-007 add student to existing classroom updates the student count', 
   await classroomListPage.editClassroom(name);
   await classroomFormPage.nameInput.waitFor();
 
-  const addedLabel = await classroomFormPage.addFirstAvailableStudent();
-  if (!addedLabel) {
-    throw new Error('Seed at least two student fixtures for the E2E teacher account to run TC-TCLS-007');
-  }
-
+  await classroomFormPage.addFirstAvailableStudent();
   await classroomFormPage.submit();
   await classroomListPage.heading.waitFor();
 

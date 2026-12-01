@@ -2,25 +2,13 @@ name: Teacher WebApp E2E
 
 on:
   workflow_call:
-    inputs:
-      e2e_instance:
-        description: "E2E_INSTANCE to run against"
-        type: string
-        default: dev
   workflow_dispatch:
-    inputs:
-      e2e_instance:
-        description: "E2E_INSTANCE to run against (local is omitted; it isn't reachable from a GitHub-hosted runner)"
-        type: choice
-        options:
-          - dev
-        default: dev
 
 permissions:
   contents: read
 
 concurrency:
-  group: teacher-webapp-e2e-${{ github.ref }}-${{ github.event_name }}-${{ inputs.e2e_instance }}
+  group: teacher-webapp-e2e-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -71,7 +59,7 @@ jobs:
 
       - name: Run Playwright E2E tests
         env:
-          E2E_INSTANCE: ${{ inputs.e2e_instance }}
+          E2E_INSTANCE: dev
           E2E_TEACHER_PHONE: ${{ secrets.E2E_TEACHER_PHONE }}
           E2E_TEACHER_PASSWORD: ${{ secrets.E2E_TEACHER_PASSWORD }}
         run: npm run test:e2e
@@ -79,7 +67,7 @@ jobs:
       - name: Verify tests actually ran
         if: always()
         env:
-          E2E_INSTANCE: ${{ inputs.e2e_instance }}
+          E2E_INSTANCE: dev
           E2E_TEACHER_PHONE: ${{ secrets.E2E_TEACHER_PHONE }}
           E2E_TEACHER_PASSWORD: ${{ secrets.E2E_TEACHER_PASSWORD }}
           PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/e2e-list.json

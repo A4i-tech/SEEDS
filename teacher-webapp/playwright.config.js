@@ -1,4 +1,3 @@
-// @ts-check
 const { defineConfig, devices } = require('@playwright/test');
 const { getInstance, authFile } = require('./e2e/fixtures/instances');
 
@@ -16,10 +15,8 @@ module.exports = defineConfig({
   retries: process.env.CI ? 1 : 0,
   use: {
     baseURL: instance.baseURL,
-    headless: true,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
-    video: 'off',
   },
   webServer:
     instanceName === 'local'

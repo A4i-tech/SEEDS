@@ -1,5 +1,3 @@
-// @ts-check
-
 class ClassroomDetailPage {
   constructor(page) {
     this.page = page;
@@ -9,13 +7,8 @@ class ClassroomDetailPage {
     this.endConferenceButton = page.getByRole('button', { name: 'End Conference' });
   }
 
-  async goto(classroomId) {
-    await this.page.goto(`/classrooms/detail/${classroomId}`);
-    await this.editButton.waitFor();
-  }
-
   studentListItem(studentName) {
-    return this.page.locator('.MuiListItem-root', { hasText: studentName });
+    return this.page.locator('.MuiListItem-root').filter({ has: this.page.getByText(studentName, { exact: true }) });
   }
 
   studentCheckbox(studentName) {

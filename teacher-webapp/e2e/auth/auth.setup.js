@@ -1,4 +1,3 @@
-// @ts-check
 const { test: setup } = require('@playwright/test');
 const { PERSONAS, authFile } = require('../fixtures/instances');
 const { LoginPage } = require('../pages/LoginPage');

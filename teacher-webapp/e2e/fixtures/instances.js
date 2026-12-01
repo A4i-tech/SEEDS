@@ -1,4 +1,3 @@
-// @ts-check
 const path = require('path');
 
 function authFile(persona) {
@@ -19,22 +18,11 @@ function getInstance(name) {
   if (!instance) {
     throw new Error(`Unknown E2E_INSTANCE "${name}". Known instances: ${Object.keys(INSTANCES).join(', ')}`);
   }
-  if (process.env.E2E_BASE_URL) {
-    console.log(`E2E_BASE_URL override: running "${name}" against ${process.env.E2E_BASE_URL}`);
-    return { ...instance, baseURL: process.env.E2E_BASE_URL };
-  }
   return instance;
 }
 
 const PERSONAS = {
-  get teacher() {
-    const identifier = process.env.E2E_TEACHER_PHONE;
-    const password = process.env.E2E_TEACHER_PASSWORD;
-    if (!identifier || !password) {
-      throw new Error('E2E_TEACHER_PHONE and E2E_TEACHER_PASSWORD must be set to run teacher-webapp E2E tests');
-    }
-    return { identifier, password };
-  },
+  teacher: { identifier: process.env.E2E_TEACHER_PHONE, password: process.env.E2E_TEACHER_PASSWORD },
 };
 
 let classroomCounter = 0;

@@ -10,8 +10,7 @@
     "lint": "npx eslint src/",
     "lint:fix": "npx eslint src/ --fix && npx prettier src/ --write",
     "fix:file": "npx eslint --fix && npx prettier --write",
-    "test:e2e": "playwright test",
-    "test:e2e:report": "playwright show-report"
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@azure/identity": "^4.4.1",

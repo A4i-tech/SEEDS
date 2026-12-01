@@ -1,5 +1,3 @@
-// @ts-check
-
 class ContentDrawerPage {
   constructor(page) {
     this.page = page;
@@ -20,10 +18,6 @@ class ContentDrawerPage {
 
   contentItem(title) {
     return this.page.getByText(title, { exact: false });
-  }
-
-  filterTab(label) {
-    return this.filterGroup.getByRole('button', { name: label, exact: true });
   }
 
   firstContentItem() {
@@ -52,9 +46,7 @@ class ContentDrawerPage {
   }
 
   async getPreservesPitch() {
-    return this.audio.evaluate((el) =>
-      el.preservesPitch ?? el.mozPreservesPitch ?? el.webkitPreservesPitch
-    );
+    return this.audio.evaluate((el) => el.preservesPitch);
   }
 }
 

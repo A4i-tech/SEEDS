@@ -1,11 +1,12 @@
-// @ts-check
 const { expect } = require('@playwright/test');
 const { uniqueClassroomName } = require('./instances');
 const { ClassroomListPage } = require('../pages/ClassroomListPage');
 const { ClassroomFormPage } = require('../pages/ClassroomFormPage');
 const { ContentDrawerPage } = require('../pages/ContentDrawerPage');
 
-let classroomsToCleanup = [];
+const classroomsToCleanup = [];
+
+const isContentList = (req) => req.method() === 'GET' && new URL(req.url()).pathname.endsWith('/content');
 
 async function createClassroomWithStudents(page, count) {
   const classroomListPage = new ClassroomListPage(page);
@@ -18,12 +19,7 @@ async function createClassroomWithStudents(page, count) {
 
   const studentNames = [];
   for (let i = 0; i < count; i++) {
-    const label = await classroomFormPage.addFirstAvailableStudent();
-    if (!label) break;
-    studentNames.push(label.split(' - ')[0]);
-  }
-  if (studentNames.length < count) {
-    throw new Error(`Only ${studentNames.length} of ${count} students available for the E2E teacher account; seed more student fixtures`);
+    studentNames.push(await classroomFormPage.addFirstAvailableStudent());
   }
 
   registerClassroomForCleanup(name);
@@ -34,13 +30,13 @@ async function createClassroomWithStudents(page, count) {
 
 async function cleanupClassrooms(page) {
   const classroomListPage = new ClassroomListPage(page);
-  const namesToDelete = classroomsToCleanup;
-  classroomsToCleanup = [];
-  for (const name of namesToDelete) {
+  while (classroomsToCleanup.length) {
+    const name = classroomsToCleanup[0];
     await classroomListPage.goto();
     if (await classroomListPage.classroomCard(name).count()) {
       await classroomListPage.deleteClassroom(name);
     }
+    classroomsToCleanup.shift();
   }
 }
 
@@ -53,7 +49,7 @@ async function openLibrary(page) {
   const contentDrawerPage = new ContentDrawerPage(page);
   await classroomListPage.goto();
   const [response] = await Promise.all([
-    page.waitForResponse((res) => /\/content(\?|$)/.test(res.url()) && res.request().method() === 'GET'),
+    page.waitForResponse((res) => isContentList(res.request())),
     classroomListPage.playContentButton.click(),
   ]);
   await contentDrawerPage.searchInput.waitFor();
@@ -67,4 +63,5 @@ module.exports = {
   cleanupClassrooms,
   registerClassroomForCleanup,
   openLibrary,
+  isContentList,
 };

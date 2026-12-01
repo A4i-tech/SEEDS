@@ -1,5 +1,3 @@
-// @ts-check
-
 class ClassroomListPage {
   constructor(page) {
     this.page = page;

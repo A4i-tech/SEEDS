@@ -1,7 +1,6 @@
-// @ts-check
 const { test, expect } = require('@playwright/test');
 const { uniqueClassroomName } = require('../../fixtures/instances');
-const { createClassroomWithStudents, openLibrary, cleanupClassrooms, registerClassroomForCleanup } = require('../../fixtures/classroomHelpers');
+const { createClassroomWithStudents, openLibrary, cleanupClassrooms, isContentList } = require('../../fixtures/classroomHelpers');
 const { ClassroomListPage } = require('../../pages/ClassroomListPage');
 const { ClassroomFormPage } = require('../../pages/ClassroomFormPage');
 const { ClassroomDetailPage } = require('../../pages/ClassroomDetailPage');
@@ -71,19 +70,7 @@ test('TC-TNEG-005 a student already assigned to a classroom cannot be re-added a
   const classroomListPage = new ClassroomListPage(page);
   const classroomFormPage = new ClassroomFormPage(page);
   const classroomDetailPage = new ClassroomDetailPage(page);
-  const name = uniqueClassroomName();
-
-  await classroomListPage.goto();
-  await classroomListPage.openCreate();
-  await classroomFormPage.fillName(name);
-  const addedLabel = await classroomFormPage.addFirstAvailableStudent();
-  if (!addedLabel) {
-    throw new Error('No students registered for the E2E teacher account; seed at least one student fixture to run TC-TNEG-005');
-  }
-  const studentName = addedLabel.split(' - ')[0];
-  await classroomFormPage.submit();
-  registerClassroomForCleanup(name);
-  await classroomListPage.heading.waitFor();
+  const { name, studentNames: [studentName] } = await createClassroomWithStudents(page, 1);
 
   await classroomListPage.editClassroom(name);
   await classroomFormPage.nameInput.waitFor();
@@ -103,7 +90,6 @@ test('TC-TNEG-005 a student already assigned to a classroom cannot be re-added a
 test('TC-TNEG-006 content library pagination does not issue an extra fetch past the last page', async ({ page }) => {
   const contentDrawerPage = new ContentDrawerPage(page);
 
-  const isContentList = (req) => req.method() === 'GET' && new URL(req.url()).pathname.endsWith('/content');
   const listRequests = [];
   page.on('request', (req) => {
     if (isContentList(req)) listRequests.push(req.url());
