@@ -112,6 +112,7 @@ jobs:
           if docker run --rm app; then echo "container started without config"; exit 1; fi
 
       - name: Container serves env.js from env vars
+        if: matrix.context == 'teacher-webapp'
         run: |
           set -euo pipefail
           envs="-e REACT_APP_API_BASE_URL=ci-marker -e REACT_APP_STORAGE_ACCOUNT_NAME=ci-marker -e REACT_APP_GOOGLE_SITE_VERIFICATION=ci-marker"
@@ -119,3 +120,16 @@ jobs:
           curl -fsS --retry 10 --retry-delay 1 --retry-all-errors localhost:8080/env.js | grep -q "REACT_APP_API_BASE_URL:'ci-marker'" || { docker logs "$CID"; exit 1; }
           curl -sI localhost:8080/env.js | grep -qi "^cache-control: no-store"
           ! docker exec "$CID" grep -rq ci-marker /usr/share/nginx/html
+
+      - name: Container serves the mounted env.js
+        if: matrix.context == 'ContentWebApp'
+        run: |
+          set -euo pipefail
+          echo "window.__ENV__={REACT_APP_API_BASE_URL:'ci-marker',REACT_APP_UMAMI_URL:'http://umami.ci'};" > "$RUNNER_TEMP/env.js"
+          chmod 644 "$RUNNER_TEMP/env.js"
+          CID=$(docker run -d -p 8080:8080 -e REACT_APP_GOOGLE_SITE_VERIFICATION=ci-marker -v "$RUNNER_TEMP/env.js:/usr/share/nginx/html/env.js:ro" app)
+          curl -fsS --retry 10 --retry-delay 1 --retry-all-errors localhost:8080/env.js | grep -q "REACT_APP_UMAMI_URL:'http://umami.ci'" || { docker logs "$CID"; exit 1; }
+          curl -sI localhost:8080/env.js | grep -qi "^cache-control: no-store"
+          docker rm -f "$CID"
+          CID=$(docker run -d -p 8080:8080 -e REACT_APP_GOOGLE_SITE_VERIFICATION=ci-marker app)
+          curl -s -o /dev/null -w "%{http_code}" --retry 10 --retry-delay 1 --retry-all-errors localhost:8080/env.js | grep -q 404
