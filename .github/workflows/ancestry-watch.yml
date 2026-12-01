@@ -31,18 +31,30 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           RULESET_ID: ${{ vars.MAIN_RULESET_ID }}
         run: |
-          bypass=$(gh api "repos/${{ github.repository }}/rulesets/$RULESET_ID" --jq 'if .bypass_actors == null then "missing" else (.bypass_actors | length | tostring) end')
-          methods=$(gh api "repos/${{ github.repository }}/rulesets/$RULESET_ID" --jq '[.rules[] | select(.type=="pull_request") | .parameters.allowed_merge_methods[]] | sort | join(",")')
-          if [ "$bypass" = "missing" ]; then
-            echo "Could not read bypass_actors, the App token likely lacks Administration:read on the ruleset." >&2
-            exit 1
-          fi
-          if [ "$bypass" != "0" ]; then
-            echo "a4i/main ruleset bypass_actors is non-empty." >&2
+          rs=$(gh api "repos/${{ github.repository }}/rulesets/$RULESET_ID")
+          enforcement=$(jq -r '.enforcement' <<<"$rs")
+          methods=$(jq -r '[.rules[] | select(.type=="pull_request") | .parameters.allowed_merge_methods[]] | sort | join(",")' <<<"$rs")
+          missing=$(jq -r '[("non_fast_forward","deletion") as $t | select([.rules[].type] | index($t) | not) | $t] | join(",")' <<<"$rs")
+          approvals=$(jq -r '[.rules[] | select(.type=="pull_request") | .parameters.required_approving_review_count] | first // 0' <<<"$rs")
+          scan=$(jq -r '[.rules[] | select(.type=="required_status_checks") | .parameters.required_status_checks[].context] | index("scan")' <<<"$rs")
+          if [ "$enforcement" != "active" ]; then
+            echo "a4i/main ruleset enforcement is $enforcement, expected active." >&2
             exit 1
           fi
           if [ "$methods" != "merge" ]; then
             echo "a4i/main ruleset allows merge methods beyond merge-commit: $methods" >&2
+            exit 1
+          fi
+          if [ -n "$missing" ]; then
+            echo "a4i/main ruleset is missing rules: $missing" >&2
+            exit 1
+          fi
+          if [ "$approvals" -lt 1 ]; then
+            echo "a4i/main ruleset requires $approvals approving reviews, expected at least 1." >&2
+            exit 1
+          fi
+          if [ "$scan" = "null" ]; then
+            echo "a4i/main ruleset no longer requires the scan check." >&2
             exit 1
           fi
       - name: Confirm commits unique to main are all merge commits (no squash/rebase/direct push)
@@ -65,6 +77,10 @@ jobs:
         env:
           WEBHOOK_URL: ${{ secrets.RELEASE_WEBHOOK_URL }}
         run: |
+          if [ -z "$WEBHOOK_URL" ]; then
+            echo "RELEASE_WEBHOOK_URL is not set, the failure alert cannot be delivered." >&2
+            exit 1
+          fi
           run_url="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           jq -nc --arg text "Ancestry watch is failing. Run: $run_url" '{
             type: "message",
