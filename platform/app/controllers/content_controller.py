@@ -38,10 +38,10 @@ from app.models.responses.content import (
 )
 from app.models.responses.job import DeleteMatchedResponse, JobScheduledResponse
 from app.models.user import UserRole
-from app.platform.auth.dependencies import get_current_user
+from app.platform.auth.dependencies import get_current_user, require_content_write
 from app.platform.error_handling import ForbiddenError, NotFoundError
 from app.platform.settings import get_settings
-from app.providers.blob_storage import get_blob_storage_provider
+from app.providers.blob_storage import INPUT_CONTAINER, get_blob_storage_provider
 from app.providers.translation_provider import get_translation_provider
 from app.services.content_service import ContentService, get_content_service
 from app.services.sdk_hash import sdk_hash_text
@@ -51,7 +51,6 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/content", tags=["Content"])
 
-_WRITE_ROLES = frozenset({UserRole.TENANT.value, UserRole.SCHOOL_ADMIN.value, UserRole.CONTENT_CREATOR.value})
 _READ_ROLES = frozenset({
     UserRole.TENANT.value,
     UserRole.SCHOOL_ADMIN.value,
@@ -75,14 +74,6 @@ async def _require_content_read(
 ) -> dict[str, Any]:
     if user.get("role") not in _READ_ROLES:
         raise ForbiddenError("insufficient role for content read")
-    return user
-
-
-async def _require_content_write(
-    user: dict[str, Any] = Depends(get_current_user),
-) -> dict[str, Any]:
-    if user.get("role") not in _WRITE_ROLES:
-        raise ForbiddenError("insufficient role for content write")
     return user
 
 
@@ -137,7 +128,7 @@ async def _get_sas_url(url: str) -> str:
 @router.get("/job/{job_id}", summary="Get content job status")
 async def get_job_status(
     job_id: str,
-    user: dict[str, Any] = Depends(_require_content_write),
+    user: dict[str, Any] = Depends(require_content_write),
     service: ContentService = Depends(get_content_service),
 ) -> dict[str, Any]:
     doc = await service.get_job(job_id)
@@ -155,7 +146,7 @@ async def get_job_status(
 
 @router.get("/jobs", summary="List running and failed content jobs")
 async def list_jobs(
-    user: dict[str, Any] = Depends(_require_content_write),
+    user: dict[str, Any] = Depends(require_content_write),
     service: ContentService = Depends(get_content_service),
 ) -> dict[str, Any]:
     docs = await service.list_active_jobs()
@@ -192,16 +183,16 @@ async def get_sas_url(
 # ---------------------------------------------------------------------------
 
 
-@router.get("/sasToken", summary="Get upload SAS token for MP3 blob")
+@router.get("/sasToken", summary="Get upload SAS token for MP3 or TXT blob")
 async def get_sas_token(
     blob_name: str = Query(...),
-    user: dict[str, Any] = Depends(_require_content_write),
+    user: dict[str, Any] = Depends(require_content_write),
 ) -> SasTokenResponse:
-    if not blob_name or not blob_name.lower().endswith(".mp3"):
-        raise HTTPException(status_code=400, detail="Only .mp3 files are allowed.")
+    if not blob_name or not blob_name.lower().endswith((".mp3", ".txt")):
+        raise HTTPException(status_code=400, detail="Only .mp3 and .txt files are allowed.")
     try:
         provider = get_blob_storage_provider()
-        sas_url = await provider.get_upload_sas_url("input-container", blob_name, expiry_hours=1)
+        sas_url = await provider.get_upload_sas_url(INPUT_CONTAINER, blob_name, expiry_hours=1)
     except Exception as exc:
         logger.error("get_sas_token failed", extra={"blob_name": blob_name, "err": str(exc)})
         raise HTTPException(status_code=500, detail=str(exc)) from exc
@@ -321,7 +312,7 @@ async def get_content(
 @router.post("", summary="Create content and trigger processing job", status_code=201)
 async def create_content(
     body: ContentCreateRequest,
-    user: dict[str, Any] = Depends(_require_content_write),
+    user: dict[str, Any] = Depends(require_content_write),
     service: ContentService = Depends(get_content_service),
 ) -> JobScheduledResponse:
     tenant_id = user.get("tenant_id", "")
@@ -349,7 +340,7 @@ async def update_content(
     content_id: str,
     body: ContentUpdateRequest,
     is_audio_uploaded: bool = Query(False),
-    user: dict[str, Any] = Depends(_require_content_write),
+    user: dict[str, Any] = Depends(require_content_write),
     service: ContentService = Depends(get_content_service),
 ) -> ContentItem:
     tenant_id = user.get("tenant_id", "")
@@ -378,7 +369,7 @@ async def update_content(
 @router.delete("/{content_id}", summary="Soft-delete content by ID")
 async def delete_content(
     content_id: str,
-    user: dict[str, Any] = Depends(_require_content_write),
+    user: dict[str, Any] = Depends(require_content_write),
     service: ContentService = Depends(get_content_service),
 ) -> DeleteMatchedResponse:
     tenant_id = user.get("tenant_id", "")
@@ -398,7 +389,7 @@ async def delete_content(
 @router.post("/quiz", summary="Create quiz and trigger processing job")
 async def create_quiz(
     body: QuizCreateRequest,
-    user: dict[str, Any] = Depends(_require_content_write),
+    user: dict[str, Any] = Depends(require_content_write),
     service: ContentService = Depends(get_content_service),
 ) -> JobScheduledResponse:
     tenant_id = user.get("tenant_id", "")

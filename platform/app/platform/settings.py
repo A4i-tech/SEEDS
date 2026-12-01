@@ -68,6 +68,7 @@ class Settings(BaseSettings):
     azure_storage_account_name: str = ""
     azure_storage_account_key: str = Field(default="", repr=False)
     azure_storage_connection_string: str = Field(default="", repr=False)
+    max_upload_file_bytes: int = 5 * 1024 * 1024
     azure_storage_container: str = "seedsstagingblob"
     accountkey: str = Field(default="", repr=False)
 
