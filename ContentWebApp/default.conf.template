@@ -10,7 +10,7 @@ server {
     # The deployment mounts env.js here. The image holds none.
     location = /env.js {
         root /usr/share/nginx/html;
-        add_header Cache-Control "no-store";
+        add_header Cache-Control "no-store" always;
         try_files /env.js =404;
     }
 
