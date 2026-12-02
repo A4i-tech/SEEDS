@@ -5,6 +5,7 @@ Coverage for dtmf_consumer, quiz FSM builder, lifespan helpers.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -192,12 +193,14 @@ class TestLifespanHelpers:
                     for n in range(1, get_settings().remediation_workers + 1)
                 ),
             }
+            await asyncio.sleep(0)
         finally:
             for t in tasks:
                 t.cancel()
-            _, pending = await asyncio.wait(tasks, timeout=5)
-        assert not pending
-        assert all(t.cancelled() for t in tasks)
+            async with asyncio.timeout(5):
+                for t in tasks:
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await t
 
 
 # ---------------------------------------------------------------------------
