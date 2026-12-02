@@ -5,28 +5,33 @@
 Staging runs on kube-dev, not Render/Fly.io. A push to `a4i/staging` runs `.github/workflows/build-staging-images.yml`, which builds the `content-webapp` Docker image and pushes `ghcr.io/a4i-tech/seeds/content-webapp:staging`. ArgoCD Image Updater on kube-dev watches that tag and rolls the new digest out automatically, no manual deploy step.
 
 ## 2. Runtime Configuration
-The image holds no environment values. Set these as container environment variables when the container starts:
+The image holds no configuration. The deployment mounts one file, `env.js`, at `/usr/share/nginx/html/env.js`:
 ```
-REACT_APP_API_BASE_URL=<value>
-REACT_APP_GOOGLE_SITE_VERIFICATION=<value>
+window.__ENV__ = {
+  REACT_APP_API_BASE_URL: "<value>",
+  REACT_APP_UMAMI_URL: "<value>",
+  REACT_APP_UMAMI_WEBSITE_ID: "<value>",
+};
 ```
+`REACT_APP_API_BASE_URL` is required. The app stops with `Missing REACT_APP_API_BASE_URL in /env.js` when it is absent. The two Umami keys are optional. Missing or empty turns Umami off.
 
-nginx fills `default.conf.template` from these variables at start. It serves them to the app as `/env.js`. It also writes the Google site verification tag into every HTML page.
+To add a new value, add a key to the mounted file and read it from `window.__ENV__` in `src/config/env.ts`. The image does not change.
 
-If a variable is missing, nginx exits at start with an error such as `unknown "react_app_api_base_url" variable`. Set the variable and restart. An empty `REACT_APP_API_BASE_URL` also stops the start.
+If the file is not mounted, `/env.js` returns 404 and the app does not start.
 
-A value must not contain a space, `;`, `'`, `"`, `$` or `\`.
+nginx still reads one container environment variable, `REACT_APP_GOOGLE_SITE_VERIFICATION`. It writes the Google site verification tag into every HTML page. If this variable is unset, nginx exits at start with `unknown "react_app_google_site_verification" variable`.
 
-Every browser can read these values. Never put a secret in them.
+Every browser can read `env.js`. Never put a secret in it.
 
 Set each value in every environment before the first deploy of this image. Take the value from the old GitHub variable or secret in this table.
 
-| Variable | Old GitHub variable or secret (value source) |
+| Key | Old GitHub variable or secret (value source) |
 |---|---|
 | `REACT_APP_API_BASE_URL` | CONTENT_WEBAPP_REACT_APP_API_BASE_URL (prod), CONTENT_WEBAPP_REACT_APP_API_BASE_URL_STAGING (staging) |
-| `REACT_APP_GOOGLE_SITE_VERIFICATION` | CONTENT_WEBAPP_REACT_APP_GOOGLE_SITE_VERIFICATION |
+| `REACT_APP_UMAMI_URL` | CONTENT_WEBAPP_UMAMI_URL |
+| `REACT_APP_UMAMI_WEBSITE_ID` | CONTENT_WEBAPP_UMAMI_WEBSITE_ID (prod), CONTENT_WEBAPP_UMAMI_WEBSITE_ID_STAGING (staging) |
 
-To change one, update the value where the container runs (the kube-dev secret or the Azure App Setting) and restart the container.
+To change one, edit the mounted file where the container runs and restart the container.
 
 ## 3. Testing Endpoints
 
