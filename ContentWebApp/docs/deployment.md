@@ -5,7 +5,7 @@
 Staging runs on kube-dev, not Render/Fly.io. A push to `a4i/staging` runs `.github/workflows/build-staging-images.yml`, which builds the `content-webapp` Docker image and pushes `ghcr.io/a4i-tech/seeds/content-webapp:staging`. ArgoCD Image Updater on kube-dev watches that tag and rolls the new digest out automatically, no manual deploy step.
 
 ## 2. Runtime Configuration
-The image holds no configuration. The deployment mounts one file, `env.js`, at `/usr/share/nginx/html/env.js`:
+The image holds no configuration. The deployment mounts one file, `env.js`, at `/usr/share/nginx/html/env.js`. The file must be readable by uid 101. Production on Azure App Service needs a file mount for it.
 ```
 window.__ENV__ = {
   REACT_APP_API_BASE_URL: "<value>",
