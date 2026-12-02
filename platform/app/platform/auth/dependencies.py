@@ -77,21 +77,6 @@ async def get_current_user(
     request: Request,
     token: str | None = Depends(oauth2_scheme),
 ) -> dict[str, Any]:
-    return await _authenticate(request, token, allow_query_token=True)
-
-
-async def get_header_token_user(
-    request: Request,
-    token: str | None = Depends(oauth2_scheme),
-) -> dict[str, Any]:
-    """Same verification as get_current_user, but the token must arrive in the Authorization header.
-
-    A token in the query string is never read: URLs are written to access logs, proxies and browser history.
-    """
-    return await _authenticate(request, token, allow_query_token=False)
-
-
-async def _authenticate(request: Request, token: str | None, *, allow_query_token: bool) -> dict[str, Any]:
     """
     Verify the bearer token and return the decoded user payload.
 
@@ -108,7 +93,7 @@ async def _authenticate(request: Request, token: str | None, *, allow_query_toke
     auth_failures = get_counter("auth.failures")
 
     # EventSource (SSE) cannot send headers — accept token from query param as fallback
-    if not token and allow_query_token:
+    if not token:
         token = request.query_params.get("token")
 
     if not token:
@@ -153,7 +138,7 @@ async def _authenticate(request: Request, token: str | None, *, allow_query_toke
 # ---------------------------------------------------------------------------
 
 
-def require_role(*roles: str, header_only: bool = False):
+def require_role(*roles: str):
     """Factory returning a FastAPI dependency that asserts the user has one of *roles*.
 
     Usage: Depends(require_role("teacher", "content_creator"))
@@ -161,9 +146,7 @@ def require_role(*roles: str, header_only: bool = False):
     """
     role_set = frozenset(roles)
 
-    user_dependency = get_header_token_user if header_only else get_current_user
-
-    async def _check(user: dict[str, Any] = Depends(user_dependency)) -> dict[str, Any]:
+    async def _check(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
         if user.get("role") not in role_set:
             raise ForbiddenError(f"one of {sorted(role_set)} role required")
         return user

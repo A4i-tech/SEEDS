@@ -32,13 +32,7 @@ from app.platform.auth.dependencies import get_db
 from app.platform.auth.hashing import hash_password, verify_password
 from app.platform.auth.jwt import create_access_token, parse_expires_delta
 from app.platform.auth.refresh_tokens import TokenPair
-from app.platform.error_handling import (
-    AppError,
-    ConflictError,
-    ForbiddenError,
-    NotFoundError,
-    UnauthorizedError,
-)
+from app.platform.error_handling import AppError, ConflictError, NotFoundError, UnauthorizedError
 from app.platform.settings import Settings, get_settings
 from app.platform.telemetry import get_counter
 from app.repositories.classroom_repository import ClassroomRepository
@@ -227,18 +221,18 @@ async def login_teacher(
     password: str,
     db: AsyncDatabase,  # type: ignore[type-arg]
 ) -> dict[str, Any]:
-    """Authenticate a teacher by phone or email (journey identity contract).
-
-    Unlike login_by_phone this accepts either identifier and admits the teacher role only.
-    SECURITY: plain password is never logged; every failure returns the same error.
-    """
     auth_failures = get_counter("auth.failures")
     repo = UserRepository(db)
 
-    user = await (repo.find_by_email(identifier) if "@" in identifier else repo.find_by_phone(identifier))
+    user = await (
+        repo.find_by_email_ignore_case(identifier)
+        if "@" in identifier
+        else repo.find_by_phone(identifier)
+    )
     if (
         user is None
         or user.role != UserRole.TEACHER
+        or not user.school_id
         or not user.hashed_password
         or not await verify_password(password, user.hashed_password)
         or not user.is_active
@@ -246,13 +240,9 @@ async def login_teacher(
         logger.warning("auth: journey teacher login failed")
         auth_failures.add(1, {"reason": "invalid_credentials"})
         raise UnauthorizedError("Invalid credentials")
-    if not user.school_id:
-        # Journey access is school-scoped (dep = school id). No school, no session: refuse before issuing any token.
-        logger.warning("auth: journey teacher login refused, no school")
-        raise ForbiddenError("teacher is not attached to a school")
 
-    pair = await _issue_token_pair(user, db)
-    return {**pair, "user": _user_public(user)}
+    access_token, _ = _make_access_token(str(user.id), _user_claims(user), get_settings())
+    return {"access_token": access_token, "user": user}
 
 
 # ---------------------------------------------------------------------------
@@ -487,8 +477,11 @@ class AuthService:
     async def logout_by_refresh_token(self, refresh_token: str) -> None:
         await UserRefreshTokenRepository(self._db).revoke_session(refresh_token)
 
-    async def logout_all(self, owner_id: str) -> None:
-        await UserRefreshTokenRepository(self._db).revoke_all_for_owner(owner_id, reason="logout")
+    async def get_journey_teacher(self, user_id: str) -> User:
+        user = await self.get_user_profile(user_id, "Teacher")
+        if not user.is_active or not user.school_id:
+            raise UnauthorizedError("Invalid credentials")
+        return user
 
     async def get_user_profile(self, user_id: str, entity_label: str) -> User:
         return await get_user_profile(user_id, entity_label, self._db)
