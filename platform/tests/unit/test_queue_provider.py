@@ -25,10 +25,9 @@ def no_queue_env(monkeypatch):
         monkeypatch.delenv(name, raising=False)
 
 
-def test_default_provider_is_nats_without_azure_settings(no_queue_env):
-    s = Settings(_env_file=None)
-    assert s.queue_provider == "nats"
-    assert s.azure_service_bus_connection_string == ""
+def test_default_provider_is_azure(no_queue_env):
+    s = Settings(_env_file=None, azure_service_bus_connection_string="Endpoint=sb://x")
+    assert s.queue_provider == "azure_service_bus"
 
 
 @pytest.mark.parametrize(
@@ -42,9 +41,9 @@ def test_valid_provider_values(no_queue_env, raw, expected):
     assert s.queue_provider == expected
 
 
-def test_azure_connection_string_without_provider_is_rejected(no_queue_env):
-    with pytest.raises(ValidationError, match="QUEUE_PROVIDER is not"):
-        Settings(_env_file=None, azure_service_bus_connection_string="Endpoint=sb://x")
+def test_nats_needs_no_azure_settings(no_queue_env):
+    s = Settings(_env_file=None, queue_provider="nats")
+    assert s.azure_service_bus_connection_string == ""
 
 
 def test_explicit_nats_with_azure_connection_string_is_accepted(no_queue_env):
@@ -64,7 +63,7 @@ def test_azure_provider_requires_connection_string(no_queue_env):
         Settings(_env_file=None, queue_provider="azure_service_bus")
 
 
-async def test_nats_is_chosen_by_default_and_azure_module_stays_unloaded(no_queue_env, monkeypatch):
+async def test_nats_is_chosen_when_set_and_azure_module_stays_unloaded(no_queue_env, monkeypatch):
     monkeypatch.setenv("QUEUE_PROVIDER", "nats")
     monkeypatch.delitem(sys.modules, AZURE_MODULE, raising=False)
     provider = ServiceBusProvider()
@@ -87,8 +86,7 @@ async def test_nats_is_chosen_by_default_and_azure_module_stays_unloaded(no_queu
     assert AZURE_MODULE not in sys.modules
 
 
-async def test_azure_provider_chooses_azure_handle(no_queue_env, monkeypatch):
-    monkeypatch.setenv("QUEUE_PROVIDER", "azure_service_bus")
+async def test_default_provider_chooses_azure_handle(no_queue_env, monkeypatch):
     monkeypatch.setenv("AZURE_SERVICE_BUS_CONNECTION_STRING", "Endpoint=sb://x")
     provider = ServiceBusProvider()
 

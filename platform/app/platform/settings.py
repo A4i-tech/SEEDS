@@ -84,7 +84,7 @@ class Settings(BaseSettings):
     audio_capture_channels: int = 1
     audio_capture_sample_width_bytes: int = 2
 
-    queue_provider: str = "nats"
+    queue_provider: str = "azure_service_bus"
     nats_url: str = "nats://localhost:4222"
     nats_stream: str = "SEEDS"
     nats_ack_wait_seconds: int = Field(default=60, gt=0)
@@ -208,11 +208,6 @@ class Settings(BaseSettings):
             raise ValueError(
                 "AZURE_SERVICE_BUS_CONNECTION_STRING is empty. Set it when QUEUE_PROVIDER "
                 "is 'azure_service_bus', or set QUEUE_PROVIDER to 'nats'."
-            )
-        if "queue_provider" not in self.model_fields_set and self.azure_service_bus_connection_string:
-            raise ValueError(
-                "AZURE_SERVICE_BUS_CONNECTION_STRING is set but QUEUE_PROVIDER is not. "
-                "Set QUEUE_PROVIDER=azure_service_bus to keep Azure, or QUEUE_PROVIDER=nats to use NATS."
             )
         return self
 

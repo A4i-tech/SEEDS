@@ -67,7 +67,7 @@ cp env.example .env
 | `VONAGE_CONFERENCE_APPLICATION_PRIVATE_KEY64` | for calls | Base64-encoded private key for the Conference application |
 | `VONAGE_IVR_APPLICATION_ID` | for calls | Vonage application ID for the IVR application |
 | `VONAGE_IVR_APPLICATION_PRIVATE_KEY64` | for calls | Base64-encoded private key for the IVR application |
-| `QUEUE_PROVIDER` | no | `nats` \| `azure_service_bus` (default: `nats`) |
+| `QUEUE_PROVIDER` | no | `nats` \| `azure_service_bus` (default: `azure_service_bus`) |
 | `NATS_URL` | for `nats` | NATS server URL with JetStream (default: `nats://localhost:4222`) |
 | `NATS_STREAM` | no | JetStream stream that holds all four queues (default: `SEEDS`) |
 | `NATS_ACK_WAIT_SECONDS` | no | Seconds before an unacknowledged message is redelivered (default: `60`) |
