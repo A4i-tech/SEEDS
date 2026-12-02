@@ -1,6 +1,4 @@
 window.__ENV__ = {
   REACT_APP_API_BASE_URL: "http://localhost:4000",
   REACT_APP_GOOGLE_SITE_VERIFICATION: "",
-  REACT_APP_UMAMI_URL: "",
-  REACT_APP_UMAMI_WEBSITE_ID: "",
 };

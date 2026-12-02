@@ -10,8 +10,7 @@ RUN npm ci
 # Copy source code
 COPY . .
 
-# env.js comes from the deployment, not the image
-RUN npm run build && rm -f dist/env.js
+RUN npm run build
 
 # ---- Production stage ----
 FROM nginxinc/nginx-unprivileged:1.27-alpine
