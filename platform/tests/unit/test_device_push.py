@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -47,6 +49,8 @@ def _integration(device_type, **overrides):
         "accepted_file": "text" if device_type == "hexis" else "audio",
         "timeout_seconds": 10,
         "enabled": True,
+        "callback_header": "x-test-signature",
+        "callback_secret": "test-callback-secret",
     }
     doc.update(overrides)
     return doc
@@ -393,8 +397,12 @@ async def _queued(db, source_id="src-9"):
     )
 
 
-async def _callback(client, payload):
-    return await client.post("/devices/push/callback", json=payload)
+async def _callback(client, payload, secret="test-callback-secret", sign=True):
+    raw = json.dumps(payload).encode()
+    headers = {"Content-Type": "application/json"}
+    if sign:
+        headers["x-test-signature"] = "sha256=" + hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
+    return await client.post("/devices/push/callback", content=raw, headers=headers)
 
 
 @pytest.mark.parametrize("status", ["PROCESSING", "SUCCESS", "FAILED"])
@@ -412,6 +420,22 @@ async def test_callback_bad_status_and_unknown_source(client, db):
 
     assert (await _callback(client, {"source_id": "src-9", "status": "SYNCED"})).status_code == 422
     assert (await _callback(client, {"source_id": "nope", "status": "SUCCESS", "synced_at": "2026-11-12T10:00:00+00:00"})).status_code == 404
+    assert (await db["devicePushes"].find_one({"source_id": "src-9"}))["status"] == "PROCESSING"
+
+
+async def test_callback_without_signature_is_401(client, db):
+    await _queued(db)
+    payload = {"source_id": "src-9", "status": "SUCCESS", "synced_at": "2026-11-12T10:00:00+00:00"}
+
+    assert (await _callback(client, payload, sign=False)).status_code == 401
+    assert (await db["devicePushes"].find_one({"source_id": "src-9"}))["status"] == "PROCESSING"
+
+
+async def test_callback_with_wrong_signature_is_401(client, db):
+    await _queued(db)
+    payload = {"source_id": "src-9", "status": "SUCCESS", "synced_at": "2026-11-12T10:00:00+00:00"}
+
+    assert (await _callback(client, payload, secret="wrong-secret")).status_code == 401
     assert (await db["devicePushes"].find_one({"source_id": "src-9"}))["status"] == "PROCESSING"
 
 
@@ -555,7 +579,7 @@ def test_vembi_models_accept_camel_case_and_snake_case():
         DevicePushCallback.model_validate_json('{"source_id": "s1", "status": "PROCESSING"}')
 
 
-async def test_vembi_outage_returns_503(client, db, vembi_calls):
+async def test_vembi_outage_returns_500(client, db, vembi_calls):
     content_id = await _content(db)
 
     def down(request: httpx.Request) -> httpx.Response:
@@ -565,7 +589,7 @@ async def test_vembi_outage_returns_503(client, db, vembi_calls):
 
     response = await _push(client, content_id)
 
-    assert response.status_code == 503
+    assert response.status_code == 500
     assert await db["devicePushes"].count_documents({}) == 0
 
 

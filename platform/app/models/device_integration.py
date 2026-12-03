@@ -13,3 +13,5 @@ class DeviceIntegration(BaseModel):
     accepted_file: Literal["text", "audio"]
     timeout_seconds: float
     enabled: bool
+    callback_header: str
+    callback_secret: str = Field(repr=False)

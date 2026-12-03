@@ -40,7 +40,7 @@ async def push_callback(
     request: Request,
     service: DevicePushService = Depends(get_device_push_service),
 ) -> DevicePushResponse:
-    return await service.apply_callback(await request.body())
+    return await service.apply_callback(await request.body(), request.headers)
 
 
 @router.get("/{source_id}/status", summary="State of a send as the provider reported it")
