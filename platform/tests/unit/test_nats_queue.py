@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from nats.errors import TimeoutError as NatsTimeout
+from nats.js.errors import NotFoundError
 
 from app.providers.nats_queue import DLQ_MAX_AGE_SECONDS, _NatsQueueHandle
 from app.providers.service_bus import MessageType, QueueMessage
@@ -161,6 +162,54 @@ async def test_initialize_rejects_old_server():
         pytest.raises(RuntimeError, match=r"2\.9\.4.*2\.10"),
     ):
         await handle.initialize()
+
+
+def _mock_js(consumer_info):
+    nc = MagicMock(connected_server_version=SimpleNamespace(major=2, minor=10, patch=0))
+    js = MagicMock()
+    if isinstance(consumer_info, Exception):
+        js.consumer_info = AsyncMock(side_effect=consumer_info)
+    else:
+        js.consumer_info = AsyncMock(return_value=consumer_info)
+    js.add_consumer = AsyncMock()
+    js.pull_subscribe = AsyncMock(return_value=MagicMock())
+    nc.jetstream.return_value = js
+    return nc, js
+
+
+async def test_initialize_reuses_existing_consumer_when_ack_wait_differs():
+    nc, js = _mock_js(
+        SimpleNamespace(config=SimpleNamespace(filter_subject="call_event_t", ack_wait=10))
+    )
+    handle = _NatsQueueHandle(_settings(), "call_event_t")
+    with (
+        patch("app.providers.nats_queue.nats.connect", new=AsyncMock(return_value=nc)),
+        patch.object(handle, "_ensure_stream", new=AsyncMock()),
+    ):
+        await handle.initialize()
+    js.add_consumer.assert_not_awaited()
+
+
+async def test_initialize_names_consumer_with_wrong_filter_subject():
+    nc, _ = _mock_js(SimpleNamespace(config=SimpleNamespace(filter_subject="other", ack_wait=30)))
+    handle = _NatsQueueHandle(_settings(), "call_event_t")
+    with (
+        patch("app.providers.nats_queue.nats.connect", new=AsyncMock(return_value=nc)),
+        patch.object(handle, "_ensure_stream", new=AsyncMock()),
+        pytest.raises(RuntimeError, match="filters 'other'"),
+    ):
+        await handle.initialize()
+
+
+async def test_initialize_creates_missing_consumer():
+    nc, js = _mock_js(NotFoundError())
+    handle = _NatsQueueHandle(_settings(), "call_event_t")
+    with (
+        patch("app.providers.nats_queue.nats.connect", new=AsyncMock(return_value=nc)),
+        patch.object(handle, "_ensure_stream", new=AsyncMock()),
+    ):
+        await handle.initialize()
+    js.add_consumer.assert_awaited_once()
 
 
 @pytest.fixture(scope="module")

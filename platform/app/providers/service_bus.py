@@ -17,7 +17,6 @@ import logging
 import uuid
 from datetime import datetime
 from enum import StrEnum
-from functools import partial
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -118,21 +117,23 @@ class ServiceBusProvider:
 
         settings = get_settings()
 
+        names = [
+            settings.call_webhook_queue_name,
+            settings.dtmf_input_queue_name,
+            settings.call_event_queue_name,
+            settings.sync_jobs_queue_name,
+        ]
         if settings.queue_provider == "azure_service_bus":
             from app.providers.azure_service_bus_queue import _AzureQueueHandle  # noqa: PLC0415
 
-            make_handle = partial(_AzureQueueHandle, settings.azure_service_bus_connection_string)
+            handles = [
+                _AzureQueueHandle(settings.azure_service_bus_connection_string, name)
+                for name in names
+            ]
         else:
             from app.providers.nats_queue import _NatsQueueHandle  # noqa: PLC0415
 
-            make_handle = partial(_NatsQueueHandle, settings)
-
-        handles = [
-            make_handle(settings.call_webhook_queue_name),
-            make_handle(settings.dtmf_input_queue_name),
-            make_handle(settings.call_event_queue_name),
-            make_handle(settings.sync_jobs_queue_name),
-        ]
+            handles = [_NatsQueueHandle(settings, name) for name in names]
         try:
             results = await asyncio.gather(*(h.initialize() for h in handles), return_exceptions=True)
             failures = [(h, r) for h, r in zip(handles, results, strict=True) if isinstance(r, BaseException)]

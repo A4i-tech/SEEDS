@@ -63,6 +63,16 @@ def test_azure_provider_requires_connection_string(no_queue_env):
         Settings(_env_file=None, queue_provider="azure_service_bus")
 
 
+def test_nats_provider_requires_url(no_queue_env):
+    with pytest.raises(ValidationError, match="NATS_URL is empty"):
+        Settings(_env_file=None, queue_provider="nats", nats_url="  ")
+
+
+def test_nats_provider_requires_stream(no_queue_env):
+    with pytest.raises(ValidationError, match="NATS_STREAM is empty"):
+        Settings(_env_file=None, queue_provider="nats", nats_stream="")
+
+
 async def test_nats_is_chosen_when_set_and_azure_module_stays_unloaded(no_queue_env, monkeypatch):
     monkeypatch.setenv("QUEUE_PROVIDER", "nats")
     monkeypatch.delitem(sys.modules, AZURE_MODULE, raising=False)

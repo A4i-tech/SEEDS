@@ -45,14 +45,33 @@ class _NatsQueueHandle:
             )
         self._js = self._nc.jetstream()
         await self._ensure_stream()
-        await self._js.add_consumer(
-            settings.nats_stream,
-            ConsumerConfig(
-                durable_name=self.queue_name,
-                ack_wait=settings.nats_ack_wait_seconds,
-                filter_subject=self.queue_name,
-            ),
-        )
+        try:
+            existing = await self._js.consumer_info(settings.nats_stream, self.queue_name)
+        except NotFoundError:
+            await self._js.add_consumer(
+                settings.nats_stream,
+                ConsumerConfig(
+                    durable_name=self.queue_name,
+                    ack_wait=settings.nats_ack_wait_seconds,
+                    filter_subject=self.queue_name,
+                ),
+            )
+        else:
+            if existing.config.filter_subject != self.queue_name:
+                raise RuntimeError(
+                    f"NATS consumer '{self.queue_name}' on stream '{settings.nats_stream}' "
+                    f"filters '{existing.config.filter_subject}', expected '{self.queue_name}'. "
+                    f"Delete it, then restart: nats consumer rm {settings.nats_stream} "
+                    f"{self.queue_name}"
+                )
+            if existing.config.ack_wait != settings.nats_ack_wait_seconds:
+                logger.warning(
+                    "NATS consumer %s keeps ack_wait=%ss, not %ss. "
+                    "Delete it to apply the new setting.",
+                    self.queue_name,
+                    existing.config.ack_wait,
+                    settings.nats_ack_wait_seconds,
+                )
         self._sub = await self._js.pull_subscribe(
             self.queue_name, durable=self.queue_name, stream=settings.nats_stream
         )

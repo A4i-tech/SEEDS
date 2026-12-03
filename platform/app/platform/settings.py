@@ -209,6 +209,14 @@ class Settings(BaseSettings):
                 "AZURE_SERVICE_BUS_CONNECTION_STRING is empty. Set it when QUEUE_PROVIDER "
                 "is 'azure_service_bus', or set QUEUE_PROVIDER to 'nats'."
             )
+        if self.queue_provider == "nats" and not self.nats_url.strip():
+            raise ValueError(
+                "NATS_URL is empty. Set it to a NATS server URL when QUEUE_PROVIDER is 'nats'."
+            )
+        if self.queue_provider == "nats" and not self.nats_stream.strip():
+            raise ValueError(
+                "NATS_STREAM is empty. Set it to a stream name when QUEUE_PROVIDER is 'nats'."
+            )
         return self
 
     @model_validator(mode="after")
