@@ -1,5 +1,6 @@
 import { Alert, Button, Group, Select, Stack, Text, TextInput } from '@mantine/core';
 import { useForm } from '@mantine/form';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import type { AudioContentItem } from '@features/library/types/content.types';
@@ -22,6 +23,7 @@ function PushResult({ reply }: { reply: PushReply }) {
 function PushForm({ item, devices }: { item: AudioContentItem; devices: DeviceType[] }) {
   const { t } = useTranslation();
   const push = usePushToDevice();
+  const [key, setKey] = useState(() => crypto.randomUUID());
   const form = useForm({ initialValues: { device_type: '', device_id: '' }, validate: zodValidate(pushSchema) });
 
   const fileKind = item.file_url.toLowerCase().endsWith('.txt') ? 'text' : 'audio';
@@ -32,7 +34,14 @@ function PushForm({ item, devices }: { item: AudioContentItem; devices: DeviceTy
 
   return (
     <Stack gap="xs">
-      <form onSubmit={form.onSubmit((values) => push.mutate({ content_id: item.id, ...values }))}>
+      <form
+        onSubmit={form.onSubmit((values) =>
+          push.mutate(
+            { content_id: item.id, ...values, idempotency_key: key },
+            { onSuccess: () => setKey(crypto.randomUUID()) },
+          ),
+        )}
+      >
         <Group align="flex-end" gap="md">
           <Select label={t('push.deviceType')} data={options} {...form.getInputProps('device_type')} />
           <TextInput label={t('push.deviceId')} {...form.getInputProps('device_id')} />
