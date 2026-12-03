@@ -12,7 +12,6 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-import httpx
 from bson.errors import InvalidId
 from fastapi import Request
 from fastapi.encoders import jsonable_encoder
@@ -194,5 +193,4 @@ def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(RequestValidationError, _validation_error_handler)
     app.add_exception_handler(InvalidId, _invalid_id_handler)
     app.add_exception_handler(DuplicateKeyError, _duplicate_key_handler)
-    app.add_exception_handler(httpx.HTTPError, _unhandled_exception_handler)
     app.add_exception_handler(Exception, _unhandled_exception_handler)
