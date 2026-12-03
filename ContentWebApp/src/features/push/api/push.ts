@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { apiClient } from '@shared/services/apiClient';
+import { LONG_TIMEOUT_MS, apiClient } from '@shared/services/apiClient';
 import { deviceTypeSchema, pushReplySchema } from '../types/push.types';
 
 export async function getDeviceTypes() {
@@ -7,9 +7,18 @@ export async function getDeviceTypes() {
   return z.array(deviceTypeSchema).parse(data);
 }
 
-export async function pushToDevice(input: { content_id: string; device_id: string; device_type: string }) {
-  const { data } = await apiClient.post('/devices/push', input, {
-    headers: { 'Idempotency-Key': crypto.randomUUID() },
+export async function pushToDevice({
+  idempotency_key,
+  ...body
+}: {
+  content_id: string;
+  device_id: string;
+  device_type: string;
+  idempotency_key: string;
+}) {
+  const { data } = await apiClient.post('/devices/push', body, {
+    headers: { 'Idempotency-Key': idempotency_key },
+    timeoutMs: LONG_TIMEOUT_MS,
   });
   return pushReplySchema.parse(data);
 }
