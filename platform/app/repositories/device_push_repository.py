@@ -34,6 +34,14 @@ class DevicePushRepository(BaseRepository):
         doc = await self._col.find_one({"source_id": source_id, "tenant_id": tenant_id})
         return DevicePushRecord.model_validate(doc) if doc else None
 
+    async def find_by_source_id(self, source_id: str) -> DevicePushRecord | None:
+        docs = await self._col.find({"source_id": source_id}).to_list(2)
+        if len(docs) > 1:
+            logger.error("Callback source_id %s matches more than one tenant; nothing updated", source_id)
+        if len(docs) != 1:
+            return None
+        return DevicePushRecord.model_validate(docs[0])
+
     async def update_status(
         self, source_id: str, status: PushStatus, synced_at: datetime
     ) -> DevicePushRecord | None:

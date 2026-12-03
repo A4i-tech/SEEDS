@@ -163,19 +163,6 @@ async def _duplicate_key_handler(request: Request, exc: DuplicateKeyError) -> JS
     )
 
 
-async def _upstream_error_handler(request: Request, exc: httpx.HTTPError) -> JSONResponse:
-    request_id = _get_request_id()
-    if isinstance(exc, httpx.HTTPStatusError):
-        detail = f"{exc.response.status_code} {exc.request.method} {exc.request.url}"
-    else:
-        detail = type(exc).__name__
-    logger.warning("Upstream error (request_id=%s): %s", request_id, detail)
-    return JSONResponse(
-        status_code=503,
-        content=_error_envelope("SERVICE_UNAVAILABLE", "Upstream service unavailable", request_id),
-    )
-
-
 async def _unhandled_exception_handler(
     request: Request, exc: Exception
 ) -> JSONResponse:
@@ -207,5 +194,5 @@ def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(RequestValidationError, _validation_error_handler)
     app.add_exception_handler(InvalidId, _invalid_id_handler)
     app.add_exception_handler(DuplicateKeyError, _duplicate_key_handler)
-    app.add_exception_handler(httpx.HTTPError, _upstream_error_handler)
+    app.add_exception_handler(httpx.HTTPError, _unhandled_exception_handler)
     app.add_exception_handler(Exception, _unhandled_exception_handler)

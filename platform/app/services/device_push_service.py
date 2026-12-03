@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
+from collections.abc import Mapping
 from datetime import UTC, datetime
 
 from fastapi import Depends
@@ -19,6 +22,7 @@ from app.platform.auth.dependencies import get_db
 from app.platform.error_handling import (
     AppError,
     NotFoundError,
+    UnauthorizedError,
     ValidationError,
 )
 from app.providers.blob_storage import OUTPUT_CONTAINER, get_blob_storage_provider
@@ -107,11 +111,26 @@ class DevicePushService:
             ],
         )
 
-    async def apply_callback(self, raw_body: bytes) -> DevicePushResponse:
+    async def apply_callback(self, raw_body: bytes, headers: Mapping[str, str]) -> DevicePushResponse:
         try:
             callback = DevicePushCallback.model_validate_json(raw_body)
         except PydanticValidationError as exc:
             raise RequestValidationError(exc.errors()) from exc
+        stored = await self._push_repo.find_by_source_id(callback.source_id)
+        if not stored:
+            raise NotFoundError("Device push", callback.source_id)
+
+        integration = await self._integration_repo.find_enabled_by_device_type(stored.device_type)
+        if not integration or not integration.callback_secret:
+            raise UnauthorizedError("Invalid callback signature")
+
+        provided = headers.get(integration.callback_header)
+        expected = "sha256=" + hmac.new(
+            integration.callback_secret.encode(), raw_body, hashlib.sha256
+        ).hexdigest()
+        if not provided or not hmac.compare_digest(provided, expected):
+            raise UnauthorizedError("Invalid callback signature")
+
         record = await self._push_repo.update_status(callback.source_id, callback.status, callback.synced_at)
         if not record:
             raise NotFoundError("Device push", callback.source_id)
