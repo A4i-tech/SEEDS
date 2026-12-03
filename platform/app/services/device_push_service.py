@@ -128,7 +128,7 @@ class DevicePushService:
         expected = "sha256=" + hmac.new(
             integration.callback_secret.encode(), raw_body, hashlib.sha256
         ).hexdigest()
-        if not provided or not hmac.compare_digest(provided, expected):
+        if not provided or not hmac.compare_digest(provided.encode(), expected.encode()):
             raise UnauthorizedError("Invalid callback signature")
 
         record = await self._push_repo.update_status(callback.source_id, callback.status, callback.synced_at)
