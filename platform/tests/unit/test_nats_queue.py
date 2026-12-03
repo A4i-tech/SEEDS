@@ -28,7 +28,7 @@ def _settings(
         nats_stream=stream,
         nats_creds_file="",
         nats_ack_wait_seconds=30,
-        azure_service_bus_max_retries=max_retries,
+        nats_max_deliveries=max_retries,
         call_webhook_queue_name=f"call_webhook_{suffix}",
         dtmf_input_queue_name=f"dtmf_input_{suffix}",
         call_event_queue_name=f"call_event_{suffix}",
@@ -179,7 +179,9 @@ def _mock_js(consumer_info):
 
 async def test_initialize_reuses_existing_consumer_when_ack_wait_differs():
     nc, js = _mock_js(
-        SimpleNamespace(config=SimpleNamespace(filter_subject="call_event_t", ack_wait=10))
+        SimpleNamespace(
+            config=SimpleNamespace(filter_subject="call_event_t", deliver_subject=None, ack_wait=10)
+        )
     )
     handle = _NatsQueueHandle(_settings(), "call_event_t")
     with (
@@ -191,12 +193,33 @@ async def test_initialize_reuses_existing_consumer_when_ack_wait_differs():
 
 
 async def test_initialize_names_consumer_with_wrong_filter_subject():
-    nc, _ = _mock_js(SimpleNamespace(config=SimpleNamespace(filter_subject="other", ack_wait=30)))
+    nc, _ = _mock_js(
+        SimpleNamespace(
+            config=SimpleNamespace(filter_subject="other", deliver_subject=None, ack_wait=30)
+        )
+    )
     handle = _NatsQueueHandle(_settings(), "call_event_t")
     with (
         patch("app.providers.nats_queue.nats.connect", new=AsyncMock(return_value=nc)),
         patch.object(handle, "_ensure_stream", new=AsyncMock()),
         pytest.raises(RuntimeError, match="filters 'other'"),
+    ):
+        await handle.initialize()
+
+
+async def test_initialize_names_push_consumer():
+    nc, _ = _mock_js(
+        SimpleNamespace(
+            config=SimpleNamespace(
+                filter_subject="call_event_t", deliver_subject="push", ack_wait=30
+            )
+        )
+    )
+    handle = _NatsQueueHandle(_settings(), "call_event_t")
+    with (
+        patch("app.providers.nats_queue.nats.connect", new=AsyncMock(return_value=nc)),
+        patch.object(handle, "_ensure_stream", new=AsyncMock()),
+        pytest.raises(RuntimeError, match="is a push consumer"),
     ):
         await handle.initialize()
 
@@ -297,7 +320,7 @@ async def test_live_dead_letter_lands_on_dlq_subject(live):
 
 async def test_live_message_past_max_retries_ends_on_dlq(live):
     await live.send(QueueMessage(MessageType.CALL_EVENT, {}, message_id="r4"))
-    for _ in range(live.settings.azure_service_bus_max_retries):
+    for _ in range(live.settings.nats_max_deliveries):
         (msg,) = await live.receive(wait_seconds=3)
         await live.abandon(msg)
     assert await live.receive(wait_seconds=3) == []

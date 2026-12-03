@@ -73,6 +73,16 @@ def test_nats_provider_requires_stream(no_queue_env):
         Settings(_env_file=None, queue_provider="nats", nats_stream="")
 
 
+def test_nats_rejects_non_positive_ack_wait(no_queue_env):
+    with pytest.raises(ValidationError, match="nats_ack_wait_seconds"):
+        Settings(_env_file=None, queue_provider="nats", nats_ack_wait_seconds=0)
+
+
+def test_nats_rejects_non_positive_max_deliveries(no_queue_env):
+    with pytest.raises(ValidationError, match="nats_max_deliveries"):
+        Settings(_env_file=None, queue_provider="nats", nats_max_deliveries=0)
+
+
 async def test_nats_is_chosen_when_set_and_azure_module_stays_unloaded(no_queue_env, monkeypatch):
     monkeypatch.setenv("QUEUE_PROVIDER", "nats")
     monkeypatch.delitem(sys.modules, AZURE_MODULE, raising=False)

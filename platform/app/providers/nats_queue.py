@@ -64,6 +64,12 @@ class _NatsQueueHandle:
                     f"Delete it, then restart: nats consumer rm {settings.nats_stream} "
                     f"{self.queue_name}"
                 )
+            if existing.config.deliver_subject:
+                raise RuntimeError(
+                    f"NATS consumer '{self.queue_name}' on stream '{settings.nats_stream}' "
+                    f"is a push consumer, expected pull. Delete it, then restart: "
+                    f"nats consumer rm {settings.nats_stream} {self.queue_name}"
+                )
             if existing.config.ack_wait != settings.nats_ack_wait_seconds:
                 logger.warning(
                     "NATS consumer %s keeps ack_wait=%ss, not %ss. "
@@ -72,9 +78,16 @@ class _NatsQueueHandle:
                     existing.config.ack_wait,
                     settings.nats_ack_wait_seconds,
                 )
-        self._sub = await self._js.pull_subscribe(
-            self.queue_name, durable=self.queue_name, stream=settings.nats_stream
-        )
+        try:
+            self._sub = await self._js.pull_subscribe(
+                self.queue_name, durable=self.queue_name, stream=settings.nats_stream
+            )
+        except Exception as exc:
+            raise RuntimeError(
+                f"NATS consumer '{self.queue_name}' on stream '{settings.nats_stream}' "
+                f"cannot be used. Delete it, then restart: "
+                f"nats consumer rm {settings.nats_stream} {self.queue_name}"
+            ) from exc
         logger.info("NATS queue initialized: %s", self.queue_name)
 
     async def _ensure_stream(self) -> None:
@@ -145,7 +158,7 @@ class _NatsQueueHandle:
                 continue
             msg.retry_count = raw.metadata.num_delivered - 1
             self._message_map[msg.message_id] = raw
-            if raw.metadata.num_delivered > self.settings.azure_service_bus_max_retries:
+            if raw.metadata.num_delivered > self.settings.nats_max_deliveries:
                 await self.dead_letter(msg, "MaxDeliveryCountExceeded")
                 continue
             messages.append(msg)
