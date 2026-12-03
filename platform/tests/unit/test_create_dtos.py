@@ -17,7 +17,10 @@ class TestClassroomCreate:
     def test_dump_keys_are_snake_case(self):
         dto = ClassroomCreate(school_id="s1", name="Class A", teacher="t1")
         d = dto.model_dump()
-        assert set(d.keys()) == {"school_id", "name", "teacher", "students", "leaders", "content_ids"}
+        assert set(d.keys()) == {
+            "school_id", "name", "teacher", "students", "leaders", "content_ids",
+            "grade", "section", "subject", "board", "medium", "room",
+        }
 
     def test_no_camel_case_keys_leak(self):
         dto = ClassroomCreate(school_id="s1", name="X", teacher="t1")

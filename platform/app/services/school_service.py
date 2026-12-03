@@ -224,6 +224,13 @@ class SchoolService:
             students=[m for uid in classroom.students if (m := _member(uid))],
             leaders=[m for uid in classroom.leaders if (m := _member(uid))],
             content_ids=classroom.content_ids,
+            grade=classroom.grade,
+            section=classroom.section,
+            subject=classroom.subject,
+            board=classroom.board,
+            medium=classroom.medium,
+            room=classroom.room,
+            sectionId=classroom.section_id,
             created_at=classroom.created_at,
             updated_at=classroom.updated_at,
         )

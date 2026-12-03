@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.models.classroom import RoomProfile
+
 
 class SchoolCreateRequest(BaseModel):
     name: str
@@ -33,6 +35,12 @@ class ClassroomUpsertRequest(BaseModel):
     students: list[str] = Field(default_factory=list)
     leaders: list[str] = Field(default_factory=list)
     content_ids: list[str] = Field(default_factory=list)
+    grade: int | None = Field(None, ge=1, le=12)
+    section: str | None = Field(None, pattern=r"^[A-Z0-9]{1,3}$")
+    subject: str | None = None
+    board: str | None = None
+    medium: str | None = None
+    room: RoomProfile | None = None
 
     model_config = {"populate_by_name": True}
 
@@ -56,6 +64,12 @@ class ClassroomCreate(BaseModel):
     students: list[str] = Field(default_factory=list)
     leaders: list[str] = Field(default_factory=list)
     content_ids: list[str] = Field(default_factory=list)
+    grade: int | None = Field(None, ge=1, le=12)
+    section: str = Field("A", pattern=r"^[A-Z0-9]{1,3}$")
+    subject: str | None = None
+    board: str | None = None
+    medium: str | None = None
+    room: RoomProfile | None = None
 
 
 class SchoolCreate(BaseModel):

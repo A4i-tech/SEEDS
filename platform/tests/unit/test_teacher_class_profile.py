@@ -1,0 +1,78 @@
+from __future__ import annotations
+
+import pytest
+
+from app.controllers.teacher_controller import get_class_profile
+from tests.support.mongomock_async import AsyncMongoMockClient
+
+
+@pytest.fixture
+def mock_db():
+    client = AsyncMongoMockClient()
+    return client["test_seeds"]
+
+
+async def _insert_class(db, **fields):
+    doc = {"school_id": "school-1", "name": "n", "teacher": "t-1", "students": ["s1", "s2"]}
+    doc.update(fields)
+    await db["classes"].insert_one(doc)
+
+
+async def test_class_profile_returns_shared_shape(mock_db):
+    await _insert_class(
+        mock_db, _id="c1", board="CBSE", medium="en", grade=8, section="B",
+        subject="Maths", room={"projector": True, "power": "intermittent"},
+    )
+    user = {"sub": "t-1", "school_id": "school-1", "role": "teacher"}
+
+    body = await get_class_profile(current_user=user, db=mock_db)
+
+    assert body["success"] is True
+    assert body["data"]["teacherId"] == "t-1"
+    assert body["data"]["schoolId"] == "school-1"
+    (cls,) = body["data"]["classes"]
+    assert cls == {
+        "sectionId": cls["sectionId"],
+        "board": "CBSE",
+        "medium": "en",
+        "class": 8,
+        "section": "B",
+        "subject": "Maths",
+        "strength": {"boys": None, "girls": None, "total": 2},
+        "abilitySpread": None,
+        "room": {"projector": True, "power": "intermittent"},
+        "facilities": [],
+    }
+    assert cls["sectionId"].startswith("sec_")
+
+
+async def test_class_profile_returns_legacy_room_word_as_object(mock_db):
+    await _insert_class(mock_db, _id="c1", grade=8, room="projector")
+    user = {"sub": "t-1", "school_id": "school-1", "role": "teacher"}
+
+    body = await get_class_profile(current_user=user, db=mock_db)
+
+    (cls,) = body["data"]["classes"]
+    assert cls["room"] == {"projector": True}
+
+
+async def test_class_profile_returns_only_callers_classes(mock_db):
+    await _insert_class(mock_db, _id="c1", grade=8)
+    await _insert_class(mock_db, _id="c2", grade=9, teacher="t-2")
+    user = {"sub": "t-1", "school_id": "school-1", "role": "teacher"}
+
+    body = await get_class_profile(current_user=user, db=mock_db)
+
+    assert [c["class"] for c in body["data"]["classes"]] == [8]
+
+
+async def test_class_profile_teacher_without_classes_gets_empty_list(mock_db):
+    await _insert_class(mock_db, _id="c1", grade=8, teacher="t-2")
+    user = {"sub": "t-1", "school_id": "school-1", "role": "teacher"}
+
+    body = await get_class_profile(current_user=user, db=mock_db)
+
+    assert body == {
+        "success": True,
+        "data": {"teacherId": "t-1", "schoolId": "school-1", "classes": []},
+    }
