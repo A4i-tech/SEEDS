@@ -22,10 +22,15 @@ from app.models.device_push import (
 )
 from app.models.requests.device_push_requests import DevicePushCallback, DevicePushRequest
 from app.platform.auth.dependencies import get_current_user, get_db
-from app.platform.error_handling import ConfigurationError, register_error_handlers
+from app.platform.error_handling import (
+    ConfigurationError,
+    UnauthorizedError,
+    register_error_handlers,
+)
 from app.providers import vembi_client as providers
 from app.providers.vembi_client import VembiClient, get_push_client
 from app.repositories.device_push_repository import DevicePushRepository
+from app.services.device_push_service import DevicePushService
 from tests.support.mongomock_async import AsyncMongoMockClient
 
 TENANT = "69660fae7fccd4ee129e58ae"
@@ -436,6 +441,18 @@ async def test_callback_with_wrong_signature_is_401(client, db):
     payload = {"source_id": "src-9", "status": "SUCCESS", "synced_at": "2026-11-12T10:00:00+00:00"}
 
     assert (await _callback(client, payload, secret="wrong-secret")).status_code == 401
+    assert (await db["devicePushes"].find_one({"source_id": "src-9"}))["status"] == "PROCESSING"
+
+
+async def test_callback_with_non_ascii_signature_is_401(db, integrations):
+    await _queued(db)
+    raw = json.dumps(
+        {"source_id": "src-9", "status": "SUCCESS", "synced_at": "2026-11-12T10:00:00+00:00"}
+    ).encode()
+
+    with pytest.raises(UnauthorizedError):
+        await DevicePushService(db).apply_callback(raw, {"x-test-signature": "sha256=é"})
+
     assert (await db["devicePushes"].find_one({"source_id": "src-9"}))["status"] == "PROCESSING"
 
 
