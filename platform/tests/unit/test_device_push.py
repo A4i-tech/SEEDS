@@ -596,7 +596,7 @@ def test_vembi_models_accept_camel_case_and_snake_case():
         DevicePushCallback.model_validate_json('{"source_id": "s1", "status": "PROCESSING"}')
 
 
-async def test_vembi_outage_returns_500(client, db, vembi_calls):
+async def test_vembi_outage_raises_for_server_500(client, db, vembi_calls):
     content_id = await _content(db)
 
     def down(request: httpx.Request) -> httpx.Response:
@@ -604,9 +604,9 @@ async def test_vembi_outage_returns_500(client, db, vembi_calls):
 
     vembi_calls.client = _vembi(down)
 
-    response = await _push(client, content_id)
+    with pytest.raises(httpx.ConnectTimeout):
+        await _push(client, content_id)
 
-    assert response.status_code == 500
     assert await db["devicePushes"].count_documents({}) == 0
 
 
