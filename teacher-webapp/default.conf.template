@@ -8,7 +8,7 @@ server {
 
     location = /env.js {
         default_type application/javascript;
-        add_header Cache-Control "no-store";
+        add_header Cache-Control "no-store" always;
         return 200 "window.__ENV__={REACT_APP_API_BASE_URL:'$api_base_url',REACT_APP_STORAGE_ACCOUNT_NAME:'$storage_account_name'};";
     }
 

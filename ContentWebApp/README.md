@@ -13,7 +13,9 @@ npm ci
 npm run dev
 ```
 
-The app reads `window.__ENV__` from `/env.js`. In dev, Vite serves `public/env.js`. In Docker, nginx builds `/env.js` from the `REACT_APP_*` container environment variables and exits at start when `REACT_APP_API_BASE_URL` is missing.
+The app reads `window.__ENV__` from `/env.js`. In dev, Vite serves `public/env.js`. In Docker, the image holds no `env.js`. The deployment mounts one at `/usr/share/nginx/html/env.js`. nginx still reads `REACT_APP_GOOGLE_SITE_VERIFICATION` from the environment and exits at start when it is missing.
+
+`REACT_APP_UMAMI_URL` and `REACT_APP_UMAMI_WEBSITE_ID` in `env.js` turn on Umami analytics. They are optional. When either is missing or empty, the app loads no tracker and sends no events.
 
 ## Scripts
 
