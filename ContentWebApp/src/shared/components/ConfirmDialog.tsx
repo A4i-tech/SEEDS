@@ -1,4 +1,4 @@
-import { Text, Title } from '@mantine/core';
+import { Text } from '@mantine/core';
 import { modals } from '@mantine/modals';
 
 interface ConfirmOptions {
@@ -17,7 +17,7 @@ export function openConfirmDialog({ title, body, confirmLabel, cancelLabel, onCo
     withCloseButton: false,
     overlayProps: { backgroundOpacity: 0.55 },
     cancelProps: { variant: 'subtle' },
-    title: <Title order={3}>{title}</Title>,
+    title,
     children: <Text size="sm">{body}</Text>,
     labels: { confirm: confirmLabel, cancel: cancelLabel },
     confirmProps: { variant: 'destructive' },
