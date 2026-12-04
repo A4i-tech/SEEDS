@@ -723,7 +723,7 @@ class TestSchoolService:
         svc = SchoolService(db)
         await svc.create_school(name="Dup School", email="dup@test.com", tenant_id=self.TENANT_ID, plain_password="pass")
 
-        with pytest.raises(ConflictError):
+        with pytest.raises(ConflictError, match="school_admin"):
             await svc.create_school(name="Dup School", email="dup@test.com", tenant_id=self.TENANT_ID, plain_password="pass")
 
     @pytest.mark.asyncio
@@ -733,7 +733,7 @@ class TestSchoolService:
 
         await db["users"].insert_one({"role": "tenant", "name": "Org", "email": "org@test.com"})
 
-        with pytest.raises(ConflictError):
+        with pytest.raises(ConflictError, match="tenant"):
             await SchoolService(db).create_school(
                 name="School", email="org@test.com", tenant_id=self.TENANT_ID, plain_password="pass"
             )
@@ -754,7 +754,7 @@ class TestSchoolService:
         await svc.create_school(name="A", email="a@test.com", tenant_id=self.TENANT_ID, plain_password="pass")
         school_b = await svc.create_school(name="B", email="b@test.com", tenant_id=self.TENANT_ID, plain_password="pass")
 
-        with pytest.raises(ConflictError):
+        with pytest.raises(ConflictError, match="school_admin"):
             await svc.update_school(school_b.id, SchoolUpdateRequest(email="a@test.com"), self.TENANT_ID)
 
     @pytest.mark.asyncio
