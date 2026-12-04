@@ -20,21 +20,21 @@ from app.providers.vonage_actions.talk_action import TalkAction
 from app.services.fsm.fsm import FSM
 from app.services.fsm.instantiation.ivr_constants import (
     content_attributes,
-    experienceDialogAudioUrls,
+    experience_dialog_audio_urls,
     get_pull_menu_main_url,
-    goToPreviousMenuMessageUrl,
-    languageDialogUrls,
+    go_to_previous_menu_message_url,
+    language_dialog_urls,
     next4MessageUrls,
     next_n_categories_key,
     number_of_categories_listed_in_one_state,
-    pressKeyMessageUrl,
+    press_key_message_url,
     prev4MessageUrls,
     previous_category_level_key,
     previous_n_categories_key,
-    readingContentTitlesDialogUrl,
+    reading_content_titles_dialog_url,
     repeat_current_categories_key,
-    repeatCurrentMenuUrl,
-    speechRate,
+    repeat_current_menu_url,
+    speech_rate,
 )
 from app.services.fsm.state import State
 from app.services.fsm.transition import Transition
@@ -69,23 +69,23 @@ _input_action = InputAction(type_=["dtmf"], eventApi="/input")
 
 def _get_welcome_url() -> str:
     settings = get_settings()
-    pullMenuMainUrl = get_pull_menu_main_url()
+    pull_menu_main_url = get_pull_menu_main_url()
     blob_lang = get_blob_language_name(settings.default_welcome_language)
     return (
-        f"{pullMenuMainUrl}welcomeDialog/{blob_lang}"
+        f"{pull_menu_main_url}welcomeDialog/{blob_lang}"
         f"/welcome%20to%20SEEDS/1.0.mp3"
     )
 
 
 def _get_key_press_url(key: str, language: str, speech_rate: str) -> str:
-    pullMenuMainUrl = get_pull_menu_main_url()
+    pull_menu_main_url = get_pull_menu_main_url()
     blob_lang = get_blob_language_name(language)
     replaced_url = (
-        pressKeyMessageUrl.replace("{language}", blob_lang)
-        .replace("{speechRate}", str(speech_rate))
+        press_key_message_url.replace("{language}", blob_lang)
+        .replace("{speech_rate}", str(speech_rate))
     )
     replaced_url = re.sub(r"\{key\}", quote(key, safe=""), replaced_url)
-    return pullMenuMainUrl + replaced_url
+    return pull_menu_main_url + replaced_url
 
 
 def handle_language(
@@ -96,15 +96,15 @@ def handle_language(
     count_languages = {lang: languages.count(lang) for lang in unique_languages}
     sorted_languages = sorted(count_languages.items(), key=lambda x: x[1], reverse=True)
     sorted_langs = [lang for lang, _ in sorted_languages]
-    sorted_langs = [lang for lang in sorted_langs if lang in languageDialogUrls]
+    sorted_langs = [lang for lang in sorted_langs if lang in language_dialog_urls]
 
-    pullMenuMainUrl = get_pull_menu_main_url()
+    pull_menu_main_url = get_pull_menu_main_url()
     values_to_urls: dict = {}
     sorted_categories: list = []
     sorted_keys: list = []
     for lang in sorted_langs:
-        template_url = languageDialogUrls[lang]
-        complete_url = pullMenuMainUrl + template_url.replace("{speechRate}", str(speech_rate))
+        template_url = language_dialog_urls[lang]
+        complete_url = pull_menu_main_url + template_url.replace("{speech_rate}", str(speech_rate))
         values_to_urls[lang] = complete_url
         sorted_categories.append(complete_url)
         sorted_keys.append(lang)
@@ -131,7 +131,7 @@ def handle_type(
     filtered_content: list, speech_rate: str, parent_selections: dict
 ) -> tuple[list, dict, list]:
     settings = get_settings()
-    pullMenuMainUrl = get_pull_menu_main_url()
+    pull_menu_main_url = get_pull_menu_main_url()
 
     experiences = sorted({item["type"].lower() for item in filtered_content})
     values_to_urls: dict = {}
@@ -140,14 +140,14 @@ def handle_type(
     language = parent_selections.get("language", settings.default_welcome_language)
     blob_lang = get_blob_language_name(language)
     for exp in experiences:
-        template_url = experienceDialogAudioUrls.get(exp, "")
+        template_url = experience_dialog_audio_urls.get(exp, "")
         if not template_url:
             continue
         audio_url = (
             template_url
-            .replace("{pullMenu}", pullMenuMainUrl)
+            .replace("{pullMenu}", pull_menu_main_url)
             .replace("{language}", blob_lang)
-            .replace("{speechRate}", str(speech_rate))
+            .replace("{speech_rate}", str(speech_rate))
         )
         values_to_urls[exp] = audio_url
         sorted_categories.append(audio_url)
@@ -202,10 +202,10 @@ def _add_nav_action(
     speech_rate: str,
     description: str,
 ) -> None:
-    pullMenuMainUrl = get_pull_menu_main_url()
+    pull_menu_main_url = get_pull_menu_main_url()
     blob_lang = get_blob_language_name(language)
-    url = pullMenuMainUrl + message_template.replace("{language}", blob_lang).replace(
-        "{speechRate}", str(speech_rate)
+    url = pull_menu_main_url + message_template.replace("{language}", blob_lang).replace(
+        "{speech_rate}", str(speech_rate)
     )
     actions.append(StreamAction(url))
     actions.append(StreamAction(_get_key_press_url(str(nav_key), language, speech_rate)))
@@ -231,19 +231,19 @@ def _get_stream_actions(
         actions.append(StreamAction(_get_welcome_url()))
 
     initial_dialog = None
-    pullMenuMainUrl = get_pull_menu_main_url()
+    pull_menu_main_url = get_pull_menu_main_url()
     if state == 0:
         if category == "theme":
-            initial_dialog = readingContentTitlesDialogUrl["theme"]
+            initial_dialog = reading_content_titles_dialog_url["theme"]
         elif category == "title":
             if "type" not in parent_selections or not parent_selections["type"]:
                 raise ValueError("Missing 'type' in parent_selections for title initial dialog")
-            initial_dialog = readingContentTitlesDialogUrl[parent_selections["type"].lower()]
+            initial_dialog = reading_content_titles_dialog_url[parent_selections["type"].lower()]
         if initial_dialog:
             blob_lang = get_blob_language_name(language)
             dialog_url = (
-                pullMenuMainUrl
-                + initial_dialog.replace("{language}", blob_lang).replace("{speechRate}", str(speechRate))
+                pull_menu_main_url
+                + initial_dialog.replace("{language}", blob_lang).replace("{speech_rate}", str(speech_rate))
             )
             actions.append(StreamAction(dialog_url))
 
@@ -257,7 +257,7 @@ def _get_stream_actions(
         key = str(idx + 1)
         key_to_value_mapping[key] = display_value
         option_language = display_value.lower() if category == "language" else language
-        actions.append(StreamAction(_get_key_press_url(key, option_language, speechRate)))
+        actions.append(StreamAction(_get_key_press_url(key, option_language, speech_rate)))
 
     total_pages = (
         len(items_list) + number_of_categories_listed_in_one_state - 1
@@ -268,7 +268,7 @@ def _get_stream_actions(
         if next_message:
             _add_nav_action(
                 actions, key_to_value_mapping, next_n_categories_key,
-                next_message, language, speechRate, f"next {number_of_categories_listed_in_one_state} items",
+                next_message, language, speech_rate, f"next {number_of_categories_listed_in_one_state} items",
             )
 
     if total_pages > 1 and state > 0:
@@ -276,18 +276,18 @@ def _get_stream_actions(
         if prev_message:
             _add_nav_action(
                 actions, key_to_value_mapping, previous_n_categories_key,
-                prev_message, language, speechRate, f"previous {number_of_categories_listed_in_one_state} items",
+                prev_message, language, speech_rate, f"previous {number_of_categories_listed_in_one_state} items",
             )
 
     _add_nav_action(
         actions, key_to_value_mapping, repeat_current_categories_key,
-        repeatCurrentMenuUrl, language, speechRate, "repeatCurrentMenu",
+        repeat_current_menu_url, language, speech_rate, "repeatCurrentMenu",
     )
 
     if level != 0 and len(content_attributes) > 1:
         _add_nav_action(
             actions, key_to_value_mapping, previous_category_level_key,
-            goToPreviousMenuMessageUrl, language, speechRate, "previous category level",
+            go_to_previous_menu_message_url, language, speech_rate, "previous category level",
         )
 
     options = [_Option(key=k, value=v) for k, v in key_to_value_mapping.items()]
@@ -363,7 +363,7 @@ def generate_states(
             from app.services.fsm.instantiation.pure_audio import PureAudio  # noqa: PLC0415
             # No standalone PureAudioData pydantic model exists; use the dict-based fallback.
             content_data = _SimplePureAudioData(filtered_content[0])
-            pure_audio = PureAudio(content_data, speechRate)
+            pure_audio = PureAudio(content_data, speech_rate)
             pure_audio.generate_state(
                 fsm, parent_state_id, parent_block_state_id, key_for_option_chosen, level
             )
@@ -382,7 +382,7 @@ def generate_states(
     category_id_prefix = content_attrs[level]["id"]
 
     sorted_categories, values_to_urls, sorted_keys = _attribute_handlers[current_attr](
-        filtered_content, speechRate, parent_selections
+        filtered_content, speech_rate, parent_selections
     )
     n_states = (
         len(sorted_categories) + number_of_categories_listed_in_one_state - 1

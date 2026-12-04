@@ -31,13 +31,13 @@ from app.services.content_aggregator_sync_jobs import SyncJobService, get_sync_j
 
 
 class CourseDiffResult(TypedDict):
-    totalLive: int
-    totalStored: int
-    newCount: int
-    removedCount: int
-    newCourseIds: list[str]
-    removedCourseIds: list[str]
-    liveCourses: list[SubodhaCourse]
+    total_live: int
+    total_stored: int
+    new_count: int
+    removed_count: int
+    new_course_ids: list[str]
+    removed_course_ids: list[str]
+    live_courses: list[SubodhaCourse]
 
 
 logger = logging.getLogger(__name__)
@@ -141,13 +141,13 @@ class SubodhaService:
             tenant_id, len(live_courses), len(stored_ids), len(new_courses), len(removed_ids),
         )
         return {
-            "totalLive": len(live_courses),
-            "totalStored": len(stored_ids),
-            "newCount": len(new_courses),
-            "removedCount": len(removed_ids),
-            "newCourseIds": [c["id"] for c in new_courses],
-            "removedCourseIds": removed_ids,
-            "liveCourses": live_courses,
+            "total_live": len(live_courses),
+            "total_stored": len(stored_ids),
+            "new_count": len(new_courses),
+            "removed_count": len(removed_ids),
+            "new_course_ids": [c["id"] for c in new_courses],
+            "removed_course_ids": removed_ids,
+            "live_courses": live_courses,
         }
 
     async def get_content_list(
@@ -163,8 +163,8 @@ class SubodhaService:
                 "language": r.source_metadata.get("language"),
                 "hidden": r.source_metadata.get("hidden"),
                 "synced": True,
-                "lastSyncedAt": r.fetched_at,
-                "lastRunId": r.last_run_id,
+                "last_synced_at": r.fetched_at,
+                "last_run_id": r.last_run_id,
             }
             for r in roots
         ]
@@ -208,7 +208,7 @@ class SubodhaService:
 
             if self._adapter.is_empty(blocks_response):
                 logger.info("[subodha-process] course=%s empty", course_id)
-                return {"status": "empty", "courseId": course_id}
+                return {"status": "empty", "course_id": course_id}
 
             await self._client.enrich_blocks_with_content(blocks_response, session_cookie)
             url_map = {} if dry_run else await fetch_and_store_assets(self._client, course_id, blocks_response, session_cookie)
@@ -217,12 +217,12 @@ class SubodhaService:
 
             if dry_run:
                 logger.info("[subodha-process] course=%s skipped (dry_run)", course_id)
-                return {"status": "skipped", "courseId": course_id}
+                return {"status": "skipped", "course_id": course_id}
 
             existing_root = await self._repo.get_root(tenant_id, self.SOURCE_TYPE, course_id)
             if existing_root is not None and existing_root.source_metadata.get("content_hash") == content_hash:
                 logger.info("[subodha-process] course=%s skipped (unchanged content_hash)", course_id)
-                return {"status": "skipped", "courseId": course_id}
+                return {"status": "skipped", "course_id": course_id}
 
             processed = await self._adapter.process_nodes(nodes, self._blob_ctx_factory(course_id), self._blob)
             for node in processed:
@@ -230,10 +230,10 @@ class SubodhaService:
                     node.source_metadata["content_hash"] = content_hash
             await self._repo.upsert_tree(tenant_id, self.SOURCE_TYPE, course_id, processed)
             logger.info("[subodha-process] course=%s saved nodes=%d", course_id, len(processed))
-            return {"status": "saved", "courseId": course_id}
+            return {"status": "saved", "course_id": course_id}
         except Exception as exc:  # noqa: BLE001
             logger.exception("[subodha-process] course=%s failed: %s", course_id, exc)
-            return {"status": "failed", "courseId": course_id, "error": str(exc)}
+            return {"status": "failed", "course_id": course_id, "error": str(exc)}
 
     async def run_sync(
         self,
@@ -242,11 +242,11 @@ class SubodhaService:
         all_courses: list[SubodhaCourse],
         *,
         course_ids: list[str] | None = None,
-        limit: int | None = None,
+        limit: int = -1,
         dry_run: bool = False,
     ) -> dict[str, Any]:
         started_at = datetime.now(UTC).isoformat()
-        logger.info("[subodha] run %s started (dryRun=%s)", job_id, dry_run)
+        logger.info("[subodha] run %s started (dry_run=%s)", job_id, dry_run)
 
         session_cookie = await self._client.get_session()
         logger.info("[subodha] run %s session acquired", job_id)
@@ -254,7 +254,7 @@ class SubodhaService:
         if course_ids is not None:
             wanted = set(course_ids)
             to_process = [c for c in all_courses if c["id"] in wanted]
-        if limit is not None:
+        if limit >= 0:
             to_process = to_process[:limit]
 
         logger.info("[subodha] %d of %d courses queued", len(to_process), len(all_courses))
@@ -282,7 +282,7 @@ class SubodhaService:
 
                 result = await self.process_course(tenant_id, course, cookie, job_id, dry_run)
                 entry = SyncItemResult(
-                    source_id=result["courseId"], name=course.get("name") or "", status=result["status"],
+                    source_id=result["course_id"], name=course.get("name") or "", status=result["status"],
                     error=result.get("error"), at=datetime.now(UTC).isoformat(),
                 )
                 await self._sync_jobs.record_item_result(tenant_id, job_id, entry)
@@ -298,19 +298,19 @@ class SubodhaService:
         items = await self._sync_jobs.list_items(tenant_id, job_id)
         stats = SyncStats.from_items(items).to_doc()
         permanent_failures = [
-            {"courseId": c.source_id, "error": c.error or ""}
+            {"course_id": c.source_id, "error": c.error or ""}
             for c in items
             if c.status == "failed"
         ]
         summary = {
-            "runId": job_id,
-            "startedAt": started_at,
-            "finishedAt": datetime.now(UTC).isoformat(),
-            "totalCourses": len(all_courses),
+            "run_id": job_id,
+            "started_at": started_at,
+            "finished_at": datetime.now(UTC).isoformat(),
+            "total_courses": len(all_courses),
             "processed": len(items),
             "stats": stats,
-            "permanentFailures": permanent_failures,
-            "dlqProcessed": 0,
+            "permanent_failures": permanent_failures,
+            "dlq_processed": 0,
         }
         logger.info("[subodha] done -> %s", stats)
         return summary
@@ -336,7 +336,7 @@ class SubodhaService:
         await self._sync_jobs.set_total(tenant_id, job_id, 1)
         result = await self.process_course(tenant_id, course, session_cookie, job_id, dry_run)
         entry = SyncItemResult(
-            source_id=result["courseId"], name=course.get("name") or "", status=result["status"],
+            source_id=result["course_id"], name=course.get("name") or "", status=result["status"],
             error=result.get("error"), at=datetime.now(UTC).isoformat(),
         )
         await self._sync_jobs.record_item_result(tenant_id, job_id, entry)
@@ -344,17 +344,17 @@ class SubodhaService:
         items = await self._sync_jobs.list_items(tenant_id, job_id)
         stats = SyncStats.from_items(items).to_doc()
         permanent_failures = (
-            [{"courseId": course_id, "error": result.get("error", "")}] if result["status"] == "failed" else []
+            [{"course_id": course_id, "error": result.get("error", "")}] if result["status"] == "failed" else []
         )
         return {
-            "runId": job_id,
-            "startedAt": started_at,
-            "finishedAt": datetime.now(UTC).isoformat(),
-            "totalCourses": 1,
+            "run_id": job_id,
+            "started_at": started_at,
+            "finished_at": datetime.now(UTC).isoformat(),
+            "total_courses": 1,
             "processed": 1,
             "stats": stats,
-            "permanentFailures": permanent_failures,
-            "dlqProcessed": 0,
+            "permanent_failures": permanent_failures,
+            "dlq_processed": 0,
         }
 
 

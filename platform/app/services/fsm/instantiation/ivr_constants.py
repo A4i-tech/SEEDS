@@ -13,7 +13,7 @@ from app.platform.settings import get_settings
 
 @lru_cache(maxsize=1)
 def _get_base_urls() -> tuple[str, str]:
-    """Return (storage_account_base_url, pullMenuMainUrl) from settings."""
+    """Return (storage_account_base_url, pull_menu_main_url) from settings."""
 
     settings = get_settings()
     storage_account_name = settings.azure_storage_account_name
@@ -32,80 +32,80 @@ def get_content_url() -> str:
 
 
 # ---------------------------------------------------------------------------
-# Language dialog URLs (relative paths, prepend pullMenuMainUrl)
+# Language dialog URLs (relative paths, prepend pull_menu_main_url)
 # ---------------------------------------------------------------------------
 
-languageDialogUrls: dict[str, str] = {
-    "en": "languageDialog/english/For%20English/{speechRate}.mp3",
-    "kn": "languageDialog/kannada/For%20Kannada/{speechRate}.mp3",
-    "bn": "languageDialog/bengali/For%20Bengali/{speechRate}.mp3",
-    "hi": "languageDialog/hindi/For%20Hindi/{speechRate}.mp3",
-    "ta": "languageDialog/tamil/For%20Tamil/{speechRate}.mp3",
-    "or": "languageDialog/odia/For%20Odia/{speechRate}.mp3",
-    "mr": "languageDialog/marathi/For%20Marathi/{speechRate}.mp3",
+language_dialog_urls: dict[str, str] = {
+    "en": "languageDialog/english/For%20English/{speech_rate}.mp3",
+    "kn": "languageDialog/kannada/For%20Kannada/{speech_rate}.mp3",
+    "bn": "languageDialog/bengali/For%20Bengali/{speech_rate}.mp3",
+    "hi": "languageDialog/hindi/For%20Hindi/{speech_rate}.mp3",
+    "ta": "languageDialog/tamil/For%20Tamil/{speech_rate}.mp3",
+    "or": "languageDialog/odia/For%20Odia/{speech_rate}.mp3",
+    "mr": "languageDialog/marathi/For%20Marathi/{speech_rate}.mp3",
 }
 
-speechRate = "1.0"
+speech_rate = "1.0"
 
-readingContentTitlesDialogUrl: dict[str, str] = {
-    "story": "readingContentTitlesDialog/{language}/story/{speechRate}.mp3",
-    "poem": "readingContentTitlesDialog/{language}/poetry/{speechRate}.mp3",
-    "song": "readingContentTitlesDialog/{language}/music/{speechRate}.mp3",
-    "snippet": "readingContentTitlesDialog/{language}/snippet/{speechRate}.mp3",
-    "riddle": "readingContentTitlesDialog/{language}/riddle/{speechRate}.mp3",
-    "quiz": "readingContentTitlesDialog/{language}/quiz/{speechRate}.mp3",
-    "scramble": "readingContentTitlesDialog/{language}/scramble/{speechRate}.mp3",
-    "theme": "readingContentTitlesDialog/{language}/theme/{speechRate}.mp3",
+reading_content_titles_dialog_url: dict[str, str] = {
+    "story": "readingContentTitlesDialog/{language}/story/{speech_rate}.mp3",
+    "poem": "readingContentTitlesDialog/{language}/poetry/{speech_rate}.mp3",
+    "song": "readingContentTitlesDialog/{language}/music/{speech_rate}.mp3",
+    "snippet": "readingContentTitlesDialog/{language}/snippet/{speech_rate}.mp3",
+    "riddle": "readingContentTitlesDialog/{language}/riddle/{speech_rate}.mp3",
+    "quiz": "readingContentTitlesDialog/{language}/quiz/{speech_rate}.mp3",
+    "scramble": "readingContentTitlesDialog/{language}/scramble/{speech_rate}.mp3",
+    "theme": "readingContentTitlesDialog/{language}/theme/{speech_rate}.mp3",
 }
 
 next4MessageUrls: dict[str, str] = {
-    "language": "next4Dialog/{language}/language/{speechRate}.mp3",
-    "story": "next4Dialog/{language}/story/{speechRate}.mp3",
-    "poem": "next4Dialog/{language}/poetry/{speechRate}.mp3",
-    "song": "next4Dialog/{language}/music/{speechRate}.mp3",
-    "scramble": "next4Dialog/{language}/scramble/{speechRate}.mp3",
-    "quiz": "next4Dialog/{language}/quiz/{speechRate}.mp3",
-    "snippet": "next4Dialog/{language}/snippet/{speechRate}.mp3",
-    "riddle": "next4Dialog/{language}/riddle/{speechRate}.mp3",
-    "experience": "next4Dialog/{language}/experience/{speechRate}.mp3",
-    "theme": "next4Dialog/{language}/theme/{speechRate}.mp3",
+    "language": "next4Dialog/{language}/language/{speech_rate}.mp3",
+    "story": "next4Dialog/{language}/story/{speech_rate}.mp3",
+    "poem": "next4Dialog/{language}/poetry/{speech_rate}.mp3",
+    "song": "next4Dialog/{language}/music/{speech_rate}.mp3",
+    "scramble": "next4Dialog/{language}/scramble/{speech_rate}.mp3",
+    "quiz": "next4Dialog/{language}/quiz/{speech_rate}.mp3",
+    "snippet": "next4Dialog/{language}/snippet/{speech_rate}.mp3",
+    "riddle": "next4Dialog/{language}/riddle/{speech_rate}.mp3",
+    "experience": "next4Dialog/{language}/experience/{speech_rate}.mp3",
+    "theme": "next4Dialog/{language}/theme/{speech_rate}.mp3",
 }
 
 prev4MessageUrls: dict[str, str] = {
-    "language": "prev4Dialog/{language}/language/{speechRate}.mp3",
-    "story": "prev4Dialog/{language}/story/{speechRate}.mp3",
-    "poem": "prev4Dialog/{language}/poetry/{speechRate}.mp3",
-    "song": "prev4Dialog/{language}/music/{speechRate}.mp3",
-    "scramble": "prev4Dialog/{language}/scramble/{speechRate}.mp3",
-    "quiz": "prev4Dialog/{language}/quiz/{speechRate}.mp3",
-    "snippet": "prev4Dialog/{language}/snippet/{speechRate}.mp3",
-    "riddle": "prev4Dialog/{language}/riddle/{speechRate}.mp3",
-    "experience": "prev4Dialog/{language}/experience/{speechRate}.mp3",
-    "theme": "prev4Dialog/{language}/theme/{speechRate}.mp3",
+    "language": "prev4Dialog/{language}/language/{speech_rate}.mp3",
+    "story": "prev4Dialog/{language}/story/{speech_rate}.mp3",
+    "poem": "prev4Dialog/{language}/poetry/{speech_rate}.mp3",
+    "song": "prev4Dialog/{language}/music/{speech_rate}.mp3",
+    "scramble": "prev4Dialog/{language}/scramble/{speech_rate}.mp3",
+    "quiz": "prev4Dialog/{language}/quiz/{speech_rate}.mp3",
+    "snippet": "prev4Dialog/{language}/snippet/{speech_rate}.mp3",
+    "riddle": "prev4Dialog/{language}/riddle/{speech_rate}.mp3",
+    "experience": "prev4Dialog/{language}/experience/{speech_rate}.mp3",
+    "theme": "prev4Dialog/{language}/theme/{speech_rate}.mp3",
 }
 
-experienceNames: dict[str, list] = {
+experience_names: dict[str, list] = {
     "english": ["story", "poem", "song", "snippet", "riddle"]
 }
 
-experienceDialogAudioUrls: dict[str, str] = {
-    "story": "{pullMenu}experiencesDialog/{language}/story/For%20Stories/{speechRate}.mp3",
-    "poem": "{pullMenu}experiencesDialog/{language}/poetry/For%20Rhymes/{speechRate}.mp3",
-    "song": "{pullMenu}experiencesDialog/{language}/music/For%20Songs/{speechRate}.mp3",
-    "keyLearning": "{pullMenu}experiencesDialog/{language}/keyLearning/to%20learn%20phone%20keys/{speechRate}.mp3",
-    "scramble": "{pullMenu}experiencesDialog/{language}/scramble/to%20play%20Scramble%20Game/{speechRate}.mp3",
-    "quiz": "{pullMenu}experiencesDialog/{language}/quiz/to%20play%20quiz/{speechRate}.mp3",
-    "snippet": "{pullMenu}experiencesDialog/{language}/snippet/For%20Snippets/{speechRate}.mp3",
-    "riddle": "{pullMenu}experiencesDialog/{language}/riddle/For%20Riddles/{speechRate}.mp3",
+experience_dialog_audio_urls: dict[str, str] = {
+    "story": "{pullMenu}experiencesDialog/{language}/story/For%20Stories/{speech_rate}.mp3",
+    "poem": "{pullMenu}experiencesDialog/{language}/poetry/For%20Rhymes/{speech_rate}.mp3",
+    "song": "{pullMenu}experiencesDialog/{language}/music/For%20Songs/{speech_rate}.mp3",
+    "keyLearning": "{pullMenu}experiencesDialog/{language}/keyLearning/to%20learn%20phone%20keys/{speech_rate}.mp3",
+    "scramble": "{pullMenu}experiencesDialog/{language}/scramble/to%20play%20Scramble%20Game/{speech_rate}.mp3",
+    "quiz": "{pullMenu}experiencesDialog/{language}/quiz/to%20play%20quiz/{speech_rate}.mp3",
+    "snippet": "{pullMenu}experiencesDialog/{language}/snippet/For%20Snippets/{speech_rate}.mp3",
+    "riddle": "{pullMenu}experiencesDialog/{language}/riddle/For%20Riddles/{speech_rate}.mp3",
 }
 
-repeatCurrentMenuUrl = "repeatMenuDialog/{language}/To%20repeat%20Current%20Menu/{speechRate}.mp3"
-repeatContentUrl = "contentPlayingDialogs/{language}/toRepeatContent/{speechRate}.mp3"
-exitContentUrl = "contentPlayingDialogs/{language}/toExitContent/{speechRate}.mp3"
-goToPreviousMenuMessageUrl = "previousMenuDialog/{language}/To%20go%20to%20Previous%20Menu/{speechRate}.mp3"
-pressKeyMessageUrl = "pressKeysDialog/{language}/{key}/{speechRate}.mp3"
-audioGoingTobePlayedDialogUrl = "audioDialogs/{language}/audioGoingToBePlayedDialog/{speechRate}.mp3"
-audioFinishedMessageUrl = "audioDialogs/{language}/audioFinishedDialog/{speechRate}.mp3"
+repeat_current_menu_url = "repeatMenuDialog/{language}/To%20repeat%20Current%20Menu/{speech_rate}.mp3"
+repeat_content_url = "contentPlayingDialogs/{language}/toRepeatContent/{speech_rate}.mp3"
+exit_content_url = "contentPlayingDialogs/{language}/toExitContent/{speech_rate}.mp3"
+go_to_previous_menu_message_url = "previousMenuDialog/{language}/To%20go%20to%20Previous%20Menu/{speech_rate}.mp3"
+press_key_message_url = "pressKeysDialog/{language}/{key}/{speech_rate}.mp3"
+audio_going_to_be_played_dialog_url = "audioDialogs/{language}/audioGoingToBePlayedDialog/{speech_rate}.mp3"
+audio_finished_message_url = "audioDialogs/{language}/audioFinishedDialog/{speech_rate}.mp3"
 
 # Navigation key constants
 number_of_categories_listed_in_one_state = 7

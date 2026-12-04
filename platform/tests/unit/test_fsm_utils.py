@@ -129,9 +129,9 @@ class TestDurationAnnouncement:
 
 class TestIVRConstantsExtended:
     def test_language_dialog_urls_are_strings(self) -> None:
-        from app.services.fsm.instantiation.ivr_constants import languageDialogUrls
+        from app.services.fsm.instantiation.ivr_constants import language_dialog_urls
 
-        for _lang, url in languageDialogUrls.items():
+        for _lang, url in language_dialog_urls.items():
             assert isinstance(url, str)
             assert len(url) > 0
 

@@ -79,11 +79,11 @@ async def register_website(
 
 @router.get("/websites", summary="List registered websites, optionally filtered by project")
 async def list_websites(
-    projectId: str | None = None,
+    project_id: str | None = None,
     service: OnboardingService = Depends(get_onboarding_service),
     user: dict[str, Any] = Depends(require_tenant),
 ) -> list[WebsiteResponse]:
-    return await service.list_websites(_tenant_id(user), projectId)
+    return await service.list_websites(_tenant_id(user), project_id)
 
 
 @router.get("/websites/{website_id}", summary="Get a registered website, including its SDK snippet")

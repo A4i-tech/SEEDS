@@ -16,13 +16,13 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 
+from app.models.requests.content_aggregator_requests import SyncAllRequest, SyncCourseRequest
 from app.models.user import UserRole
 from app.platform.auth.dependencies import get_current_user
 from app.platform.error_handling import (
     ConflictError,
     ForbiddenError,
     NotFoundError,
-    ValidationError,
 )
 from app.providers.service_bus import service_bus_provider
 from app.services.content_aggregator_sync_jobs import SyncJobService, get_sync_job_service
@@ -69,20 +69,15 @@ async def get_diff(
 
 @router.post("/sync", status_code=202, summary="Start a full (or new-only) course sync")
 async def start_sync(
-    body: dict[str, Any] | None = None,
+    body: SyncAllRequest = SyncAllRequest(),
     user: dict[str, Any] = Depends(_require_tenant),
     sync_jobs: SyncJobService = Depends(get_sync_job_service),
 ) -> dict[str, str]:
-    body = body or {}
     tenant_id = user.get("tenant_id", "")
     if await sync_jobs.has_active_all_sync(tenant_id, SOURCE_TYPE):
         raise ConflictError("A Subodha sync-all job")
-    limit = body.get("limit")
-    if limit is not None and not isinstance(limit, int):
-        raise ValidationError("limit must be an integer")
-    options = {"only_new": bool(body.get("onlyNew", False)), "dry_run": bool(body.get("dryRun", False)), "limit": limit}
     job = await sync_jobs.create_job(
-        tenant_id=tenant_id, source_type=SOURCE_TYPE, scope="all", source_id=None, total_items=0, options=options,
+        tenant_id=tenant_id, source_type=SOURCE_TYPE, scope="all", source_id=None, total_items=0, options=body.model_dump(),
     )
     await _wake_sync_job_consumer(job.job_id)
     return {"job_id": job.job_id}
@@ -148,17 +143,15 @@ async def update_problem_block(
 @router.post("/sync/course/{course_id}", status_code=202, summary="Sync a single course")
 async def sync_course(
     course_id: str,
-    body: dict[str, Any] | None = None,
+    body: SyncCourseRequest = SyncCourseRequest(),
     user: dict[str, Any] = Depends(_require_aggregator_access),
     sync_jobs: SyncJobService = Depends(get_sync_job_service),
 ) -> dict[str, str]:
-    body = body or {}
     tenant_id = user.get("tenant_id", "")
     if await sync_jobs.has_active_course_sync(tenant_id, SOURCE_TYPE, course_id):
         raise ConflictError(f'A sync for course "{course_id}"')
-    options = {"dry_run": bool(body.get("dryRun", False))}
     job = await sync_jobs.create_job(
-        tenant_id=tenant_id, source_type=SOURCE_TYPE, scope="course", source_id=course_id, total_items=1, options=options,
+        tenant_id=tenant_id, source_type=SOURCE_TYPE, scope="course", source_id=course_id, total_items=1, options=body.model_dump(),
     )
     await _wake_sync_job_consumer(job.job_id)
     return {"job_id": job.job_id}

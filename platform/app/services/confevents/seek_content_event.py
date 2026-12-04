@@ -23,10 +23,10 @@ class SeekContentEvent(ConferenceEvent):
 
     async def execute_event(self) -> None:
         if self.position_seconds is not None:
-            payload = {"positionSeconds": self.position_seconds}
+            payload = {"position_seconds": self.position_seconds}
             metadata = {"seek_position_seconds": self.position_seconds}
         else:
-            payload = {"deltaSeconds": self.delta_seconds}
+            payload = {"delta_seconds": self.delta_seconds}
             metadata = {"seek_delta_seconds": self.delta_seconds}
         from app.providers.websocket_client import WebsocketClientProvider  # noqa: PLC0415
         ws = WebsocketClientProvider()

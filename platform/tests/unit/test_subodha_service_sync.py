@@ -106,7 +106,7 @@ async def test_run_sync_persists_every_course_result(make_service, job_repo, ite
 
     summary = await service.run_sync("tenant-a", job.job_id, await client.list_all_courses())
 
-    assert summary["totalCourses"] == 2
+    assert summary["total_courses"] == 2
     assert summary["processed"] == 2
 
     stored = await job_repo.get_job("tenant-a", job.job_id)

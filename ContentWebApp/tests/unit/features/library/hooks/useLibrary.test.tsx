@@ -45,8 +45,8 @@ const course = (id: string) => ({
   language: '',
   hidden: false,
   synced: false,
-  lastSyncedAt: '',
-  lastRunId: '',
+  last_synced_at: '',
+  last_run_id: '',
 })
 
 beforeEach(() => {

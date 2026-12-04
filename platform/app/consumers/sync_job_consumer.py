@@ -22,20 +22,20 @@ async def _run_sync_job(
     *,
     only_new: bool,
     dry_run: bool,
-    limit: int | None,
+    limit: int,
 ) -> None:
     try:
         course_ids = None
         if only_new:
             diff = await service.get_course_diff(tenant_id)
-            course_ids = diff["newCourseIds"]
-            all_courses = diff["liveCourses"]
+            course_ids = diff["new_course_ids"]
+            all_courses = diff["live_courses"]
         else:
             all_courses = await service.list_live_courses()
 
         await service.run_sync(
             tenant_id, job_id, all_courses, course_ids=course_ids,
-            limit=limit if limit is not None else (len(course_ids) if course_ids is not None else None),
+            limit=limit,
             dry_run=dry_run,
         )
         await service.finish_job(tenant_id, job_id, "completed")
@@ -116,7 +116,7 @@ class SyncJobConsumer(BaseConsumer):
                     job.tenant_id, job.job_id, self._service,
                     only_new=bool(job.options.get("only_new", False)),
                     dry_run=bool(job.options.get("dry_run", False)),
-                    limit=job.options.get("limit"),
+                    limit=job.options.get("limit", -1),
                 )
             else:
                 await _run_course_sync_job(

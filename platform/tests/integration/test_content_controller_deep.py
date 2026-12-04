@@ -271,24 +271,3 @@ class TestContentHelperFunctions:
         user = {"role": "tenant"}
         result = _read_school_filter(user)
         assert result is None
-
-    def test_write_school_filter_content_creator(self) -> None:
-        from app.controllers.content_controller import _write_school_filter
-
-        user = {"role": "content_creator", "school_id": "s2"}
-        result = _write_school_filter(user)
-        assert result == {"schoolId": "s2"}
-
-    def test_write_school_filter_tenant(self) -> None:
-        from app.controllers.content_controller import _write_school_filter
-
-        user = {"role": "tenant"}
-        result = _write_school_filter(user)
-        assert result == {"schoolId": None}
-
-    def test_write_school_filter_school_admin(self) -> None:
-        from app.controllers.content_controller import _write_school_filter
-
-        user = {"role": "school_admin", "school_id": "s3"}
-        result = _write_school_filter(user)
-        assert result == {"schoolId": "s3"}

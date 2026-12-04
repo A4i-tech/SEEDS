@@ -106,10 +106,6 @@ def _read_school_filter(user: dict[str, Any]) -> str | None:
     return _read_school_id(user)
 
 
-def _write_school_filter(user: dict[str, Any]) -> dict[str, str | None]:
-    return {"schoolId": _write_school_id(user)}
-
-
 # ---------------------------------------------------------------------------
 # Response serialisation helpers
 # ---------------------------------------------------------------------------
@@ -430,7 +426,7 @@ async def translate_website(
 
     provider = get_translation_provider(get_settings())
     translated = await provider.translate(body.content, "auto", body.target_language)
-    return WebsiteTranslationResponse(translatedContent=translated, persisted=False)
+    return WebsiteTranslationResponse(translated_content=translated, persisted=False)
 
 
 async def _translate_and_persist(
@@ -446,7 +442,7 @@ async def _translate_and_persist(
     translated_lines = [served[sdk_hash_text(line)] for line in lines]
 
     return WebsiteTranslationResponse(
-        translatedContent="\n".join(translated_lines),
+        translated_content="\n".join(translated_lines),
         persisted=True,
-        itemCount=len(lines),
+        item_count=len(lines),
     )
