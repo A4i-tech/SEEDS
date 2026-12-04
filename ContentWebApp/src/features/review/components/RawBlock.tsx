@@ -1,9 +1,10 @@
-import { Textarea } from '@mantine/core';
+import { Stack, Textarea } from '@mantine/core';
 import { useTranslation } from 'react-i18next';
+import { MathText } from '../../library/components/MathText';
 
 export function RawBlock({ markdown, onChange }: { markdown: string; onChange: (markdown: string) => void }) {
   const { t } = useTranslation();
-  return (
+  return <Stack gap="xs">
     <Textarea
       label={t('review.rawBlock')}
       autosize
@@ -14,5 +15,6 @@ export function RawBlock({ markdown, onChange }: { markdown: string; onChange: (
         if (e.currentTarget.value !== markdown) onChange(e.currentTarget.value);
       }}
     />
-  );
+    <MathText>{markdown}</MathText>
+  </Stack>;
 }
