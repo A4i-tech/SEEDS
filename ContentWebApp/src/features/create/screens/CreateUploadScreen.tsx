@@ -41,8 +41,8 @@ export function CreateUploadScreen() {
 
   const confirmSave = (values: typeof form.values) => {
     const { file, experience, description, ...localized } = uploadSchema.parse(values);
-    if (!file.name.toLowerCase().endsWith('.mp3')) {
-      form.setFieldError('file', t('create.mp3Only'));
+    if (!/\.(mp3|txt)$/i.test(file.name)) {
+      form.setFieldError('file', t('create.fileTypeOnly'));
       return;
     }
     openConfirmDialog({
@@ -78,7 +78,7 @@ export function CreateUploadScreen() {
               <Text size="sm">{t('create.dropHint')}</Text>
               <FileInput
                 label={t('create.audioFile')}
-                accept=".mp3,audio/mpeg"
+                accept=".mp3,audio/mpeg,.txt,text/plain"
                 required
                 {...form.getInputProps('file')}
               />
