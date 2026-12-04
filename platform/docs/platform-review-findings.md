@@ -24,7 +24,7 @@ Don't claim work you can't process. Recovery should be automatic, not manual.
 ## F2 — AudioAnalysisConsumer: pipeline init failure raises PermanentError
 
 **File:** `platform/app/consumers/audio_analysis_consumer.py` — `_ensure_pipeline`  
-**Status:** NO FIX — finding invalid
+**Status:** NO FIX — finding invalid. OBSOLETE — consumer deleted as dead code (A4i-tech/.github#738); file no longer exists.
 
 **What the reviewer said:**  
 Raise `PermanentError` after init failure so caller dead-letters the message.
@@ -40,7 +40,7 @@ Warning fires on every frame after failed init (log spam). Acceptable given low 
 ## F3 — AudioRecordingConsumer: session init failure retried on every audio frame
 
 **File:** `platform/app/consumers/audio_recording_consumer.py` — `_get_or_create_session`  
-**Status:** FIXED
+**Status:** FIXED. OBSOLETE — consumer deleted as dead code (A4i-tech/.github#738); file no longer exists.
 
 **What the code did:**  
 On `AudioCaptureService` init failure: logged error, returned `None`. Frame silently dropped. Next frame retried init again → repeated failures logged on every chunk (potentially thousands per conference).
