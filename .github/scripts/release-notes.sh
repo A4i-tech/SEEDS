@@ -6,7 +6,8 @@ repo="${GITHUB_REPOSITORY:?}"
 case "${1:?}" in
   version)
     ym=$(date +%Y.%m)
-    printf '%s.%02d\n' "$ym" $(($(git tag --list "v${ym}.*" | wc -l) + 1))
+    last=$(git tag --list "v${ym}.*" | sed "s/^v${ym}\.//; s/-.*//" | sort -n | tail -1)
+    printf '%s.%02d\n' "$ym" $((10#${last:-0} + 1))
     ;;
   notes)
     range="${2:?}"
