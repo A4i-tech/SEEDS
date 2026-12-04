@@ -136,7 +136,12 @@ export function ReviewRemediateScreen() {
               </Stack>
             </Grid.Col>
           </Grid>
-          <Pagination total={pages.length} value={pageIdx + 1} onChange={(page) => goToPage(page - 1)} />
+          <Pagination
+            total={pages.length}
+            value={pageIdx + 1}
+            onChange={(page) => goToPage(page - 1)}
+            getControlProps={(control) => ({ 'aria-label': t(`common.${control}`) })}
+          />
         </>
       )}
     </Stack>

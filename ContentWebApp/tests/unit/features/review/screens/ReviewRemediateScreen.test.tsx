@@ -119,6 +119,14 @@ describe('ReviewRemediateScreen', () => {
     expect(await screen.findByRole('button', { name: 'Verify & publish' })).toBeTruthy()
   })
 
+  it('names the pagination arrows', async () => {
+    vi.mocked(getReviewJob).mockResolvedValue(job)
+    vi.mocked(getArtifactMarkdown).mockResolvedValue('<!-- page 1 -->\n\nA\n\n<!-- page 2 -->\n\nB')
+    renderWithProviders(<ReviewRemediateScreen />)
+    expect(await screen.findByRole('button', { name: 'Prev' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Next' })).toBeTruthy()
+  })
+
   it('does not ask to confirm leaving while nothing is edited', async () => {
     vi.mocked(getReviewJob).mockResolvedValue(job)
     renderWithProviders(<ReviewRemediateScreen />)

@@ -24,6 +24,13 @@ describe('openConfirmDialog', () => {
     expect(document.querySelector('.mantine-Modal-close')).toBeNull()
   })
 
+  it('renders the title as one heading with no nested heading', async () => {
+    renderOpener(vi.fn())
+    const heading = await screen.findByRole('heading', { name: 'Delete it' })
+    expect(heading.tagName).toBe('H2')
+    expect(heading.querySelector('h3')).toBeNull()
+  })
+
   it('cancel dismisses without confirming', async () => {
     const onConfirm = vi.fn()
     renderOpener(onConfirm)

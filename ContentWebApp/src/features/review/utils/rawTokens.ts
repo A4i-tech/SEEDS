@@ -1,6 +1,8 @@
 import { PAGE_MARKER } from './remediationPages';
 
 const RAW = /<!--[\s\S]*?-->|<image\b[^>]*\/>|<math\b[\s\S]*?<\/math>|!\[[^\]]*\]\([^)]*\)|\$[^$\n]+\$|\\\||[>\\]/g;
+const ENTITY = /&(lt|gt|amp);/g;
+const ENTITY_CHAR: Record<string, string> = { lt: '<', gt: '>', amp: '&' };
 export const TOKEN = /RAWTOKEN(\d+)END/g;
 export const TOKEN_AT_START = /^RAWTOKEN(\d+)END/;
 
@@ -16,7 +18,9 @@ export function maskRaw(markdown: string): { text: string; tokens: string[] } {
 }
 
 export function unmaskRaw(text: string, tokens: string[]): string {
-  return text.replace(TOKEN, (_, index) => tokens[Number(index)]);
+  return text
+    .replace(ENTITY, (_, name: string) => ENTITY_CHAR[name])
+    .replace(TOKEN, (_, index) => tokens[Number(index)]);
 }
 
 export type RawKind = 'page' | 'figure' | 'math' | 'char';
