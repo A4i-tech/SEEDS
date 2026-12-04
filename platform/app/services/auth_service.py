@@ -216,6 +216,35 @@ async def login_by_phone(
     return {**pair, "user": _user_public(user)}
 
 
+async def login_teacher(
+    identifier: str,
+    password: str,
+    db: AsyncDatabase,  # type: ignore[type-arg]
+) -> dict[str, Any]:
+    auth_failures = get_counter("auth.failures")
+    repo = UserRepository(db)
+
+    user = await (
+        repo.find_by_email_ignore_case(identifier)
+        if "@" in identifier
+        else repo.find_by_phone(identifier)
+    )
+    if (
+        user is None
+        or user.role != UserRole.TEACHER
+        or not user.school_id
+        or not user.hashed_password
+        or not await verify_password(password, user.hashed_password)
+        or not user.is_active
+    ):
+        logger.warning("auth: journey teacher login failed")
+        auth_failures.add(1, {"reason": "invalid_credentials"})
+        raise UnauthorizedError("Invalid credentials")
+
+    access_token, _ = _make_access_token(str(user.id), _user_claims(user), get_settings())
+    return {"access_token": access_token, "user": user}
+
+
 # ---------------------------------------------------------------------------
 # Register teacher
 # ---------------------------------------------------------------------------
@@ -433,6 +462,9 @@ class AuthService:
     async def login_by_phone(self, phone: str, password: str) -> dict:
         return await login_by_phone(phone, password, self._db)
 
+    async def login_teacher(self, identifier: str, password: str) -> dict:
+        return await login_teacher(identifier, password, self._db)
+
     async def register_teacher(self, data: TeacherCreate) -> User:
         return await register_teacher(data, self._db)
 
@@ -444,6 +476,12 @@ class AuthService:
 
     async def logout_by_refresh_token(self, refresh_token: str) -> None:
         await UserRefreshTokenRepository(self._db).revoke_session(refresh_token)
+
+    async def get_journey_teacher(self, user_id: str) -> User:
+        user = await self.get_user_profile(user_id, "Teacher")
+        if not user.is_active or not user.school_id:
+            raise UnauthorizedError("Invalid credentials")
+        return user
 
     async def get_user_profile(self, user_id: str, entity_label: str) -> User:
         return await get_user_profile(user_id, entity_label, self._db)

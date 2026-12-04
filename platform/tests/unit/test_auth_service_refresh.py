@@ -6,6 +6,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from jose import jwt as jose_jwt
 
+from app.controllers.journey_auth_controller import journey_login, journey_logout, journey_me
+from app.models.requests.auth_requests import JourneyLoginRequest
 from app.models.user import UserCreate, UserRole
 from app.platform.auth.hashing import hash_password
 from app.platform.error_handling import AppError, UnauthorizedError
@@ -305,3 +307,55 @@ class TestRefreshRebuildsAuthorizationClaims:
         assert twice_rotated_payload["role"] == "tenant"
         assert twice_rotated_payload["tenant_id"] == "tenant-new"
         assert twice_rotated_payload["school_id"] == "school-new"
+
+
+class TestJourneyIdentity:
+    async def _teacher(self, mock_db, **overrides):
+        fields = {
+            "role": UserRole.TEACHER,
+            "name": "Teach",
+            "phone": "9000000001",
+            "email": "Teach@Example.com",
+            "school_id": "school-1",
+            "hashed_password": await hash_password("teacher-pass"),
+        }
+        return await UserRepository(mock_db).create(UserCreate(**{**fields, **overrides}))
+
+    async def test_login_by_phone_and_case_insensitive_email_returns_contract_shape(self, mock_db):
+        teacher = await self._teacher(mock_db)
+        for identifier in ("9000000001", "teach@example.com"):
+            response = await journey_login(
+                JourneyLoginRequest(identifier=f" {identifier} ", secret="teacher-pass"),
+                AuthService(mock_db),
+            )
+            body = response.model_dump(by_alias=True, exclude_none=True)
+            assert body["data"]["user"] == {"id": str(teacher.id), "name": "Teach", "phone": "9000000001", "profile": {}}
+            assert body["data"]["permissions"] == [
+                {"permission": "agentic.journey.use", "scopeType": "SCHOOL", "dep": "school-1"}
+            ]
+            assert body["data"]["token"]
+        assert await mock_db["userRefreshTokens"].count_documents({}) == 0
+
+    @pytest.mark.parametrize(
+        "overrides",
+        [{"is_active": False}, {"role": UserRole.CONTENT_CREATOR}, {"school_id": None}],
+    )
+    async def test_login_refuses_inactive_non_teacher_and_schoolless(self, mock_db, overrides):
+        await self._teacher(mock_db, **overrides)
+        with pytest.raises(UnauthorizedError):
+            await AuthService(mock_db).login_teacher("9000000001", "teacher-pass")
+        with pytest.raises(UnauthorizedError):
+            await AuthService(mock_db).login_teacher("9000000001", "wrong-pass")
+
+    async def test_me_refuses_inactive_and_schoolless_teachers(self, mock_db):
+        inactive = await self._teacher(mock_db, is_active=False)
+        schoolless = await self._teacher(mock_db, phone="9000000002", email="b@example.com", school_id=None)
+        for teacher in (inactive, schoolless):
+            with pytest.raises(UnauthorizedError):
+                await journey_me({"sub": str(teacher.id)}, AuthService(mock_db))
+
+    async def test_logout_leaves_web_app_sessions_active(self, mock_db):
+        teacher = await self._teacher(mock_db)
+        await AuthService(mock_db).login_by_phone("9000000001", "teacher-pass")
+        assert (await journey_logout()).success is True
+        assert await mock_db["userRefreshTokens"].count_documents({"owner_id": str(teacher.id), "revoked": False}) == 1

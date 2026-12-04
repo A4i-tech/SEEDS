@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, PositiveInt
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt
+
+from app.models.user import User
 
 
 class LoginResponse(BaseModel):
@@ -25,3 +27,37 @@ class TokenResponse(BaseModel):
 
 class AggregatorTokenResponse(TokenResponse):
     refresh_token: str
+
+
+class JourneyUser(BaseModel):
+    id: str
+    name: str
+    phone: str
+    profile: dict[str, str] = {}
+
+
+class JourneyGrant(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    permission: str = "agentic.journey.use"
+    scope_type: str = Field("SCHOOL", alias="scopeType")
+    dep: str
+
+
+class JourneyData(BaseModel):
+    user: JourneyUser
+    permissions: list[JourneyGrant]
+    token: str | None = None
+
+    @classmethod
+    def from_domain(cls, user: User, token: str | None = None) -> JourneyData:
+        return cls(
+            user=JourneyUser(id=user.id, name=user.name, phone=user.phone or user.email),
+            permissions=[JourneyGrant(dep=user.school_id)],
+            token=token,
+        )
+
+
+class JourneyResponse(BaseModel):
+    success: bool = True
+    data: JourneyData | None = None

@@ -25,6 +25,7 @@ from app.controllers import (
     # Other
     ivr_structure_controller,
     ivr_webhook_controller,
+    journey_auth_controller,
     language_controller,
     # Onboarding
     onboarding_controller,
@@ -55,6 +56,7 @@ api_router = APIRouter()
 
 # Auth
 api_router.include_router(auth_controller.router)
+api_router.include_router(journey_auth_controller.router)
 api_router.include_router(teacher_auth_controller.router)
 api_router.include_router(tenant_auth_controller.router)
 api_router.include_router(volunteer_controller.router)
