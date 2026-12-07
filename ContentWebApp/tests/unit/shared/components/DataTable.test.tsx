@@ -11,6 +11,7 @@ describe('DataTable', () => {
   it('renders emptyMessage when rows is empty', () => {
     renderWithProviders(
       <DataTable
+        caption="Items"
         columns={columns}
         rows={[]}
         getRowId={(r: { id: string }) => r.id}
@@ -22,11 +23,32 @@ describe('DataTable', () => {
     expect(screen.getByText('No items')).toBeInTheDocument()
   })
 
+  it('names the table with a caption and scopes every header to its column', () => {
+    renderWithProviders(
+      <DataTable
+        caption="Items"
+        columns={columns}
+        rows={rows}
+        getRowId={(r) => r.id}
+        page={1}
+        pageSize={10}
+        emptyMessage="No items"
+        actionsLabel="Actions"
+        actions={() => null}
+      />,
+    )
+    expect(screen.getByRole('table', { name: 'Items' })).toBeInTheDocument()
+    const headers = screen.getAllByRole('columnheader')
+    expect(headers).toHaveLength(2)
+    headers.forEach((header) => expect(header).toHaveAttribute('scope', 'col'))
+  })
+
   it('renders a row per item with actions', () => {
     const onEdit = vi.fn()
     const onDelete = vi.fn()
     renderWithProviders(
       <DataTable
+        caption="Items"
         columns={columns}
         rows={rows}
         getRowId={(r) => r.id}

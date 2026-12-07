@@ -5,7 +5,9 @@ import { useTranslation } from 'react-i18next';
 import { BookOrganiser, type OrganiserItem } from '@shared/components/BookOrganiser';
 import { ApiError } from '@shared/services/apiClient';
 import { useReorderBook } from '../hooks/useJobs';
-import { jobKeys, type Book, type JobRow } from '../types/job.types';
+import { type JobRow } from '../types/job.types';
+import { type Book } from '@features/remediation/types/remediation.types';
+import { remediationKeys } from '@features/remediation/types/remediation.types';
 
 function ReorderForm({ book, chapters, onClose }: { book: Book; chapters: JobRow[]; onClose: () => void }) {
   const { t } = useTranslation();
@@ -14,7 +16,7 @@ function ReorderForm({ book, chapters, onClose }: { book: Book; chapters: JobRow
   const [items, setItems] = useState<OrganiserItem[]>(() => chapters.map((chapter) => ({ id: chapter.id, name: chapter.title })));
   const { error } = reorder;
   const reload = () => {
-    void queryClient.invalidateQueries({ queryKey: jobKeys.remediation });
+    void queryClient.invalidateQueries({ queryKey: remediationKeys.all });
     onClose();
   };
   return (

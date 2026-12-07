@@ -75,7 +75,7 @@ export function OriginalScan({
     <Stack gap="xs">
       <Group justify="space-between">
         <Text variant="label">{t('review.scanTitle')}</Text>
-        <Button variant="subtle" size="compact-sm" onClick={() => setShowOcr(!showOcr)}>
+        <Button variant="subtle" onClick={() => setShowOcr(!showOcr)}>
           {showOcr ? t('review.showScan') : t('review.showOcr')}
         </Button>
       </Group>

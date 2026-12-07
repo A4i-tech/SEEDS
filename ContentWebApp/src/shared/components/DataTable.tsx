@@ -18,6 +18,7 @@ const ARIA_SORT = { none: undefined, asc: 'ascending', desc: 'descending' } as c
 const SORT_ICON = { none: ArrowUpDown, asc: ArrowUp, desc: ArrowDown };
 
 interface DataTableBaseProps<T> {
+  caption: string;
   columns: DataTableColumn<T>[];
   rows: T[];
   getRowId: (row: T) => string;
@@ -39,6 +40,7 @@ type DataTableActions<T> =
 type DataTableProps<T> = DataTableBaseProps<T> & DataTableActions<T>;
 
 export function DataTable<T>({
+  caption,
   columns,
   rows,
   getRowId,
@@ -76,6 +78,9 @@ export function DataTable<T>({
           aria-busy={loading || undefined}
           className={classes.table}
         >
+          <Table.Caption>
+            <VisuallyHidden>{caption}</VisuallyHidden>
+          </Table.Caption>
           <Table.Thead>
             <Table.Tr>
               {columns.map((col) => {
@@ -85,6 +90,7 @@ export function DataTable<T>({
                 return (
                   <Table.Th
                     key={col.key}
+                    scope="col"
                     aria-sort={ARIA_SORT[state]}
                     aria-describedby={col.description ? `${tableId}-${col.key}` : undefined}
                   >
@@ -101,7 +107,7 @@ export function DataTable<T>({
                   </Table.Th>
                 );
               })}
-              {actions && <Table.Th>{actionsLabel}</Table.Th>}
+              {actions && <Table.Th scope="col">{actionsLabel}</Table.Th>}
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>

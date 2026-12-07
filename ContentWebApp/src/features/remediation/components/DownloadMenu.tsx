@@ -1,25 +1,24 @@
 import { Anchor, Button, Menu } from '@mantine/core';
 import { ChevronDown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useDownloadArtifact } from '@features/jobs/hooks/useDownloadArtifact';
-import type { RemediationJob } from '@features/jobs/types/job.types';
-import { availableDownloads } from '@features/jobs/utils/artifacts';
+import { useDownloadArtifact } from '../hooks/useDownloadArtifact';
+import type { RemediationJob } from '../types/remediation.types';
+import { availableDownloads } from '../utils/artifacts';
 
-export function DownloadMenu({
-  job,
-  row = false,
-}: {
+type DownloadMenuProps = {
   job: Pick<RemediationJob, 'job_id' | 'source_name' | 'artifacts'>;
-  row?: boolean;
-}) {
+} & ({ row: true; rowLabel: string } | { row: false });
+
+export function DownloadMenu(props: DownloadMenuProps) {
+  const { job } = props;
   const { t } = useTranslation();
   const download = useDownloadArtifact(job);
   const entries = availableDownloads(job.artifacts);
   return (
     <Menu position="bottom-end">
       <Menu.Target>
-        {row ? (
-          <Anchor component="button" type="button" variant="rowAction">
+        {props.row ? (
+          <Anchor component="button" type="button" variant="rowAction" aria-label={t('a11y.rowAction', { action: t('jobs.download'), name: props.rowLabel })}>
             {t('jobs.download')}
           </Anchor>
         ) : (

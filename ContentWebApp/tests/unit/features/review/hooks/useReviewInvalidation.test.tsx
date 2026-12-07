@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { renderWithProviders } from '../../../test-utils/renderWithProviders'
 import { useAuthStore } from '@features/auth/store/useAuthStore'
-import { getRemediationJobs } from '@features/jobs/api/remediationJobs'
+import { getRemediationJobs } from '@features/remediation/api/remediationJobs';
 import {
   approveReview,
   getArtifactMarkdown,
@@ -16,7 +16,7 @@ import {
 import { useReviewRemediate } from '@features/review/hooks/useReviewRemediate'
 
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => vi.fn() }))
-vi.mock('@features/jobs/api/remediationJobs', () => ({ getRemediationJobs: vi.fn() }))
+vi.mock('@features/remediation/api/remediationJobs', () => ({ getRemediationJobs: vi.fn() }))
 vi.mock('@features/review/api/review', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@features/review/api/review')>()),
   getArtifactMarkdown: vi.fn(),

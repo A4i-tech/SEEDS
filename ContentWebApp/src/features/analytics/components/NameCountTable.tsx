@@ -19,6 +19,7 @@ export function NameCountTable({ rows }: { rows: NameCountRow[] }) {
 
   return (
     <DataTable<NameCountRow>
+      caption={t('analytics.expanded.caption')}
       columns={columns}
       rows={rows}
       getRowId={(row) => row.label}

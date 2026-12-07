@@ -1,3 +1,8 @@
+.control.control {
+  width: 44px;
+  height: 44px;
+}
+
 .chip {
   display: inline-block;
   padding: 0 var(--mantine-spacing-xs);

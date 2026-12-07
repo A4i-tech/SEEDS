@@ -124,6 +124,7 @@ function TenantOrgView({ dashboard, branch }: { dashboard: TenantDashboard; bran
       <Title order={4}>{t('analytics.org.schools')}</Title>
       <div className={classes.preview}>
         <DataTable<SchoolRow>
+          caption={t('analytics.org.schools')}
           columns={schoolColumns}
           rows={schools}
           getRowId={(row) => row.id}

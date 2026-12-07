@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { apiClient } from '@shared/services/apiClient';
 import { saveBlob } from '@shared/utils/saveBlob';
-import { bookSchema, remediationJobSchema } from '../types/job.types';
+import { bookSchema, remediationJobSchema } from '../types/remediation.types';
 
 const jobsResponseSchema = z.object({ jobs: z.array(remediationJobSchema), books: z.array(bookSchema) });
 

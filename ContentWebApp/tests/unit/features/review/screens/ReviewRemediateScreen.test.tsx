@@ -99,6 +99,14 @@ describe('ReviewRemediateScreen', () => {
     expect(screen.queryByRole('button', { name: 'Back to queue' })).toBeNull()
   })
 
+  it('names the page controls and explains the disabled Save draft', async () => {
+    vi.mocked(getReviewJob).mockResolvedValue(job)
+    renderWithProviders(<ReviewRemediateScreen />)
+    expect(await screen.findByRole('button', { name: 'Previous page' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Next page' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Save draft' })).toHaveAccessibleDescription('No changes to save')
+  })
+
   it('has no separate Diagrams or Findings panels', async () => {
     vi.mocked(getReviewJob).mockResolvedValue(job)
     renderWithProviders(<ReviewRemediateScreen />)

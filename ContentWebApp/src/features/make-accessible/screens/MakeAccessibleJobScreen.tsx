@@ -4,9 +4,9 @@ import { useTranslation } from 'react-i18next';
 import { toApiState } from '@shared/utils/apiState';
 import { RemediationSteps } from '../components/RemediationSteps';
 import { useRemediationJob } from '../hooks/useRemediationJob';
-import { DownloadMenu } from '@shared/components/DownloadMenu';
-import { StageProgress } from '@features/jobs/components/StageProgress';
-import { REMEDIATION_UI } from '@features/jobs/types/job.types';
+import { DownloadMenu } from '@features/remediation/components/DownloadMenu';
+import { StageProgress } from '@features/remediation/components/StageProgress';
+import { REMEDIATION_UI } from '@features/remediation/types/remediation.types';
 import type { RemediationJobDetail } from '../types/remediation.types';
 import { AppBreadcrumbs } from '@shared/components/AppBreadcrumbs';
 import { PageTitle } from '@shared/components/PageTitle';
@@ -56,7 +56,7 @@ function DoneView({ job, jobId }: { job: RemediationJobDetail; jobId: string }) 
       <Text c="dimmed">{t('makeAccessible.readyBody')}</Text>
       {summary && <Text size="sm">{summary}</Text>}
       <Group gap="md">
-        <DownloadMenu job={job} />
+        <DownloadMenu job={job} row={false} />
         <Button onClick={() => void navigate({ to: '/review/remediate/$jobId', params: { jobId } })}>
           {t('makeAccessible.startReview')}
         </Button>

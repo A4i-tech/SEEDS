@@ -6,7 +6,7 @@ import { LoadError } from '@shared/components/LoadError';
 import { useVolunteers } from '@features/registration/hooks/useVolunteers';
 import { selectValue } from '@shared/utils/select';
 import { useAssignRemediationJob } from '../hooks/useJobs';
-import type { RemediationJob } from '../types/job.types';
+import type { RemediationJob } from '@features/remediation/types/remediation.types';
 
 export function AssignVolunteerModal({ job, onClose }: { job: RemediationJob; onClose: () => void }) {
   const { t } = useTranslation();

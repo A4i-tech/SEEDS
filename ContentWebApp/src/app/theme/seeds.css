@@ -61,10 +61,18 @@ html body {
   --mantine-color-dimmed: #ebebeb;
   --mantine-color-placeholder: #ebebeb;
   --mantine-color-default-border: #bdbdbd;
-  --seeds-nav-topbar-bg: #0f2530;
+  --mantine-color-anchor: #9fd2ff;
+  --seeds-nav-topbar-bg: #000000;
+  --seeds-nav-topbar-border: #ffffff;
+  --seeds-card-border: #ffffff;
+  --seeds-table-border: #ffffff;
+  --seeds-eyebrow-text: #ffd54a;
   --seeds-btn-primary-bg: #ffffff;
   --seeds-btn-primary-text: #000000;
-  --seeds-btn-destructive-bg: #ffb3ab;
+  --seeds-btn-filled-bg: #9fd2ff;
+  --seeds-btn-filled-hover: #b9ddff;
+  --seeds-btn-filled-text: #0a0a0a;
+  --seeds-btn-destructive-bg: #ff6b5e;
   --seeds-btn-destructive-text: #000000;
   --seeds-badge-easy-bg: #0d3a1a;
   --seeds-badge-easy-text: #ffffff;
@@ -83,15 +91,18 @@ html body {
   --seeds-chart-3: #ffb74d;
   --seeds-chart-4: #d1a3ff;
   --seeds-focus-ring: #ffffff;
+  --seeds-focus-ring-inner: #000000;
 }
 
 :root {
   --seeds-focus-ring: #185abc;
+  --seeds-focus-ring-inner: #ffffff;
 }
 
 :focus-visible {
   outline: 3px solid var(--seeds-focus-ring);
   outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--seeds-focus-ring-inner);
 }
 
 :root[data-text-size='large'] {
@@ -109,6 +120,7 @@ html body {
   transition: none !important;
 }
 
-:root[data-underline-links='true'] a {
+:root[data-underline-links='true'] a,
+:root[data-contrast='high'] a {
   text-decoration: underline;
 }

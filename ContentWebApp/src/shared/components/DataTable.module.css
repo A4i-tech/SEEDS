@@ -10,6 +10,10 @@
   overflow: hidden;
 }
 
+:global(:root[data-contrast='high']) .frame {
+  border-width: 2px;
+}
+
 .table.table {
   --table-border-color: var(--seeds-table-border);
   border-collapse: separate;

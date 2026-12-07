@@ -4,10 +4,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderWithProviders } from '../../../test-utils/renderWithProviders'
 import { useAuthStore } from '@features/auth/store/useAuthStore'
 import { deleteBook, downloadBookArtifact, reorderBook } from '@features/jobs/api/books'
-import { deleteRemediationJob, getRemediationJobsAndBooks } from '@features/jobs/api/remediationJobs'
+import { deleteRemediationJob, getRemediationJobsAndBooks } from '@features/remediation/api/remediationJobs';
 import { getActiveSyncJobs, getSyncJobs } from '@features/jobs/api/syncJobs'
 import { getVolunteers } from '@features/registration/api/volunteers'
-import type { Book, RemediationJob } from '@features/jobs/types/job.types'
+import type { Book, RemediationJob } from '@features/remediation/types/remediation.types';
 import { JobsScreen } from '@features/jobs/screens/JobsScreen'
 import i18n from '@shared/i18n'
 import { ApiError } from '@shared/services/apiClient'
@@ -16,7 +16,7 @@ import { volunteerRole } from '@shared/utils/jwt'
 const navigate = vi.fn()
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => navigate }))
 vi.mock('@features/registration/api/volunteers', () => ({ getVolunteers: vi.fn() }))
-vi.mock('@features/jobs/api/remediationJobs', () => ({
+vi.mock('@features/remediation/api/remediationJobs', () => ({
   assignRemediationJob: vi.fn(),
   deleteRemediationJob: vi.fn(),
   downloadRemediationArtifact: vi.fn(),
@@ -160,7 +160,7 @@ describe('JobsScreen books', () => {
     expect(screen.queryByText('j1.pdf')).toBeNull()
     fireEvent.click(toggle())
 
-    fireEvent.click(within(screen.getByRole('row', { name: /single\.pdf/ })).getByRole('button', { name: 'Delete' }))
+    fireEvent.click(within(screen.getByRole('row', { name: /single\.pdf/ })).getByRole('button', { name: /^Delete / }))
     fireEvent.click(await screen.findByRole('button', { name: 'Delete job' }))
     await waitFor(() => expect(getRemediationJobsAndBooks).toHaveBeenCalledTimes(2))
     await waitFor(() => expect(screen.queryByText('single.pdf')).toBeNull())
@@ -173,7 +173,7 @@ describe('JobsScreen books', () => {
     vi.mocked(reorderBook).mockResolvedValue(book())
     renderWithProviders(<JobsScreen />)
     await screen.findByText('Atlas')
-    fireEvent.click(screen.getByRole('button', { name: 'Reorder' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Reorder / }))
     const dialog = await screen.findByRole('dialog', { name: 'Reorder chapters of "Atlas"' })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Move j2.pdf down' }))
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save order' }))
@@ -185,7 +185,7 @@ describe('JobsScreen books', () => {
     vi.mocked(reorderBook).mockRejectedValue(new Error('Order was rejected'))
     renderWithProviders(<JobsScreen />)
     await screen.findByText('Atlas')
-    fireEvent.click(screen.getByRole('button', { name: 'Reorder' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Reorder / }))
     const dialog = await screen.findByRole('dialog')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save order' }))
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Order was rejected')
@@ -196,7 +196,7 @@ describe('JobsScreen books', () => {
     vi.mocked(reorderBook).mockRejectedValue(new ApiError(422, 'Chapters changed'))
     renderWithProviders(<JobsScreen />)
     await screen.findByText('Atlas')
-    fireEvent.click(screen.getByRole('button', { name: 'Reorder' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Reorder / }))
     const dialog = await screen.findByRole('dialog')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save order' }))
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Chapters changed')
@@ -209,7 +209,7 @@ describe('JobsScreen books', () => {
     vi.mocked(deleteBook).mockResolvedValue(undefined)
     renderWithProviders(<JobsScreen />)
     await screen.findByText('Atlas')
-    fireEvent.click(within(screen.getByRole('row', { name: /Atlas/ })).getByRole('button', { name: 'Delete' }))
+    fireEvent.click(within(screen.getByRole('row', { name: /Atlas/ })).getByRole('button', { name: /^Delete / }))
     expect(await screen.findByText('Delete the book "Atlas" and its 3 chapters? This cannot be undone.')).toBeInTheDocument()
     expect(deleteBook).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Delete book' }))
@@ -235,7 +235,7 @@ describe('JobsScreen books', () => {
     renderWithProviders(<JobsScreen />)
     await screen.findByText('Atlas')
     fireEvent.click(toggle())
-    fireEvent.click(within(screen.getByRole('row', { name: /j1\.pdf/ })).getByRole('button', { name: 'Delete' }))
+    fireEvent.click(within(screen.getByRole('row', { name: /j1\.pdf/ })).getByRole('button', { name: /^Delete / }))
     fireEvent.click(await screen.findByRole('button', { name: 'Delete job' }))
     await waitFor(() => expect(vi.mocked(deleteRemediationJob).mock.calls[0]?.[0]).toBe('j1'))
     expect(deleteBook).not.toHaveBeenCalled()

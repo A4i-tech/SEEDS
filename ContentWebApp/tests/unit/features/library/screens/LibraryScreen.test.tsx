@@ -125,24 +125,32 @@ describe('LibraryScreen ownership actions', () => {
   it('tenant sees view, edit and delete on every row including courses', () => {
     useAuthStore.setState({ status: 'authenticated', role: 'tenant', schoolId: '' })
     renderLibrary([own, other])
-    expect(screen.getAllByRole('button', { name: 'View' })).toHaveLength(3)
-    expect(screen.getAllByRole('button', { name: 'Edit' })).toHaveLength(2)
-    expect(screen.getAllByRole('button', { name: 'Delete' })).toHaveLength(3)
+    expect(screen.getAllByRole('button', { name: /^View / })).toHaveLength(3)
+    expect(screen.getAllByRole('button', { name: /^Edit / })).toHaveLength(2)
+    expect(screen.getAllByRole('button', { name: /^Delete / })).toHaveLength(3)
+  })
+
+  it('names every row action after its row', () => {
+    useAuthStore.setState({ status: 'authenticated', role: 'tenant', schoolId: '' })
+    renderLibrary([own, other])
+    for (const action of ['View', 'Edit', 'Delete']) {
+      expect(screen.getByRole('button', { name: `${action} Own Story` })).toBeInTheDocument()
+    }
   })
 
   it('shows dot-separated row actions with a red Delete', () => {
     useAuthStore.setState({ status: 'authenticated', role: 'tenant', schoolId: '' })
     renderLibrary([own, other])
-    const actions = screen.getAllByRole('button', { name: /^(View|Edit|Delete)$/ })
+    const actions = screen.getAllByRole('button', { name: /^(View|Edit|Delete) / })
     expect(document.querySelectorAll('[data-separator]')).toHaveLength(actions.length - 3)
   })
 
   it('school admin can edit and delete only rows of their own school, never courses', () => {
     useAuthStore.setState({ status: 'authenticated', role: 'school_admin', schoolId: 's1' })
     renderLibrary([own, other])
-    expect(screen.getAllByRole('button', { name: 'View' })).toHaveLength(3)
-    expect(screen.getAllByRole('button', { name: 'Edit' })).toHaveLength(1)
-    expect(screen.getAllByRole('button', { name: 'Delete' })).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: /^View / })).toHaveLength(3)
+    expect(screen.getAllByRole('button', { name: /^Edit / })).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: /^Delete / })).toHaveLength(1)
   })
 
   it('shows Sync All to a tenant', () => {

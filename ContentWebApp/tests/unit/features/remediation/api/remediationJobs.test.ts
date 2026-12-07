@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { apiClient } from '@shared/services/apiClient'
-import { deleteRemediationJob, getRemediationJobs, getRemediationJobsAndBooks } from '@features/jobs/api/remediationJobs'
+import { deleteRemediationJob, getRemediationJobs, getRemediationJobsAndBooks } from '@features/remediation/api/remediationJobs';
 
 vi.mock('@/config/env', () => ({ API_BASE_URL: 'http://test-api' }))
 vi.mock('@shared/services/apiClient', async (importOriginal) => ({

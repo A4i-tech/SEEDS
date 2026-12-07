@@ -3,7 +3,7 @@ import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BOOK_FORMATS } from '../api/books';
 import { useDownloadBook } from '../hooks/useJobs';
-import type { Book } from '../types/job.types';
+import type { Book } from '@features/remediation/types/remediation.types';
 
 export function BookDownloads({ book, total, ready }: { book: Book; total: number; ready: boolean }) {
   const { t } = useTranslation();

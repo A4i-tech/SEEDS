@@ -89,6 +89,7 @@ export function ConferencePanel({
       <Title order={4}>{t('analytics.conference.recent')}</Title>
       <div className={classes.preview}>
         <DataTable<RecentConference>
+          caption={t('analytics.conference.recent')}
           columns={columns}
           rows={conference.recent}
           getRowId={(row) => row.id}

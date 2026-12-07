@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import type { Book, JobRow, JobStatus } from '@features/jobs/types/job.types'
+import type { JobRow, JobStatus } from '@features/jobs/types/job.types';
+import type { Book } from '@features/remediation/types/remediation.types';
 import { bookStatus, buildRows, type RowFilters } from '@features/jobs/utils/bookRows'
 
 const row = (id: string, status: JobStatus, over: Partial<JobRow> = {}): JobRow => ({

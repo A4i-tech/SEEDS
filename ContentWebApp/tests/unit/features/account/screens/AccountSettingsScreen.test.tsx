@@ -28,6 +28,13 @@ describe('AccountSettingsScreen', () => {
     await waitFor(() => expect(document.documentElement.dataset.contrast).toBe('standard'))
   })
 
+  it('outlines the switches and the selected option', () => {
+    const { container } = renderWithProviders(<AccountSettingsScreen />)
+    expect(container.querySelectorAll('[class*="switchTrack"]')).toHaveLength(2)
+    expect(container.querySelectorAll('[class*="segIndicator"]').length).toBeGreaterThan(0)
+    expect(container.querySelectorAll('[class*="segLabel"][data-active]').length).toBeGreaterThan(0)
+  })
+
   it('switches the colour scheme from the Light/Dark control', () => {
     renderWithProviders(<AccountSettingsScreen />)
     fireEvent.click(screen.getByLabelText('Dark'))

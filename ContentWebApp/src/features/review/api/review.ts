@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { LONG_TIMEOUT_MS, apiClient } from '@shared/services/apiClient';
-import { remediationJobSchema } from '@features/jobs/types/job.types';
+import { remediationJobSchema } from '@features/remediation/types/remediation.types';
 import { contentUpdateSchema } from '@features/library/types/content.types';
 import type { ContentUpdate } from '@features/library/types/content.types';
 

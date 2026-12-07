@@ -1,7 +1,14 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
 import i18n from '@shared/i18n'
-import { formatDay } from '@features/analytics/components/Charts'
+import { BarList, formatDay } from '@features/analytics/components/Charts'
+
+describe('BarList', () => {
+  it('draws every label in the primary text colour', () => {
+    const { props } = BarList({ bins: [{ label: '0–1 acts', count: 1 }, { label: '2–3 acts', count: 2 }], compact: false })
+    expect(props.barTextColor).toBe('var(--seeds-text-primary)')
+  })
+})
 
 describe('formatDay', () => {
   afterEach(async () => {

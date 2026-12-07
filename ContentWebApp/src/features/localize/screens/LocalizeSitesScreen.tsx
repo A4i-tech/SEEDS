@@ -153,6 +153,7 @@ export function LocalizeSitesScreen() {
       {state.status === 'error' && <Alert>{state.error.message}</Alert>}
       {languagesState.status === 'error' && <Alert>{languagesState.error.message}</Alert>}
       <DataTable<Website>
+        caption={t('localize.title')}
         columns={columns}
         rows={rows}
         getRowId={(row) => row.id}

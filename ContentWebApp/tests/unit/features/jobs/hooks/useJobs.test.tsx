@@ -3,12 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useAuthStore } from '@features/auth/store/useAuthStore'
 import { useJobs } from '../../../../../src/features/jobs/hooks/useJobs'
-import { getRemediationJobsAndBooks } from '@features/jobs/api/remediationJobs'
+import { getRemediationJobsAndBooks } from '@features/remediation/api/remediationJobs';
 import { getActiveSyncJobs, getSyncJobs } from '@features/jobs/api/syncJobs'
 
 import { renderHookWithProviders } from '../../../test-utils/renderWithProviders'
 
-vi.mock('@features/jobs/api/remediationJobs', () => ({ getRemediationJobsAndBooks: vi.fn() }))
+vi.mock('@features/remediation/api/remediationJobs', () => ({ getRemediationJobsAndBooks: vi.fn() }))
 vi.mock('@features/jobs/api/syncJobs', () => ({
   getSyncJobs: vi.fn(),
   getActiveSyncJobs: vi.fn(),

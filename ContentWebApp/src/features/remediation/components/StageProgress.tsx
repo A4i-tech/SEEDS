@@ -1,6 +1,6 @@
 import { Badge, Group, Progress, Stack, Text } from '@mantine/core';
 import { useTranslation } from 'react-i18next';
-import type { RemediationJob } from '../types/job.types';
+import type { RemediationJob } from '../types/remediation.types';
 
 const STAGES = ['ocr', 'review', 'docx'] as const;
 const DONE_STATUSES = new Set(['ready_to_review', 'in_review', 'verified']);
@@ -37,6 +37,12 @@ export function StageProgress({
               radius="xl"
               size="md"
               fw={current ? 800 : 600}
+              h="auto"
+              miw="min-content"
+              styles={{
+                root: { whiteSpace: 'normal', overflow: 'visible' },
+                label: { whiteSpace: 'normal', overflow: 'visible', textOverflow: 'clip' },
+              }}
               style={current ? { outline: '2px solid var(--seeds-badge-subject-bg)', outlineOffset: 2 } : undefined}
             >
               {t(`jobs.stages.${stage}`)}

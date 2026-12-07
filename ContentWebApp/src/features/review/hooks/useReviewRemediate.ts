@@ -12,7 +12,7 @@ import {
   reviewKeys,
   saveReviewDraft,
 } from '../api/review';
-import { jobKeys } from '@features/jobs/types/job.types';
+import { remediationKeys } from '@features/remediation/types/remediation.types';
 import { notifyApiError } from '@shared/utils/notifyApiError';
 
 export function useReviewRemediate(jobId: string) {
@@ -50,7 +50,7 @@ export function useReviewRemediate(jobId: string) {
     },
     onSuccess: () => {
       notifications.show({ message: t('review.approved') });
-      void queryClient.invalidateQueries({ queryKey: jobKeys.all });
+      void queryClient.invalidateQueries({ queryKey: remediationKeys.all });
       void queryClient.invalidateQueries({ queryKey: reviewKeys.queue });
       void navigate({ to: `/review/approved`, state: { title: job.data?.source_name ?? jobId } });
     },

@@ -1,4 +1,4 @@
-import { Alert, Anchor, AppShell, Breadcrumbs, Burger, Button, Chip, Code, createTheme, Modal, MultiSelect, NavLink, Paper, Progress, Select, Stepper, Tabs, Text } from '@mantine/core';
+import { Alert, Anchor, AppShell, Breadcrumbs, Burger, Button, Chip, Code, createTheme, Input, Modal, MultiSelect, NavLink, Paper, Progress, SegmentedControl, Select, Stepper, Switch, Tabs, Text } from '@mantine/core';
 import i18n from '../../shared/i18n';
 import { seedsColors } from './seedsPalette';
 import classes from './seedsComponents.module.css';
@@ -11,11 +11,13 @@ export const seedsTheme = createTheme({
   primaryColor: 'seeds',
   primaryShade: { light: 6, dark: 4 },
   autoContrast: true,
+  focusClassName: classes.focus,
   defaultRadius: 'md',
   components: {
     Button: Button.extend({ classNames: { root: classes.button } }),
     AppShell: AppShell.extend({ classNames: { header: classes.topbar, navbar: classes.navbar, main: classes.main } }),
     Burger: Burger.extend({ defaultProps: { color: 'var(--seeds-nav-topbar-text)' } }),
+    Input: Input.extend({ classNames: { input: classes.input } }),
     Select: Select.extend({ defaultProps: searchableDefaults }),
     MultiSelect: MultiSelect.extend({ defaultProps: searchableDefaults }),
     Breadcrumbs: Breadcrumbs.extend({
@@ -35,6 +37,8 @@ export const seedsTheme = createTheme({
     Tabs: Tabs.extend({ classNames: { list: classes.tabList, tab: classes.tab } }),
     Chip: Chip.extend({ classNames: { label: classes.chipLabel, iconWrapper: classes.chipIcon } }),
     Progress: Progress.extend({ classNames: { root: classes.progressTrack, section: classes.progressFill } }),
+    Switch: Switch.extend({ classNames: { track: classes.switchTrack } }),
+    SegmentedControl: SegmentedControl.extend({ classNames: { indicator: classes.segIndicator, label: classes.segLabel } }),
   },
   fontFamily: `'${seedsTokens.fontBody}', system-ui, sans-serif`,
   headings: {

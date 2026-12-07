@@ -1,4 +1,4 @@
-import { Button, Group, Modal, Stack, Tabs, Text } from '@mantine/core';
+import { Button, Group, Modal, Stack, Tabs, Text, VisuallyHidden } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import i18n from '@shared/i18n';
 import { useState } from 'react';
@@ -51,6 +51,7 @@ function AnalyticsWorkspace({ role }: { role: AnalyticsRole }) {
   const dashboards = useAnalyticsDashboard(role);
   const analyticsError = analytics.state.status === 'error' ? analytics.state.error.message : '';
   const analyticsLoading = analytics.state.status === 'loading';
+  const exportDisabled = analyticsLoading || analytics.logs.length === 0;
 
   const schoolOptions =
     dashboards.tenant.status === 'done'
@@ -87,9 +88,15 @@ function AnalyticsWorkspace({ role }: { role: AnalyticsRole }) {
           <Text size="sm" c="dimmed">
             {t('analytics.showing', { range: formatRangeLabel(range.start, range.end) })}
           </Text>
-          <Button variant="default" disabled={analyticsLoading || analytics.logs.length === 0} onClick={exportCsv}>
+          <Button
+            variant="default"
+            disabled={exportDisabled}
+            aria-describedby="export-csv-reason"
+            onClick={exportCsv}
+          >
             {t('analytics.exportCsv')}
           </Button>
+          <VisuallyHidden id="export-csv-reason">{exportDisabled ? t('analytics.exportDisabled') : ''}</VisuallyHidden>
           <Button onClick={openFilters}>{t('analytics.filters')}</Button>
         </Group>
       </Group>

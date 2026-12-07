@@ -274,6 +274,7 @@ function SiteReview({ site, sites, languages, languageName, scope, setScope }: S
       {pagesState.status === 'error' && <Alert>{errorMessage(pagesState.error)}</Alert>}
       {state.status === 'error' && <Alert>{errorMessage(state.error)}</Alert>}
       <DataTable<Segment>
+        caption={t('localize.reviewTitle')}
         columns={columns}
         rows={rows}
         getRowId={(row) => row.id}

@@ -7,8 +7,8 @@ import type { DataTableColumn } from '@shared/components/DataTable';
 import { DataTable } from '@shared/components/DataTable';
 import { toApiState } from '@shared/utils/apiState';
 import { selectValue } from '@shared/utils/select';
-import { failureSubtitle, type RemediationJob } from '@features/jobs/types/job.types';
-import { getRemediationJobs } from '@features/jobs/api/remediationJobs';
+import { failureSubtitle, type RemediationJob } from '@features/remediation/types/remediation.types';
+import { getRemediationJobs } from '@features/remediation/api/remediationJobs';
 import { useQuery } from '@tanstack/react-query';
 import { useAuthStore } from '@features/auth/store/useAuthStore';
 import { reviewKeys } from '../api/review';
@@ -102,6 +102,7 @@ export function ReviewQueueScreen() {
       </Group>
       {queueState.status === 'error' && <Alert>{queueState.error.message}</Alert>}
       <DataTable<QueueRow>
+        caption={t('review.title')}
         columns={columns}
         rows={rows}
         getRowId={(row) => row.id}

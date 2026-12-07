@@ -68,8 +68,8 @@ export function HomeScreen() {
           ))}
         </SimpleGrid>
       </Stack>
-      <AttentionSection rows={rows} />
-      <RecentContentSection content={content} />
+      <AttentionSection rows={rows} loading={jobsState.status === 'loading'} />
+      <RecentContentSection content={content} loading={libraryState.status === 'loading'} />
     </Stack>
   );
 }

@@ -22,7 +22,7 @@ function AttentionLink({ row }: { row: JobRow }) {
   return <TextLink to={'/review'} label={t('home.tiles.review.cta')} />;
 }
 
-export function AttentionSection({ rows }: { rows: JobRow[] }) {
+export function AttentionSection({ rows, loading }: { rows: JobRow[]; loading: boolean }) {
   const { t } = useTranslation();
   const attention = rows.filter((row) => row.status === 'failed' || row.status === 'needs-review');
 
@@ -34,20 +34,23 @@ export function AttentionSection({ rows }: { rows: JobRow[] }) {
           <TextLink to={'/jobs'} label={t('home.seeAll', { count: attention.length })} />
         )}
       </Group>
-      {attention.length === 0 && <Text>{t('home.attentionEmpty')}</Text>}
-      {attention.length > 0 && (
-        <SimpleGrid cols={1} spacing="md">
-          {attention.slice(0, 2).map((row) => (
-            <RowCard
-              key={`${row.type}:${row.id}`}
-              badge={<StatusBadge tone={row.status} label={t(`home.badges.${row.status}`)} />}
-              title={`${t(`jobs.types.${row.type}`)} · ${row.title}`}
-              subtitle={t(`home.attentionHint.${row.status}`)}
-              link={<AttentionLink row={row} />}
-            />
-          ))}
-        </SimpleGrid>
-      )}
+      <Stack gap="md" role="status">
+        {loading && <Text c="dimmed">{t('common.loading')}</Text>}
+        {!loading && attention.length === 0 && <Text>{t('home.attentionEmpty')}</Text>}
+        {!loading && attention.length > 0 && (
+          <SimpleGrid cols={1} spacing="md">
+            {attention.slice(0, 2).map((row) => (
+              <RowCard
+                key={`${row.type}:${row.id}`}
+                badge={<StatusBadge tone={row.status} label={t(`home.badges.${row.status}`)} />}
+                title={`${t(`jobs.types.${row.type}`)} · ${row.title}`}
+                subtitle={t(`home.attentionHint.${row.status}`)}
+                link={<AttentionLink row={row} />}
+              />
+            ))}
+          </SimpleGrid>
+        )}
+      </Stack>
     </Stack>
   );
 }
