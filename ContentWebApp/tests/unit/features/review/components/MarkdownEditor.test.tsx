@@ -23,6 +23,13 @@ describe('MarkdownEditor', () => {
     expect(saved).toContain('AB > DE')
   })
 
+  it('keeps the heading tag and exposes it one level lower to assistive tech', async () => {
+    const { container } = renderWithProviders(<MarkdownEditor value={'# Title\n\n## Sub'} onChange={vi.fn()} ariaLabel="Edit" />)
+    await screen.findByText('Title')
+    expect(container.querySelector('h1')).toHaveAttribute('aria-level', '2')
+    expect(container.querySelector('h2')).toHaveAttribute('aria-level', '3')
+  })
+
   it('offers exactly bold, italic and heading 1 in the toolbar', async () => {
     renderWithProviders(<MarkdownEditor value="text" onChange={vi.fn()} ariaLabel="Edit" />)
     await screen.findByRole('button', { name: 'Italic' })

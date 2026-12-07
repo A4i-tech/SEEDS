@@ -217,6 +217,7 @@ export function LibraryScreen() {
         </Alert>
       )}
       <DataTable<LibraryRow>
+        caption={t('library.title')}
         footerLayout="pages"
         columns={columns}
         rows={rows}
@@ -228,7 +229,7 @@ export function LibraryScreen() {
         emptyMessage={t('library.empty')}
         actions={(row) => (
           <RowActions>
-            <Anchor component="button" type="button" variant="rowAction" onClick={() => void openRow(row)}>
+            <Anchor component="button" type="button" variant="rowAction" aria-label={t('a11y.rowAction', { action: t('library.view'), name: row.title })} onClick={() => void openRow(row)}>
               {t('library.view')}
             </Anchor>
             {!row.isCourse && canModifyContent(row.schoolId) && (
@@ -236,6 +237,7 @@ export function LibraryScreen() {
                 component="button"
                 type="button"
                 variant="rowAction"
+                aria-label={t('a11y.rowAction', { action: t('library.edit'), name: row.title })}
                 onClick={() =>
                   void navigate({ to: '/library/$kind/$id/edit', params: { kind: row.kind, id: row.id } })
                 }
@@ -244,7 +246,7 @@ export function LibraryScreen() {
               </Anchor>
             )}
             {(row.isCourse ? canDeleteCourse : canModifyContent(row.schoolId)) && (
-              <Anchor component="button" type="button" variant="rowAction" c="red" onClick={() => confirmRemove(row)}>
+              <Anchor component="button" type="button" variant="rowAction" aria-label={t('a11y.rowAction', { action: t('library.delete'), name: row.title })} c="red" onClick={() => confirmRemove(row)}>
                 {t('library.delete')}
               </Anchor>
             )}

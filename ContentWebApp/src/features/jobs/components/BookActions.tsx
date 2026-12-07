@@ -29,10 +29,10 @@ export function BookActions({ row }: { row: BookTableRow }) {
       {role === 'tenant' && (
         <>
           <RowActions>
-            <Anchor component="button" type="button" variant="rowAction" onClick={open}>
+            <Anchor component="button" type="button" variant="rowAction" aria-label={t('a11y.rowAction', { action: t('jobs.book.reorder'), name: book.title })} onClick={open}>
               {t('jobs.book.reorder')}
             </Anchor>
-            <Anchor component="button" type="button" variant="rowAction" c="red" onClick={confirmRemove}>
+            <Anchor component="button" type="button" variant="rowAction" aria-label={t('a11y.rowAction', { action: t('jobs.book.delete'), name: book.title })} c="red" onClick={confirmRemove}>
               {t('jobs.book.delete')}
             </Anchor>
           </RowActions>

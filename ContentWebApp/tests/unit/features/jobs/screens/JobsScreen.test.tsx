@@ -69,9 +69,9 @@ describe('JobsScreen delete', () => {
     vi.mocked(deleteRemediationJob).mockResolvedValue(undefined)
     renderWithProviders(<JobsScreen />)
     await screen.findByText('book.pdf')
-    expect(screen.getAllByRole('button', { name: 'Delete' })).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: /^Delete / })).toHaveLength(1)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Delete / }))
     expect(deleteRemediationJob).not.toHaveBeenCalled()
     fireEvent.click(await screen.findByRole('button', { name: 'Delete job' }))
 
@@ -88,7 +88,16 @@ describe('JobsScreen delete', () => {
     renderWithProviders(<JobsScreen />)
     await screen.findByText('bad.pdf')
     expect(screen.queryByRole('button', { name: /Fix/ })).toBeNull()
-    expect(screen.getByRole('button', { name: 'View' })).not.toHaveAttribute('data-variant', 'outline')
+    expect(screen.getByRole('button', { name: /^View / })).not.toHaveAttribute('data-variant', 'outline')
+  })
+
+  it('names every row action after its job', async () => {
+    vi.mocked(getSyncJobs).mockResolvedValue([])
+    renderWithProviders(<JobsScreen />)
+    await screen.findByText('book.pdf')
+    for (const action of ['View', 'Assign', 'Delete']) {
+      expect(screen.getByRole('button', { name: `${action} book.pdf` })).toBeInTheDocument()
+    }
   })
 
   it('separates View, Assign and Delete on a make-accessible done row', async () => {
@@ -105,7 +114,7 @@ describe('JobsScreen delete', () => {
     await screen.findByText('book.pdf')
     expect(screen.getByText('Unassigned')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Assign' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Assign / }))
     fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Volunteer' }))
     fireEvent.click(await screen.findByText('Ann (ann@x.com)'))
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Assign' }))
@@ -125,7 +134,7 @@ describe('JobsScreen delete', () => {
     renderWithProviders(<JobsScreen />)
     expect(await screen.findByText('Ann')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Assign' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Assign / }))
     fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Volunteer' }))
     fireEvent.click(await screen.findByText('Bo (bo@x.com)'))
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Assign' }))
@@ -145,7 +154,7 @@ describe('JobsScreen delete', () => {
     vi.mocked(getSyncJobs).mockResolvedValue([])
     renderWithProviders(<JobsScreen />)
     await screen.findByText('book.pdf')
-    fireEvent.click(screen.getByRole('button', { name: 'View' }))
+    fireEvent.click(screen.getByRole('button', { name: /^View / }))
     expect(navigate).toHaveBeenCalledWith({ to: '/review/remediate/$jobId', params: { jobId: 'job-1' } })
   })
 
@@ -154,14 +163,14 @@ describe('JobsScreen delete', () => {
     vi.mocked(getSyncJobs).mockResolvedValue([])
     renderWithProviders(<JobsScreen />)
     await screen.findByText('book.pdf')
-    fireEvent.click(screen.getByRole('button', { name: 'View' }))
+    fireEvent.click(screen.getByRole('button', { name: /^View / }))
     expect(navigate).toHaveBeenCalledWith({ to: '/make-accessible/$jobId', params: { jobId: 'job-1' } })
   })
 
   it('opens a course sync on its progress page', async () => {
     vi.mocked(getRemediationJobsAndBooks).mockResolvedValue({ jobs: [], books: [] })
     renderWithProviders(<JobsScreen />)
-    fireEvent.click(await screen.findByRole('button', { name: 'View' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^View / }))
     expect(navigate).toHaveBeenCalledWith({ to: '/jobs/$jobId', params: { jobId: 'sync-1' } })
   })
 
@@ -171,7 +180,7 @@ describe('JobsScreen delete', () => {
     vi.mocked(downloadRemediationArtifact).mockResolvedValue(undefined)
     renderWithProviders(<JobsScreen />)
     await screen.findByText('book.pdf')
-    fireEvent.click(screen.getByRole('button', { name: 'Download' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Download book.pdf' }))
     expect(screen.queryByRole('menuitem', { name: 'Download PDF' })).toBeNull()
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Download translated PDF' }))
     await waitFor(() =>
@@ -193,7 +202,7 @@ describe('JobsScreen download all', () => {
     vi.mocked(getRemediationJobsAndBooks).mockResolvedValue({ jobs: [{ ...remediation, artifacts: { docx: 'u', pdf: 'u' } }], books: [] })
     renderWithProviders(<JobsScreen />)
     await screen.findByText('book.pdf')
-    fireEvent.click(screen.getByRole('button', { name: 'Download' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Download / }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Download all' }))
     await waitFor(() => expect(downloadRemediationArtifact).toHaveBeenCalledTimes(2))
   })
@@ -202,7 +211,7 @@ describe('JobsScreen download all', () => {
     vi.mocked(getRemediationJobsAndBooks).mockResolvedValue({ jobs: [{ ...remediation, artifacts: { docx: 'u' } }], books: [] })
     renderWithProviders(<JobsScreen />)
     await screen.findByText('book.pdf')
-    fireEvent.click(screen.getByRole('button', { name: 'Download' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Download / }))
     await screen.findByRole('menuitem', { name: 'Download Word' })
     expect(screen.queryByRole('menuitem', { name: 'Download all' })).toBeNull()
   })

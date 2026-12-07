@@ -38,20 +38,20 @@ export function JobRowAction({ row }: { row: JobRow }) {
     <Group gap="sm" wrap="nowrap">
       <RowActions>
         {row.status !== 'failed' && (
-          <Anchor component="button" type="button" variant="rowAction" onClick={() => void go()}>
+          <Anchor component="button" type="button" variant="rowAction" aria-label={t('a11y.rowAction', { action: t(action.labelKey), name: row.title })} onClick={() => void go()}>
             {t(action.labelKey)}
           </Anchor>
         )}
         {row.remediation && availableDownloads(row.remediation.artifacts).length > 0 && (
-          <DownloadMenu job={row.remediation} row />
+          <DownloadMenu job={row.remediation} row rowLabel={row.title} />
         )}
         {row.remediation && role === 'tenant' && (
-          <Anchor component="button" type="button" variant="rowAction" onClick={openAssign}>
+          <Anchor component="button" type="button" variant="rowAction" aria-label={t('a11y.rowAction', { action: t('jobs.assign'), name: row.title })} onClick={openAssign}>
             {t('jobs.assign')}
           </Anchor>
         )}
         {row.type === 'make-accessible' && role === 'tenant' && (
-          <Anchor component="button" type="button" variant="rowAction" c="red" onClick={confirmRemove}>
+          <Anchor component="button" type="button" variant="rowAction" aria-label={t('a11y.rowAction', { action: t('jobs.delete'), name: row.title })} c="red" onClick={confirmRemove}>
             {t('jobs.delete')}
           </Anchor>
         )}

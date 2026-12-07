@@ -21,6 +21,7 @@ export function AppBreadcrumbs({ crumbs }: { crumbs: Crumb[] }) {
               to={to}
               variant="rowAction"
               display="inline-flex"
+              mih={44}
               style={{ alignItems: 'center', gap: 4 }}
             >
               {index === 0 && <ArrowLeft size={16} aria-hidden />}

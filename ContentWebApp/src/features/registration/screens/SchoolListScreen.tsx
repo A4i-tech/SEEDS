@@ -171,6 +171,7 @@ export function SchoolListScreen() {
       {tenant.status === 'error' && <LoadError error={tenant.error} />}
       {state.status === 'error' && <LoadError error={state.error} onRetry={reload} />}
       <DataTable<School>
+        caption={t('registration.tabs.schools')}
         columns={columns}
         rows={rows}
         getRowId={(row) => row.id}
@@ -187,13 +188,14 @@ export function SchoolListScreen() {
         emptyMessage={t('registration.emptySchools')}
         actions={(row) => (
           <RowActions>
-            <Anchor component="button" type="button" variant="rowAction" onClick={() => setEditingId(row.id)}>
+            <Anchor component="button" type="button" variant="rowAction" aria-label={t('a11y.rowAction', { action: t('registration.edit'), name: row.name })} onClick={() => setEditingId(row.id)}>
               {t('registration.edit')}
             </Anchor>
             <Anchor
               component="button"
               type="button"
               variant="rowAction"
+              aria-label={t('a11y.rowAction', { action: t('registration.delete'), name: row.name })}
               c="red"
               onClick={() =>
                 confirmRemove(t('registration.deleteSchoolTitle'), t('registration.delete'), () =>

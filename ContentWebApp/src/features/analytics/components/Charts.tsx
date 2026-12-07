@@ -94,6 +94,7 @@ export function BarList({ bins, compact }: { bins: CountBin[]; compact: boolean 
   return (
     <BarsList
       data={visible.map((bin, i) => ({ name: bin.label, value: bin.count, color: SERIES_FILLS[i % SERIES_FILLS.length] }))}
+      barTextColor="var(--seeds-text-primary)"
       barHeight={24}
       minBarSize={120}
     />

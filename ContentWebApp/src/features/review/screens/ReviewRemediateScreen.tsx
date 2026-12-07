@@ -1,4 +1,4 @@
-import { Alert, Button, Grid, Group, Pagination, Stack, Text } from '@mantine/core';
+import { Alert, Button, Grid, Group, Pagination, Stack, Text, VisuallyHidden } from '@mantine/core';
 import { useMemo, useState } from 'react';
 import { useBlocker, useParams } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
@@ -61,15 +61,17 @@ export function ReviewRemediateScreen() {
         </Stack>
         {state.status === 'done' && (
           <Group gap="md">
-            <DownloadMenu job={state.data.job} />
+            <DownloadMenu job={state.data.job} row={false} />
             <Button
               variant="outline"
               loading={save.isPending}
               disabled={!dirty}
+              aria-describedby="save-draft-reason"
               onClick={() => save.mutate(current, { onSuccess: () => setSaved(current) })}
             >
               {t('review.saveDraft')}
             </Button>
+            <VisuallyHidden id="save-draft-reason">{dirty ? '' : t('review.saveDisabled')}</VisuallyHidden>
             {state.data.job.status === 'verified' ? (
               <Button disabled>{t('review.published')}</Button>
             ) : (
@@ -111,7 +113,7 @@ export function ReviewRemediateScreen() {
                   {nextFlagged !== undefined && (
                     <Group gap="xs">
                       <Text size="sm">{t('review.pagesNeedCheck', { count: flaggedIdx.length })}</Text>
-                      <Button variant="subtle" size="compact-sm" onClick={() => goToPage(nextFlagged)}>
+                      <Button variant="subtle" onClick={() => goToPage(nextFlagged)}>
                         {t('review.nextFlagged')}
                       </Button>
                     </Group>
@@ -136,7 +138,13 @@ export function ReviewRemediateScreen() {
               </Stack>
             </Grid.Col>
           </Grid>
-          <Pagination total={pages.length} value={pageIdx + 1} onChange={(page) => goToPage(page - 1)} />
+          <Pagination
+            total={pages.length}
+            value={pageIdx + 1}
+            onChange={(page) => goToPage(page - 1)}
+            size={44}
+            getControlProps={(control) => ({ 'aria-label': t(`review.${control}Page`) })}
+          />
         </>
       )}
     </Stack>

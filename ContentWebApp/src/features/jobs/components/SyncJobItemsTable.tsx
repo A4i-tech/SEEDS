@@ -49,6 +49,7 @@ export function SyncJobItemsTable({ jobId }: { jobId: string }) {
           {state.status === 'done' && rows.length === 0 && <Text c="dimmed">{t('jobs.detail.emptyItems')}</Text>}
           {state.status === 'done' && rows.length > 0 && (
             <DataTable<SyncJobItem>
+              caption={t('jobs.detail.itemsCaption')}
               columns={columns}
               rows={rows}
               getRowId={(row) => row.source_id}

@@ -23,6 +23,11 @@ describe('StageProgress', () => {
     expect(screen.queryByRole('progressbar')).toBeNull()
   })
 
+  it('lets stage labels wrap instead of ending in an ellipsis', () => {
+    renderWithProviders(<StageProgress job={{ ...base, status: 'running', stage_index: 2 }} />)
+    expect(screen.getByText('Build documents').closest('.mantine-Badge-root')).toHaveStyle({ whiteSpace: 'normal' })
+  })
+
   it('names the stage position for assistive tech', () => {
     renderWithProviders(<StageProgress job={{ ...base, status: 'running', stage_index: 2 }} />)
     expect(screen.getByRole('status', { name: 'Stage 2 of 3' })).toBeTruthy()

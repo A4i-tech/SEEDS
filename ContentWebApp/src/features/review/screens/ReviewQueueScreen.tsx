@@ -102,6 +102,7 @@ export function ReviewQueueScreen() {
       </Group>
       {queueState.status === 'error' && <Alert>{queueState.error.message}</Alert>}
       <DataTable<QueueRow>
+        caption={t('review.title')}
         columns={columns}
         rows={rows}
         getRowId={(row) => row.id}

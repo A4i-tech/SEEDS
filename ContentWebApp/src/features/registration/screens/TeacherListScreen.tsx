@@ -72,6 +72,7 @@ export function TeacherListScreen() {
       />
       {state.status === 'error' && <LoadError error={state.error} onRetry={reload} />}
       <DataTable<SchoolTeacher>
+        caption={t('registration.tabs.teachers')}
         columns={columns}
         rows={rows}
         getRowId={(row) => row.id}
@@ -84,16 +85,17 @@ export function TeacherListScreen() {
         emptyMessage={t('registration.emptyTeachers')}
         actions={(row) => (
           <RowActions>
-            <Anchor component="button" type="button" variant="rowAction" onClick={() => setEditingId(row.id)}>
+            <Anchor component="button" type="button" variant="rowAction" aria-label={t('a11y.rowAction', { action: t('registration.edit'), name: row.name })} onClick={() => setEditingId(row.id)}>
               {t('registration.edit')}
             </Anchor>
-            <Anchor component="button" type="button" variant="rowAction" onClick={() => setTransferringId(row.id)}>
+            <Anchor component="button" type="button" variant="rowAction" aria-label={t('a11y.rowAction', { action: t('registration.transfer'), name: row.name })} onClick={() => setTransferringId(row.id)}>
               {t('registration.transfer')}
             </Anchor>
             <Anchor
               component="button"
               type="button"
               variant="rowAction"
+              aria-label={t('a11y.rowAction', { action: t('registration.remove'), name: row.name })}
               c="red"
               onClick={() =>
                 confirmRemove(t('registration.deleteTeacherTitle'), t('registration.remove'), () =>

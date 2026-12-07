@@ -118,6 +118,7 @@ export function RulesModal({ rules, languages, languageName, errorMessage, onClo
         </form>
         {rules.state.status === 'error' && <Alert>{errorMessage(rules.state.error)}</Alert>}
         <DataTable<Rule>
+          caption={t('localize.rulesTitle')}
           columns={columns}
           rows={rules.rules.filter((rule) => rule.kind === kind)}
           getRowId={(row) => row.id}

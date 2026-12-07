@@ -129,6 +129,7 @@ export function CreateSourceScreen() {
               </Button>
             </Group>
             <DataTable<DraftRow>
+              caption={t('create.draftCaption')}
               columns={columns}
               rows={questions}
               getRowId={(row) => row.id}

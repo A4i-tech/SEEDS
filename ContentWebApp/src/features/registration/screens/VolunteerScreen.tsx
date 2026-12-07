@@ -29,6 +29,7 @@ export function VolunteerScreen() {
       <Text c="dimmed">{t('registration.volunteerHint')}</Text>
       {state.status === 'error' && <LoadError error={state.error} onRetry={reload} />}
       <DataTable<Volunteer>
+        caption={t('registration.tabs.volunteers')}
         columns={columns}
         rows={volunteers}
         getRowId={(row) => row.id}

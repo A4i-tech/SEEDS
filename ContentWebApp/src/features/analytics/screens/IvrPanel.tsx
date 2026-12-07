@@ -100,6 +100,7 @@ export function IvrPanel({ stats, loading, error }: { stats: CallSummary; loadin
       <Title order={4}>{t('analytics.callsByDatePreview')}</Title>
       <div className={classes.preview}>
         <DataTable<DateRow>
+          caption={t('analytics.callsByDatePreview')}
           columns={dateColumns}
           rows={stats.dateRows}
           getRowId={(row) => row.date}

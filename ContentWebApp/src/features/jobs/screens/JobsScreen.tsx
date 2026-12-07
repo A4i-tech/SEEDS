@@ -179,6 +179,7 @@ export function JobsScreen() {
       {state.status === 'loading' && <Text c="dimmed">{t('common.loading')}</Text>}
       {state.status === 'error' && <LoadError error={state.error} />}
       <DataTable<JobsTableRow>
+        caption={t('jobs.title')}
         columns={columns}
         rows={tableRows}
         getRowId={(row) => row.id}

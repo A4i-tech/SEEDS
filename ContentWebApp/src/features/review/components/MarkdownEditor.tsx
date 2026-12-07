@@ -6,6 +6,7 @@ import StarterKit from '@tiptap/starter-kit';
 import { RichTextEditor } from '@mantine/tiptap';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DemotedHeading } from '../utils/demotedHeading';
 import { TOKEN, TOKEN_AT_START, describeRaw, maskRaw, tokenFor, unmaskRaw } from '../utils/rawTokens';
 import classes from './MarkdownEditor.module.css';
 
@@ -54,7 +55,8 @@ export function MarkdownEditor({
   const { text, tokens } = useMemo(() => maskRaw(value), []);
   const editor = useEditor({
     extensions: [
-      StarterKit.configure({ underline: false, link: false }),
+      StarterKit.configure({ underline: false, link: false, heading: false }),
+      DemotedHeading,
       Markdown,
       TableKit,
       rawChip((raw) => {
@@ -71,6 +73,7 @@ export function MarkdownEditor({
   return (
     <RichTextEditor
       editor={editor}
+      classNames={{ control: classes.control }}
       labels={{
         boldControlLabel: t('review.toolbar.bold'),
         italicControlLabel: t('review.toolbar.italic'),

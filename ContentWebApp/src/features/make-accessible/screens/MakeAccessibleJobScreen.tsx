@@ -56,7 +56,7 @@ function DoneView({ job, jobId }: { job: RemediationJobDetail; jobId: string }) 
       <Text c="dimmed">{t('makeAccessible.readyBody')}</Text>
       {summary && <Text size="sm">{summary}</Text>}
       <Group gap="md">
-        <DownloadMenu job={job} />
+        <DownloadMenu job={job} row={false} />
         <Button onClick={() => void navigate({ to: '/review/remediate/$jobId', params: { jobId } })}>
           {t('makeAccessible.startReview')}
         </Button>
