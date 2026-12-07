@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from '@tanstack/react-router';
 import { createBook, createRemediationJob } from '../api/remediation';
 import { useLanguages } from '@shared/hooks/useLanguages';
-import { jobKeys } from '@features/jobs/types/job.types';
+import { remediationKeys } from '@features/remediation/types/remediation.types';
 import { notifyApiError } from '@shared/utils/notifyApiError';
 
 export function useRemediationUpload() {
@@ -18,7 +18,7 @@ export function useRemediationUpload() {
     mutationFn: ({ file, targetLanguage }: { file: File; targetLanguage: string }) =>
       createRemediationJob(file, targetLanguage),
     onSuccess: (_jobId, { file }) => {
-      void queryClient.invalidateQueries({ queryKey: jobKeys.all });
+      void queryClient.invalidateQueries({ queryKey: remediationKeys.all });
       notifications.show({ message: t('makeAccessible.uploaded', { name: file.name }) });
       void navigate({ to: '/jobs' });
     },
@@ -29,7 +29,7 @@ export function useRemediationUpload() {
     mutationFn: ({ files, title, targetLanguage }: { files: File[]; title: string; targetLanguage: string }) =>
       createBook(files, title, targetLanguage),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: jobKeys.all });
+      void queryClient.invalidateQueries({ queryKey: remediationKeys.all });
       void navigate({ to: '/jobs' });
     },
   });

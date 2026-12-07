@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAuthStore } from '@features/auth/store/useAuthStore'
 import { useSyncJob } from '@features/jobs/hooks/useSyncJob'
 import { getSyncStatus } from '@features/jobs/api/syncJobs'
-import type { SyncJob } from '@features/jobs/types/job.types'
+import type { SyncJob } from '@features/jobs/types/job.types';
 import { streamJob } from '@shared/services/sse'
 
 import { renderHookWithProviders } from '../../../test-utils/renderWithProviders'

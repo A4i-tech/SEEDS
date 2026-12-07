@@ -8,7 +8,7 @@ import { notifyApiError } from '@shared/utils/notifyApiError';
 import { apiUrl, authHeaders } from '@shared/services/apiClient';
 import { getRemediationJob, remediationJobStreamUrl } from '../api/remediation';
 import { remediationJobDetailSchema } from '../types/remediation.types';
-import { jobKeys } from '@features/jobs/types/job.types';
+import { remediationKeys } from '@features/remediation/types/remediation.types';
 
 const terminalStatuses = new Set(['ready_to_review', 'in_review', 'verified', 'failed']);
 
@@ -16,7 +16,7 @@ export function useRemediationJob(jobId: string) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const status = useAuthStore((s) => s.status);
-  const queryKey = useMemo(() => jobKeys.remediationDetail(jobId), [jobId]);
+  const queryKey = useMemo(() => remediationKeys.detail(jobId), [jobId]);
 
   const job = useQuery({
     queryKey,
@@ -41,7 +41,7 @@ export function useRemediationJob(jobId: string) {
             queryClient.setQueryData(queryKey, job);
             if (terminalStatuses.has(job.status)) {
               notifications.show({ message: t('makeAccessible.jobUpdated', { name: job.source_name }) });
-              void queryClient.invalidateQueries({ queryKey: jobKeys.all });
+              void queryClient.invalidateQueries({ queryKey: remediationKeys.all });
             }
           },
           (job) => terminalStatuses.has(job.status),

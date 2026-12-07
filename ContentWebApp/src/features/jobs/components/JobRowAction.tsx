@@ -3,12 +3,12 @@ import { useDisclosure } from '@mantine/hooks';
 import { useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { openConfirmDialog } from '@shared/components/ConfirmDialog';
-import { DownloadMenu } from '@shared/components/DownloadMenu';
+import { DownloadMenu } from '@features/remediation/components/DownloadMenu';
 import { RowActions } from '@shared/components/RowActions';
 import { useRole } from '@features/auth/store/useAuthStore';
 import { useDeleteRemediationJob } from '../hooks/useJobs';
 import { JOB_ACTION, flowRoute, type JobRow } from '../types/job.types';
-import { availableDownloads } from '../utils/artifacts';
+import { availableDownloads } from '@features/remediation/utils/artifacts';
 import { AssignVolunteerModal } from './AssignVolunteerModal';
 
 export function JobRowAction({ row }: { row: JobRow }) {

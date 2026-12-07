@@ -11,7 +11,7 @@ import { useVolunteers } from '@features/registration/hooks/useVolunteers';
 import { BookActions } from '../components/BookActions';
 import { BookStageCell, BookTitleCell, ChapterTitleCell } from '../components/BookCells';
 import { JobRowAction } from '../components/JobRowAction';
-import { StageProgress } from '../components/StageProgress';
+import { StageProgress } from '@features/remediation/components/StageProgress';
 import { buildRows, type JobsTableRow } from '../utils/bookRows';
 import { selectValue } from '@shared/utils/select';
 import { formatRelativeTime } from '@shared/utils/format';

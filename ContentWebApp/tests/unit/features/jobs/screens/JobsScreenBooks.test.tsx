@@ -4,10 +4,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderWithProviders } from '../../../test-utils/renderWithProviders'
 import { useAuthStore } from '@features/auth/store/useAuthStore'
 import { deleteBook, downloadBookArtifact, reorderBook } from '@features/jobs/api/books'
-import { deleteRemediationJob, getRemediationJobsAndBooks } from '@features/jobs/api/remediationJobs'
+import { deleteRemediationJob, getRemediationJobsAndBooks } from '@features/remediation/api/remediationJobs';
 import { getActiveSyncJobs, getSyncJobs } from '@features/jobs/api/syncJobs'
 import { getVolunteers } from '@features/registration/api/volunteers'
-import type { Book, RemediationJob } from '@features/jobs/types/job.types'
+import type { Book, RemediationJob } from '@features/remediation/types/remediation.types';
 import { JobsScreen } from '@features/jobs/screens/JobsScreen'
 import i18n from '@shared/i18n'
 import { ApiError } from '@shared/services/apiClient'
@@ -16,7 +16,7 @@ import { volunteerRole } from '@shared/utils/jwt'
 const navigate = vi.fn()
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => navigate }))
 vi.mock('@features/registration/api/volunteers', () => ({ getVolunteers: vi.fn() }))
-vi.mock('@features/jobs/api/remediationJobs', () => ({
+vi.mock('@features/remediation/api/remediationJobs', () => ({
   assignRemediationJob: vi.fn(),
   deleteRemediationJob: vi.fn(),
   downloadRemediationArtifact: vi.fn(),

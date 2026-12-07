@@ -1,4 +1,5 @@
-import type { Book, JobRow, JobStatus, JobType } from '../types/job.types';
+import type { JobRow, JobStatus, JobType } from '../types/job.types';
+import type { Book } from '@features/remediation/types/remediation.types';
 
 export type BookTableRow = {
   kind: 'book';

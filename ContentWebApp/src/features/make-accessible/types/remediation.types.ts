@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { remediationStatusSchema } from '@features/jobs/types/job.types';
+import { remediationStatusSchema } from '@features/remediation/types/remediation.types';
 import { count, text } from '@shared/utils/schema';
 
 export const remediationJobDetailSchema = z.object({

@@ -1,6 +1,6 @@
 import { apiClient } from '@shared/services/apiClient';
 import { saveBlob } from '@shared/utils/saveBlob';
-import { bookSchema } from '../types/job.types';
+import { bookSchema } from '@features/remediation/types/remediation.types';
 
 const bookPath = (bookId: string) => `/textbook-remediation/books/${encodeURIComponent(bookId)}`;
 

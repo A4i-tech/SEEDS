@@ -3,12 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { renderWithProviders } from '../../../test-utils/renderWithProviders'
 import { useAuthStore } from '@features/auth/store/useAuthStore'
-import {
-  assignRemediationJob,
-  deleteRemediationJob,
-  downloadRemediationArtifact,
-  getRemediationJobsAndBooks,
-} from '@features/jobs/api/remediationJobs'
+import { assignRemediationJob, deleteRemediationJob, downloadRemediationArtifact, getRemediationJobsAndBooks } from '@features/remediation/api/remediationJobs';
 import { getVolunteers } from '@features/registration/api/volunteers'
 import { getActiveSyncJobs, getSyncJobs } from '@features/jobs/api/syncJobs'
 import { JobsScreen } from '@features/jobs/screens/JobsScreen'
@@ -16,7 +11,7 @@ import { JobsScreen } from '@features/jobs/screens/JobsScreen'
 const navigate = vi.fn()
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => navigate }))
 vi.mock('@features/registration/api/volunteers', () => ({ getVolunteers: vi.fn() }))
-vi.mock('@features/jobs/api/remediationJobs', () => ({
+vi.mock('@features/remediation/api/remediationJobs', () => ({
   assignRemediationJob: vi.fn(),
   deleteRemediationJob: vi.fn(),
   downloadRemediationArtifact: vi.fn(),

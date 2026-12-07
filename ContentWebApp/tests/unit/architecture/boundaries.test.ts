@@ -31,6 +31,19 @@ describe('architecture boundaries', () => {
     expect(violations('features', '@app/')).toEqual([]);
   });
 
+  it('shared never imports from features or app', () => {
+    expect([...violations('shared', '@features/'), ...violations('shared', '@app/')]).toEqual([]);
+  });
+
+  it('make-accessible and review never import from jobs', () => {
+    expect([...violations('features/make-accessible', '@features/jobs'), ...violations('features/review', '@features/jobs')]).toEqual([]);
+  });
+
+  it('remediation never imports from the features that depend on it', () => {
+    const dependants = ['@features/jobs', '@features/make-accessible', '@features/review'];
+    expect(dependants.flatMap((dependant) => violations('features/remediation', dependant))).toEqual([]);
+  });
+
   it('jobs never import from make-accessible', () => {
     expect(violations('features/jobs', '@features/make-accessible')).toEqual([]);
   });

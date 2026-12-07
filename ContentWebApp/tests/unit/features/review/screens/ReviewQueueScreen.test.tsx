@@ -3,11 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { renderWithProviders } from '../../../test-utils/renderWithProviders'
 import { useAuthStore } from '@features/auth/store/useAuthStore'
-import { getRemediationJobs } from '@features/jobs/api/remediationJobs'
+import { getRemediationJobs } from '@features/remediation/api/remediationJobs';
 import { ReviewQueueScreen } from '@features/review/screens/ReviewQueueScreen'
 
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => vi.fn() }))
-vi.mock('@features/jobs/api/remediationJobs', () => ({ getRemediationJobs: vi.fn() }))
+vi.mock('@features/remediation/api/remediationJobs', () => ({ getRemediationJobs: vi.fn() }))
 
 describe('ReviewQueueScreen', () => {
   beforeEach(() => {

@@ -2,7 +2,7 @@ import { screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
 import { renderWithProviders } from '../../../test-utils/renderWithProviders'
-import { StageProgress } from '@features/jobs/components/StageProgress'
+import { StageProgress } from '@features/remediation/components/StageProgress';
 
 const base = { stage_count: 3, progress: { message: '', percent: 0 } }
 

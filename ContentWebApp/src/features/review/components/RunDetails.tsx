@@ -1,6 +1,6 @@
 import { Accordion, Group, Stack, Text } from '@mantine/core';
 import { useTranslation } from 'react-i18next';
-import type { RemediationJob } from '@features/jobs/types/job.types';
+import type { RemediationJob } from '@features/remediation/types/remediation.types';
 
 const MODEL_KEYS = ['ocr', 'verify', 'block_tree', 'alt_text', 'translation'] as const;
 const METRIC_KEYS = ['processed_pages', 'diagrams_described', 'tables_fixed', 'flagged_items_count'] as const;
