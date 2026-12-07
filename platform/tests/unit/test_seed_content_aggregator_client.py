@@ -318,6 +318,82 @@ def test_main_fails_when_target_database_cannot_be_identified(no_mongo, uri, cap
 
 
 @pytest.mark.parametrize(
+    "uri",
+    [
+        "mongodb://evuser:FakePw/Part2@127.0.0.1:27017/seeds_test",
+        "mongodb://evuser:FakePw/Part2@127.0.0.1/seeds_test?authSource=admin",
+        "mongodb://evuser:Fake@Pw@127.0.0.1:27017/seeds_test",
+        "mongodb://evuser@FakePw@127.0.0.1:27017/seeds_test",
+        "mongodb://evuser:Fake:Pw@127.0.0.1:27017/seeds_test",
+        "mongodb://evuser:FakePw?Part2@127.0.0.1:27017/seeds_test",
+        "mongodb://evuser:FakePw#Part2@127.0.0.1:27017/seeds_test",
+        "mongodb://evuser:FakePw@127.0.0.1:27017/Part2@seeds_test",
+        "mongodb+srv://evuser:FakePw/Part2@cluster0.example.net/seeds_test",
+        "mongodb://evuser:FakePw@/seeds_test",
+        "mongodb://evuser:FakePw@127.0.0.1:27017",
+        "mongodb://evuser:FakePw@127.0.0.1:27017/",
+        "mongodb://evuser:FakePw@127.0.0.1:27017/?authSource=admin",
+    ],
+)
+def test_main_rejects_malformed_uri_without_leaking_or_connecting(
+    monkeypatch, mongo_client, capsys, uri
+):
+    connections = []
+    monkeypatch.setattr(seed, "AsyncMongoClient", lambda u: connections.append(u) or mongo_client)
+
+    with pytest.raises(SystemExit) as exc:
+        seed.main(_argv("--yes", uri=uri))
+
+    captured = capsys.readouterr()
+    output = f"{captured.out}{captured.err}{exc.value.code}"
+    assert "Cannot identify the target database" in str(exc.value.code)
+    assert "evuser" not in output
+    assert "FakePw" not in output
+    assert "Part2" not in output
+    assert connections == []
+    assert _clients(mongo_client) == []
+
+
+@pytest.mark.parametrize(
+    ("uri", "target"),
+    [
+        (
+            "mongodb://evuser:FakePw@127.0.0.1:27017/seeds_test",
+            "mongodb://127.0.0.1:27017",
+        ),
+        (
+            "mongodb://ev%40user:Fake%2FPw%3APart2%40x%3Fy@127.0.0.1:27017/seeds_test?tls=true",
+            "mongodb://127.0.0.1:27017",
+        ),
+        (
+            "mongodb+srv://evuser:FakePw@cluster0.example.net/seeds_test?retryWrites=true",
+            "mongodb+srv://cluster0.example.net",
+        ),
+        ("mongodb://evuser:FakePw@[::1]:27017/seeds_test", "mongodb://[::1]:27017"),
+        ("mongodb://mongo_db,mongo-2:27018/seeds_test", "mongodb://mongo_db,mongo-2:27018"),
+    ],
+)
+def test_main_accepts_valid_uri_and_shows_only_hosts(fake_mongo, capsys, uri, target):
+    seed.main(_argv("--yes", uri=uri))
+
+    err = capsys.readouterr().err
+    assert f"Target:   {target} (from --mongo-uri)" in err
+    assert "Database: seeds_test" in err
+    for fragment in (
+        "evuser",
+        "ev%40user",
+        "FakePw",
+        "Fake%2FPw",
+        "Part2",
+        "?",
+        "tls",
+        "retryWrites",
+    ):
+        assert fragment not in err
+    assert len(_clients(fake_mongo)) == 1
+
+
+@pytest.mark.parametrize(
     "extra",
     [
         ["--tenant-id", " "],
@@ -331,6 +407,34 @@ def test_main_rejects_invalid_input_before_connecting(no_mongo, extra):
         seed.main(_argv("--yes", *extra))
 
     assert exc.value.code == 2
+
+
+@pytest.mark.parametrize(
+    ("env", "expected"),
+    [
+        ({"AZURE_SERVICE_BUS_CONNECTION_STRING": None}, "azure_service_bus_connection_string"),
+        ({"TRANSLATION_PROVIDER": "openai", "TRANSLATION_MODEL": ""}, "TRANSLATION_MODEL is empty"),
+    ],
+)
+def test_main_reports_invalid_settings_without_echoing_values(
+    no_mongo, monkeypatch, capsys, env, expected
+):
+    monkeypatch.setenv("MONGO_DB_CONNECTION_STRING", "mongodb://evuser:FakePw@h/db")
+    for name, value in env.items():
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
+
+    with pytest.raises(SystemExit) as exc:
+        seed.main(["--name", "P", "--tenant-id", "t", "--created-by", "ops", "--yes"])
+
+    captured = capsys.readouterr()
+    output = f"{captured.out}{captured.err}{exc.value.code}"
+    assert "Invalid platform settings (ValidationError)" in str(exc.value.code)
+    assert expected in str(exc.value.code)
+    assert "FakePw" not in output
+    assert "evuser" not in output
 
 
 def test_main_requires_mongo_uri(no_mongo, monkeypatch):

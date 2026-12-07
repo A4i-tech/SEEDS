@@ -15,7 +15,6 @@ import asyncio
 import os
 import re
 import sys
-from urllib.parse import urlsplit
 
 from pydantic import ValidationError
 from pymongo import AsyncMongoClient
@@ -47,18 +46,31 @@ def normalize(request: ContentAggregatorRegisterRequest) -> ContentAggregatorReg
     )
 
 
+_USERINFO = re.compile(r"[^:@/?#\[\]]*(:[^:@/?#\[\]]*)?")
+_HOST = re.compile(r"(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*)(:\d{1,5})?")
+_DATABASE = re.compile(r"[^/\\. \"$*<>:|?#@]+")
+
+
 def describe_target(mongo_uri: str) -> tuple[str, str]:
-    parts = urlsplit(mongo_uri)
-    hosts = parts.netloc.rpartition("@")[2]
-    db_name = parts.path.lstrip("/")
-    if parts.scheme not in ("mongodb", "mongodb+srv") or not hosts or not db_name:
+    scheme, separator, rest = mongo_uri.partition("://")
+    authority, _, path = rest.partition("/")
+    userinfo, _, hosts = authority.rpartition("@")
+    db_name = path.partition("?")[0]
+    if (
+        not separator
+        or scheme not in ("mongodb", "mongodb+srv")
+        or not _USERINFO.fullmatch(userinfo)
+        or not all(_HOST.fullmatch(host) for host in hosts.split(","))
+        or not _DATABASE.fullmatch(db_name)
+    ):
         raise ValueError(
             "Cannot identify the target database. The MongoDB URI must look like "
-            "mongodb[+srv]://[user:password@]host[:port]/<database>. "
+            "mongodb[+srv]://[user:password@]host[:port]/<database>, with special characters "
+            "in the username and password percent-encoded. "
             "Note: the API falls back to 'seeds_platform' when the URI has no database; "
             "name it explicitly here."
         )
-    return f"{parts.scheme}://{hosts}", db_name
+    return f"{scheme}://{hosts}", db_name
 
 
 async def seed_client(
@@ -145,7 +157,14 @@ def main(argv: list[str] | None = None) -> None:
     except ValidationError as exc:
         parser.error(str(exc))
 
-    settings = get_settings()
+    try:
+        settings = get_settings()
+    except ValidationError as exc:
+        problems = "; ".join(
+            f"{'.'.join(map(str, error['loc'])) or 'settings'}: {error['msg']}"
+            for error in exc.errors()
+        )
+        sys.exit(f"Invalid platform settings (ValidationError): {problems}")
     if args.mongo_uri:
         mongo_uri, source = args.mongo_uri, "--mongo-uri"
     else:
