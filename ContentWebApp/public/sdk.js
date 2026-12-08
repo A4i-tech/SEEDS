@@ -65,9 +65,17 @@
     return !/^[\d\s.,%$₹-]+$/.test(trimmed);
   }
 
+  function isDisplayed(el) {
+    for (var e = el; e; e = e.parentElement) {
+      if (window.getComputedStyle(e).display === "none") return false;
+    }
+    return true;
+  }
+
   function isSkippableElement(el) {
     if (!el) return false;
     if (SKIP_TAGS[el.tagName]) return true;
+    if (!isDisplayed(el)) return true;
     if (el.closest("[data-no-translate]")) return true;
     if (el.closest("#translation-sdk-widget")) return true;
     return false;
@@ -158,18 +166,29 @@
 
     var requests = [];
     for (var i = 0; i < items.length; i += EXTRACT_CHUNK_SIZE) {
-      var chunk = items.slice(i, i + EXTRACT_CHUNK_SIZE);
-      requests.push(
-        fetchWithTimeout(API_BASE + "/translations/extract", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ site_id: SITE_ID, items: chunk }),
-        }).catch(function (err) {
-          console.warn("translation-sdk: extract request failed, will retry on next change", err);
-        })
-      );
+      requests.push(postExtract(items.slice(i, i + EXTRACT_CHUNK_SIZE)));
     }
     await Promise.all(requests);
+  }
+
+  async function postExtract(chunk) {
+    try {
+      var response = await fetchWithTimeout(API_BASE + "/translations/extract", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ site_id: SITE_ID, items: chunk }),
+      });
+      if (response.status === 422) {
+        if (chunk.length === 1) {
+          console.warn("translation-sdk: extract rejected text", chunk[0].key);
+        } else {
+          var half = Math.ceil(chunk.length / 2);
+          await Promise.all([postExtract(chunk.slice(0, half)), postExtract(chunk.slice(half))]);
+        }
+      }
+    } catch (err) {
+      console.warn("translation-sdk: extract request failed, will retry on next change", err);
+    }
   }
 
   var applyInFlight = false;
