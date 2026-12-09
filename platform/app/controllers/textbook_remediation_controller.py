@@ -165,6 +165,15 @@ async def translate_remediation_job(
     return await service.translate(user, job_id, payload.target_language)
 
 
+@router.post("/jobs/{job_id}/braille", response_model=RemediationJobResponse, summary="Generate a BRF file and review report from a verified document")
+async def braille_remediation_job(
+    job_id: str,
+    user: dict[str, object] = Depends(require_remediation_access),
+    service: TextbookRemediationService = Depends(get_textbook_remediation_service),
+) -> RemediationJobResponse:
+    return await service.braille(user, job_id)
+
+
 @router.get("/jobs/{job_id}/review-summary", response_model=ReviewSummaryResponse, summary="Aggregated review summary of figures, tables, and flags")
 async def get_review_summary(
     job_id: str,

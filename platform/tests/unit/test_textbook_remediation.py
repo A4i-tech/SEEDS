@@ -33,6 +33,7 @@ from app.platform.auth.hashing import hash_password
 from app.platform.error_handling import AppError, ForbiddenError, NotFoundError, ValidationError
 from app.platform.settings import Settings
 from app.platform.telemetry import configure_telemetry
+from app.remediation.accuracy import score_edit
 from app.repositories.textbook_remediation_repository import TextbookRemediationRepository
 from app.repositories.user_repository import UserRepository
 from app.services.auth_service import AuthService
@@ -947,3 +948,74 @@ async def test_assign_allows_reassign_with_force(mock_db):
     await TextbookRemediationService(mock_db, _StubBlob()).assign_job("tenant-a", job.job_id, vid1)
     updated = await TextbookRemediationService(mock_db, _StubBlob()).assign_job("tenant-a", job.job_id, vid2, force=True)
     assert updated.assigned_to == vid2
+
+
+@pytest.mark.asyncio
+async def test_braille_rejects_missing_other_tenant_and_unverified_jobs(db, repo):
+    created = await _create(repo)
+    await repo.update_draft(created.job_id, "# Title")
+    service = TextbookRemediationService(db, _StubBlob())
+
+    with pytest.raises(NotFoundError):
+        await service.braille({"tenant_id": "tenant-a"}, str(ObjectId()))
+    with pytest.raises(NotFoundError):
+        await service.braille({"tenant_id": "tenant-b"}, created.job_id)
+    with pytest.raises(ValidationError, match="verified"):
+        await service.braille({"tenant_id": "tenant-a"}, created.job_id)
+
+
+@pytest.mark.asyncio
+async def test_braille_uploads_brf_and_report_under_the_braille_path(db, repo, monkeypatch):
+    from app.models.remediation_job import ArtifactName
+    from app.remediation.braille import BrailleCounts, BrailleReport, BrailleWarning
+    from app.services import textbook_remediation as remediation_service
+
+    seen = {}
+    report = BrailleReport(
+        table="t",
+        counts=BrailleCounts(tables=1),
+        warnings=[BrailleWarning(type="table", detail="d", confidence="medium")],
+        needs_review=True,
+    )
+
+    def _fake_build(markdown, language):
+        seen.update(markdown=markdown, language=language)
+        return "BRF", report
+
+    monkeypatch.setattr(remediation_service, "build_braille", _fake_build)
+    created = await _create(repo)
+    await repo.update_draft(created.job_id, "# Title")
+    await repo.mark_verified(created.job_id, verified_by="reviewer@seeds.org", title="Title", accuracy=score_edit("", "# Title"))
+    blob = _StubBlob()
+
+    updated = await TextbookRemediationService(db, blob).braille({"tenant_id": "tenant-a"}, created.job_id)
+
+    assert seen == {"markdown": "# Title", "language": "kn"}
+    assert blob.uploaded[f"textbook-remediation/{created.job_id}/braille/remediated.brf"] == b"BRF"
+    uploaded = json.loads(blob.uploaded[f"textbook-remediation/{created.job_id}/braille/remediated.braille.json"])
+    assert uploaded["needs_review"] is True
+    assert set(updated.artifacts) >= {ArtifactName.BRF, ArtifactName.BRAILLE_REPORT}
+    assert updated.counts["braille_warnings"] == 1
+
+
+@pytest.mark.asyncio
+async def test_braille_reads_the_remediated_artifact_when_there_is_no_draft(db, repo, monkeypatch):
+    from app.models.remediation_job import ArtifactName
+    from app.services import textbook_remediation as remediation_service
+
+    seen = {}
+
+    def _fake_build(markdown, language):
+        seen["markdown"] = markdown
+        raise RuntimeError("table missing")
+
+    monkeypatch.setattr(remediation_service, "build_braille", _fake_build)
+    created = await _create(repo)
+    await repo.record_artifacts(created.job_id, {ArtifactName.REMEDIATED: "https://blob/r.md"}, {})
+    await repo.mark_verified(created.job_id, verified_by="reviewer@seeds.org", title="Title", accuracy=score_edit("", "# Title"))
+    service = TextbookRemediationService(db, _StubBlob({"https://blob/r.md": b"# From artifact"}))
+
+    with pytest.raises(RuntimeError, match="table missing"):
+        await service.braille({"tenant_id": "tenant-a"}, created.job_id)
+
+    assert seen["markdown"] == "# From artifact"
