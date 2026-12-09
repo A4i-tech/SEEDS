@@ -107,6 +107,11 @@ class Settings(BaseSettings):
 
     azure_translation_key: str = Field(default="", repr=False)
 
+    langfuse: bool = False
+    langfuse_public_key: str = Field(default="", repr=False)
+    langfuse_secret_key: str = Field(default="", repr=False)
+    langfuse_host: str = ""
+
     translation_provider: str = "openai"
     translation_base_url: str = ""
     translation_api_key: str = Field(default="", repr=False)

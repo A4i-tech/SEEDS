@@ -22,9 +22,19 @@ _REMEDIATION_SETTINGS_KEYS = (
     "default_chat_completion_model",
     "azure_translation_key",
     "azure_translation_region",
+    "langfuse",
+    "langfuse_public_key",
+    "langfuse_secret_key",
+    "langfuse_host",
 )
 _settings = get_settings()
-os.environ.update({name.upper(): value for name in _REMEDIATION_SETTINGS_KEYS if (value := getattr(_settings, name))})
+os.environ.update(
+    {
+        name.upper(): str(value)
+        for name in _REMEDIATION_SETTINGS_KEYS
+        if (value := getattr(_settings, name))
+    }
+)
 
 from collections.abc import Awaitable, Callable  # noqa: E402
 
@@ -67,13 +77,15 @@ async def run_pipeline(
     params: dict[str, Any],
     on_progress: Callable[[dict[str, object]], Awaitable[None]] | None = None,
     timeout: float | None = None,
+    *,
+    job_id: str,
 ) -> dict[str, Any]:
     """Run an omni_ingest pipeline in this process and return its dumped context."""
     runner = create_pipeline_from_config(pipeline_path, config_args=params)
     root = IngestionContext(
         resource=TypeAdapter(Resource).validate_python(str(resource)),
         store=NullMetadataStore(),
-        metadata={"workspace": str(workspace)},
+        metadata={"workspace": str(workspace), "trace_session": job_id},
     )
     [ctx] = [child async for child in runner.flatten(root)]
     last_step: str | None = None

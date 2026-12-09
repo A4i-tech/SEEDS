@@ -166,10 +166,11 @@ async def test_run_pipeline_forwards_progress_and_returns_context(tmp_path, monk
     async def on_progress(evt):
         seen.append(evt)
 
-    out = await pipeline_mod.run_pipeline(tmp_path / "p.yaml", tmp_path / "in.txt", tmp_path, {}, on_progress=on_progress)
+    out = await pipeline_mod.run_pipeline(tmp_path / "p.yaml", tmp_path / "in.txt", tmp_path, {}, on_progress=on_progress, job_id="j")
 
     assert [e["step_name"] for e in seen] == ["ocr"]
     assert out["metadata"]["workspace"] == str(tmp_path)
+    assert out["metadata"]["trace_session"] == "j"
 
 
 @pytest.mark.asyncio
@@ -185,7 +186,7 @@ async def test_run_pipeline_failure_names_step_and_run_id(tmp_path, monkeypatch)
     pipeline_mod = _patch_runner(monkeypatch, run)
 
     with pytest.raises(RuntimeError, match=r"safe_extract.*boom.*run ID"):
-        await pipeline_mod.run_pipeline(tmp_path / "p.yaml", tmp_path / "in.txt", tmp_path, {})
+        await pipeline_mod.run_pipeline(tmp_path / "p.yaml", tmp_path / "in.txt", tmp_path, {}, job_id="j")
 
 
 @pytest.mark.asyncio
@@ -197,7 +198,7 @@ async def test_run_pipeline_cancel_stops_run(tmp_path, monkeypatch):
         await asyncio.sleep(30)
 
     pipeline_mod = _patch_runner(monkeypatch, run)
-    task = asyncio.create_task(pipeline_mod.run_pipeline(tmp_path / "p.yaml", tmp_path / "in.txt", tmp_path, {}))
+    task = asyncio.create_task(pipeline_mod.run_pipeline(tmp_path / "p.yaml", tmp_path / "in.txt", tmp_path, {}, job_id="j"))
     await started.wait()
     task.cancel()
 
@@ -231,7 +232,7 @@ async def test_run_pipeline_times_out(tmp_path, monkeypatch):
     pipeline_mod = _patch_runner(monkeypatch, run)
 
     with pytest.raises(RuntimeError, match="timed out"):
-        await pipeline_mod.run_pipeline(tmp_path / "p.yaml", tmp_path / "in.txt", tmp_path, {}, timeout=0.2)
+        await pipeline_mod.run_pipeline(tmp_path / "p.yaml", tmp_path / "in.txt", tmp_path, {}, timeout=0.2, job_id="j")
 
 
 def test_figure_block_with_mangled_id_uses_next_unused_page_figure():
@@ -259,6 +260,17 @@ def test_page_without_ocr_text_drops_invented_text_blocks():
 
     assert "Physical Quantities" not in body
     assert corpus.unresolved_records[0]["type"] == "invented_text"
+
+
+def test_page_missing_a_raw_line_gets_missing_content_record():
+    corpus = render._Corpus()
+    corpus.raw_pages.append((1, "Water is a liquid at room temperature.\n\nBoil the water first."))
+    corpus.pages.append((1, {"blocks": [{"type": "paragraph", "text": "Water is a liquid at room temperature."}]}))
+
+    render._build_remediated_body(corpus, [], "")
+
+    assert [r["type"] for r in corpus.unresolved_records] == ["missing_content"]
+    assert "Boil" in corpus.unresolved_records[0]["text"]
 
 
 def test_page_markers_and_spoken_notes_do_not_reach_the_document(tmp_path):
