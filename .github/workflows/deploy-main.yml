@@ -17,22 +17,18 @@ jobs:
                     - name: platform-service
                       context: platform
                       image: platform
-                      azure_publish_profile: PLATFORM_AZURE_PUBLISH_PROFILE
 
                     - name: content-webapp-service
                       context: ContentWebApp
                       image: content-webapp
-                      azure_publish_profile: CONTENT_WEBAPP_AZURE_PUBLISH_PROFILE
 
                     - name: teacher-webapp-service
                       context: teacher-webapp
                       image: teacher-webapp
-                      azure_publish_profile: TEACHER_WEBAPP_AZURE_PUBLISH_PROFILE
 
                     - name: web-socket-service-main
                       context: websocket-service
                       image: websocket-service
-                      azure_publish_profile: WEBSOCKET_SERVICE_AZURE_PUBLISH_PROFILE
         steps:
             - name: Checkout repository
               uses: actions/checkout@v4
@@ -47,43 +43,3 @@ jobs:
                   github_token: ${{ secrets.GITHUB_TOKEN }}
                   username: ${{ github.actor }}
                   environment_tag: ${{ env.ENVIRONMENT_TAG }}
-
-    deploy:
-        needs: build
-        runs-on: ubuntu-latest
-        strategy:
-            max-parallel: 1
-            matrix:
-                service:
-                    - name: platform-service
-                      image: platform
-                      azure_publish_profile: PLATFORM_AZURE_PUBLISH_PROFILE
-
-                    - name: content-webapp-service
-                      image: content-webapp
-                      azure_publish_profile: CONTENT_WEBAPP_AZURE_PUBLISH_PROFILE
-
-                    - name: teacher-webapp-service
-                      image: teacher-webapp
-                      azure_publish_profile: TEACHER_WEBAPP_AZURE_PUBLISH_PROFILE
-
-                    - name: web-socket-service-main
-                      image: websocket-service
-                      azure_publish_profile: WEBSOCKET_SERVICE_AZURE_PUBLISH_PROFILE
-        steps:
-            - name: Checkout repository
-              uses: actions/checkout@v4
-
-            - name: Normalize repo name to lowercase
-              id: repo
-              run: echo "repository_lowercase=${GITHUB_REPOSITORY,,}" >> $GITHUB_OUTPUT
-
-            - name: Sleep before deploying (stagger Azure deploys)
-              run: sleep 5
-
-            - name: Deploy to Azure
-              uses: ./.github/actions/deploy-azure
-              with:
-                  app_name: ${{ matrix.service.name }}
-                  publish_profile: ${{ secrets[matrix.service.azure_publish_profile] }}
-                  image: ${{ env.REGISTRY }}/${{ steps.repo.outputs.repository_lowercase }}/${{ matrix.service.image }}:${{ env.ENVIRONMENT_TAG }}-${{ github.sha }}
