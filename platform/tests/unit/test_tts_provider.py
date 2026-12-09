@@ -100,9 +100,9 @@ class TestOpenAIRequest:
 
 
 class TestSelector:
-    def test_default_is_openai(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        s = _settings(monkeypatch, TTS_MODEL="m", TTS_VOICE="v", TTS_API_KEY="k")
-        assert isinstance(get_tts_provider(s), OpenAITtsProvider)
+    def test_default_is_azure(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        s = _settings(monkeypatch, AZURE_SPEECH_KEY="k", AZURE_SPEECH_REGION="r")
+        assert isinstance(get_tts_provider(s), AzureTtsProvider)
 
     def test_openai(self, monkeypatch: pytest.MonkeyPatch) -> None:
         s = _settings(monkeypatch, TTS_PROVIDER="openai", TTS_MODEL="m", TTS_VOICE="v", TTS_API_KEY="k")
@@ -125,7 +125,7 @@ class TestSelector:
         assert s.tts_provider == raw.strip().lower()
 
     def test_api_key_falls_back_to_openai_key(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        s = _settings(monkeypatch, TTS_MODEL="m", TTS_VOICE="v", OPENAI_API_KEY="oa")
+        s = _settings(monkeypatch, TTS_PROVIDER="openai", TTS_MODEL="m", TTS_VOICE="v", OPENAI_API_KEY="oa")
         assert get_tts_provider(s)._api_key == "oa"
 
 
@@ -140,7 +140,7 @@ class TestConfigValidation:
 
     def test_openai_requires_api_key(self, monkeypatch: pytest.MonkeyPatch) -> None:
         with pytest.raises(ValidationError, match="TTS_API_KEY"):
-            _settings(monkeypatch, TTS_MODEL="m", TTS_VOICE="v")
+            _settings(monkeypatch, TTS_PROVIDER="openai", TTS_MODEL="m", TTS_VOICE="v")
 
     def test_azure_requires_key_and_region(self, monkeypatch: pytest.MonkeyPatch) -> None:
         with pytest.raises(ValidationError, match="AZURE_SPEECH_KEY"):

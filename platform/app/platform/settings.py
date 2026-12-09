@@ -64,7 +64,7 @@ class Settings(BaseSettings):
     tts_subscription_key: str = Field(default="", repr=False)
     tts_region: str = ""
 
-    tts_provider: str = "openai"
+    tts_provider: str = "azure"
     tts_base_url: str = ""
     tts_api_key: str = Field(default="", repr=False)
     tts_model: str = ""
