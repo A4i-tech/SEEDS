@@ -39,8 +39,11 @@ class ExtractRequest(BaseModel):
         for item in self.items:
             if len(item.text) > MAX_EXTRACT_TEXT_LENGTH:
                 logger.warning(
-                    "extract skipped oversized item",
-                    extra={"site_id": self.site_id, "route": item.route, "key": item.key, "length": len(item.text)},
+                    "extract skipped oversized item site=%s route=%s key=%s length=%d",
+                    self.site_id,
+                    item.route,
+                    item.key,
+                    len(item.text),
                 )
             else:
                 kept.append(item)

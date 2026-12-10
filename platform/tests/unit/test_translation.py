@@ -734,5 +734,4 @@ def test_extract_request_logs_each_skipped_item(caplog):
             items=[{"key": "t2", "text": "x" * 5001, "route": "/a"}],
         )
 
-    record = caplog.records[0]
-    assert (record.site_id, record.route, record.key, record.length) == ("site1", "/a", "t2", 5001)
+    assert caplog.records[0].getMessage() == "extract skipped oversized item site=site1 route=/a key=t2 length=5001"
