@@ -283,11 +283,12 @@ class TestContentHelperFunctions:
 
     @pytest.mark.asyncio
     async def test_co_admin_passes_content_read_and_write_gates(self) -> None:
-        from app.controllers.content_controller import _require_content_read, _require_content_write
+        from app.controllers.content_controller import _require_content_read
+        from app.platform.auth.dependencies import require_content_write
 
         user = {"role": "co_admin"}
         assert await _require_content_read(user=user) == user
-        assert await _require_content_write(user=user) == user
+        assert await require_content_write(user=user) == user
 
     def test_write_school_filter_content_creator(self) -> None:
         from app.controllers.content_controller import _write_school_filter
