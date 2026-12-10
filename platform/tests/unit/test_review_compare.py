@@ -28,6 +28,11 @@ def test_numbering_difference():
     assert flags[0]["page"] == 3 and flags[0]["needs_check"] is True
 
 
+def test_list_items_have_no_numbering_flag():
+    blocks = [_p("Water is a liquid at room temperature."), {"type": "list", "items": ["Boil the water first.", "Add the rice slowly."]}]
+    assert _kinds(RAW, blocks) == []
+
+
 def test_missing_content():
     blocks = [_p("Water is a liquid at room temperature."), _p("1. Boil the water first.")]
     flags = compare_pages(RAW, blocks, 3)

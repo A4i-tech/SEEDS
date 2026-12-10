@@ -60,7 +60,8 @@ def compare_pages(raw_md: str, blocks: list[dict], page: int) -> list[dict]:
         if hit is None:
             flags.append(_flag(page, "missing_content", line, "This text from the original page is not in the remediated page. Check the page image."))
             continue
-        if label and _split_label(units[index])[0] != label:
+        unit_label = _split_label(units[index])[0]
+        if label and unit_label and unit_label != label:
             flags.append(_flag(page, "numbering_difference", line, "The item number or letter is missing or changed in the remediated page. Check the page image."))
         if index < furthest:
             flags.append(_flag(page, "sequence_difference", line, "This text is in a different order in the remediated page. Check the page image."))
