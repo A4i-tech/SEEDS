@@ -324,10 +324,27 @@ class TestIVRStartCallFlow:
         built = MagicMock(fsm_id="f2")
         built.serialize.return_value = MagicMock(id="f2", model_dump=lambda by_alias: {"_id": "f2"})
         with patch.object(
-            ivr_service, "instantiate_from_latest_content", AsyncMock(return_value=built)
+            ivr_service, "instantiate_from_latest_content", AsyncMock(return_value=(built, []))
         ), patch.dict(ivr_service._fsm_cache), patch.object(ivr_service, "_latest_fsm_id", None):
             result = await IVRService(db).update_ivr_structure(tenant_id="t1", structure={})
         assert result["status_code"] == status
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("skipped", "message"),
+        [([], "FSM updated successfully"), (["abc title"], "FSM updated successfully. 1 skipped, no audio: abc title")],
+    )
+    async def test_update_ivr_structure_reports_skipped_entries(self, db, skipped, message) -> None:
+        from app.services import ivr_service
+        from app.services.ivr_service import IVRService
+
+        built = MagicMock(fsm_id="f3")
+        built.serialize.return_value = MagicMock(id="f3", model_dump=lambda by_alias: {"_id": "f3"})
+        with patch.object(
+            ivr_service, "instantiate_from_latest_content", AsyncMock(return_value=(built, skipped))
+        ), patch.dict(ivr_service._fsm_cache), patch.object(ivr_service, "_latest_fsm_id", None):
+            result = await IVRService(db).update_ivr_structure(tenant_id="t1", structure={})
+        assert result["message"] == message
 
 
 # ---------------------------------------------------------------------------

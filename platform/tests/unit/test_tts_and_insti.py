@@ -866,3 +866,61 @@ class TestAuthServiceTenant:
         current = {"sub": str(user.id), "role": "tenant"}
         with contextlib.suppress(Exception):
             await update_user(str(user.id), {"hashed_password": "newhash"}, current, db)
+
+
+class TestInstantiateFromLatestContentAudio:
+    async def _build(self, docs):
+        from app.services.fsm.instantiation.insti import instantiate_from_latest_content
+
+        db = mongomock_async.AsyncMongoMockClient()["rebuild"]
+        await db["contentsV3"].insert_many(docs)
+        return await instantiate_from_latest_content(db=db)
+
+    def _doc(self, title_audio, theme_audio, title="Air"):
+        from bson import ObjectId
+
+        return {
+            "_id": ObjectId(),
+            "language": "en",
+            "type": "story",
+            "is_pull_model": True,
+            "is_deleted": False,
+            "title": {"english": title, "local": title, "audio_url": title_audio},
+            "theme": {"english": "Subject", "local": "Subject", "audio_url": theme_audio},
+        }
+
+    @staticmethod
+    def _stream_urls(fsm):
+        return [
+            action.url
+            for state in fsm.states.values()
+            for action in state.actions
+            if hasattr(action, "url")
+        ]
+
+    @pytest.mark.asyncio
+    async def test_rebuild_skips_item_with_empty_title_audio(self, caplog) -> None:
+        bad = self._doc("", "http://s.mp3", title="Air")
+        good = self._doc("http://g.mp3", "http://s.mp3", title="Green")
+        with caplog.at_level("WARNING"):
+            fsm, skipped = await self._build([bad, good])
+        assert skipped == [f"{bad['_id']} title"]
+        assert f"content_id={bad['_id']} field=title" in caplog.text
+        assert "http://g.mp3" in self._stream_urls(fsm)
+        assert all(self._stream_urls(fsm))
+
+    @pytest.mark.asyncio
+    async def test_rebuild_skips_item_with_null_and_missing_theme_audio(self) -> None:
+        null_theme = self._doc("http://a.mp3", None)
+        missing_theme = self._doc("http://b.mp3", "x")
+        del missing_theme["theme"]["audio_url"]
+        fsm, skipped = await self._build([null_theme, missing_theme])
+        assert skipped == [f"{null_theme['_id']} theme", f"{missing_theme['_id']} theme"]
+        assert all(self._stream_urls(fsm))
+
+    @pytest.mark.asyncio
+    async def test_rebuild_keeps_item_with_both_audio(self) -> None:
+        item = self._doc("http://a.mp3", "http://s.mp3")
+        fsm, skipped = await self._build([item])
+        assert skipped == []
+        assert {"http://a.mp3", "http://s.mp3"} <= set(self._stream_urls(fsm))

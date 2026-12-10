@@ -75,6 +75,17 @@ describe('CreateUploadScreen file guard', () => {
     expect(mutate.mock.calls[0][0].file.name).toBe('book.txt')
   })
 
+  it('sends is_pull_model from the Serve on IVR checkbox', async () => {
+    renderWithProviders(<CreateUploadScreen />)
+    await selectOption('Experience type', 'Story')
+    await selectOption('Language', 'English')
+    fillValidForm()
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Serve on IVR (pull model)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save to Library' }))
+    await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1))
+    expect(mutate.mock.calls[0][0].payload.is_pull_model).toBe(true)
+  })
+
   it('links back to Create and cancels to /create', () => {
     renderWithProviders(<CreateUploadScreen />)
     expect(screen.getByRole('link', { name: 'Create' })).toHaveAttribute('href', '/create')
