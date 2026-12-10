@@ -298,13 +298,36 @@ async def test_idempotency_key_is_sent_to_vembi(client, db, vembi_calls):
 async def test_repeated_key_keeps_one_record_and_its_state(client, db, vembi_calls):
     content_id = await _content(db)
     first = await _push(client, content_id, key="same")
-    await db["devicePushes"].update_one({"source_id": "src-1"}, {"$set": {"status": "SUCCESS"}})
+    await db["devicePushes"].update_one({"source_id": "src-1"}, {"$set": {"status": "FAILED"}})
 
     second = await _push(client, content_id, key="same")
 
     assert first.json()["source_id"] == second.json()["source_id"] == "src-1"
-    assert second.json()["status"] == "SUCCESS"
+    assert second.json()["status"] == "FAILED"
     assert await db["devicePushes"].count_documents({}) == 1
+
+
+async def test_content_already_pushed_successfully_is_not_pushed_again(client, db, vembi_calls):
+    content_id = await _content(db)
+    await _push(client, content_id)
+    await db["devicePushes"].update_one({"source_id": "src-1"}, {"$set": {"status": "SUCCESS"}})
+
+    response = await _push(client, content_id, key="key-2")
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "CONFLICT"
+    assert len(vembi_calls) == 1
+
+
+async def test_content_pushed_successfully_to_one_device_can_go_to_another(client, db, vembi_calls):
+    content_id = await _content(db)
+    await _push(client, content_id)
+    await db["devicePushes"].update_one({"source_id": "src-1"}, {"$set": {"status": "SUCCESS"}})
+
+    response = await _push(client, content_id, device_id="3000", key="key-2")
+
+    assert response.status_code == 200
+    assert len(vembi_calls) == 2
 
 
 async def test_push_without_idempotency_key_is_rejected(client, db, vembi_calls):

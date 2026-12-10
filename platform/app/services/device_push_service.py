@@ -21,6 +21,7 @@ from app.models.responses.device_push import (
 from app.platform.auth.dependencies import get_db
 from app.platform.error_handling import (
     AppError,
+    ConflictError,
     NotFoundError,
     UnauthorizedError,
     ValidationError,
@@ -53,6 +54,8 @@ class DevicePushService:
         file_kind = "text" if content.file_url.lower().endswith(".txt") else "audio"
         if file_kind != integration.accepted_file:
             raise ValidationError(f"{body.device_type} takes {integration.accepted_file} files")
+        if await self._push_repo.find_success(tenant_id, body.content_id, body.device_type, body.device_id):
+            raise ConflictError("Successful push of this content to this device")
         blob = get_blob_storage_provider()
         try:
             blob.own_blob(content.file_url, OUTPUT_CONTAINER)

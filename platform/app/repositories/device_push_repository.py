@@ -34,6 +34,20 @@ class DevicePushRepository(BaseRepository):
         doc = await self._col.find_one({"source_id": source_id, "tenant_id": tenant_id})
         return DevicePushRecord.model_validate(doc) if doc else None
 
+    async def find_success(
+        self, tenant_id: str, content_id: str, device_type: str, device_id: str
+    ) -> DevicePushRecord | None:
+        doc = await self._col.find_one(
+            {
+                "tenant_id": tenant_id,
+                "content_id": content_id,
+                "device_type": device_type,
+                "device_id": device_id,
+                "status": "SUCCESS",
+            }
+        )
+        return DevicePushRecord.model_validate(doc) if doc else None
+
     async def find_by_source_id(self, source_id: str) -> DevicePushRecord | None:
         docs = await self._col.find({"source_id": source_id}).to_list(2)
         if len(docs) > 1:
