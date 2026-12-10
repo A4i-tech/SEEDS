@@ -22,10 +22,6 @@ _REMEDIATION_SETTINGS_KEYS = (
     "default_chat_completion_model",
     "azure_translation_key",
     "azure_translation_region",
-    "langfuse",
-    "langfuse_public_key",
-    "langfuse_secret_key",
-    "langfuse_host",
 )
 _settings = get_settings()
 os.environ.update(
@@ -50,6 +46,7 @@ from app.remediation import (  # noqa: E402, F401
     detach_content,
     safe_extract,
 )
+from app.remediation.tracing import setup_tracing  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +78,7 @@ async def run_pipeline(
     job_id: str,
 ) -> dict[str, Any]:
     """Run an omni_ingest pipeline in this process and return its dumped context."""
+    setup_tracing()
     runner = create_pipeline_from_config(pipeline_path, config_args=params)
     root = IngestionContext(
         resource=TypeAdapter(Resource).validate_python(str(resource)),

@@ -53,9 +53,11 @@ liblouis = [
     { url = "https://github.com/daiverd/liblouis/releases/download/python-wheel-poc-v0.2/liblouis-3.38.0-py3-none-win_amd64.whl", markers = "sys_platform == 'win32'" },
 ]
 rapidfuzz = "^3.14.6"
+langfuse = {version = ">=3.9,<6", optional = true}
 
 [tool.poetry.extras]
 azure = ["azure-ai-translation-text"]
+langfuse = ["langfuse"]
 
 [tool.poetry.group.test.dependencies]
 pytest = ">=8.0"

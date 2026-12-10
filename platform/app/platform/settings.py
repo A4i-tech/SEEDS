@@ -111,6 +111,7 @@ class Settings(BaseSettings):
     langfuse_public_key: str = Field(default="", repr=False)
     langfuse_secret_key: str = Field(default="", repr=False)
     langfuse_host: str = ""
+    langfuse_record_content: bool = False
 
     translation_provider: str = "openai"
     translation_base_url: str = ""
