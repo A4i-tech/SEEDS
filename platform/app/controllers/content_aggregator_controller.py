@@ -43,13 +43,13 @@ async def _wake_sync_job_consumer(job_id: str) -> None:
 
 
 async def _require_tenant(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
-    if user.get("role") != UserRole.TENANT.value:
+    if user.get("role") not in (UserRole.TENANT.value, UserRole.CO_ADMIN.value):
         raise ForbiddenError("content aggregator sync is tenant-admin only")
     return user
 
 
 _AGGREGATOR_ACCESS_ROLES = frozenset(
-    {UserRole.TENANT.value, UserRole.SCHOOL_ADMIN.value, UserRole.CONTENT_CREATOR.value}
+    {UserRole.TENANT.value, UserRole.CO_ADMIN.value, UserRole.SCHOOL_ADMIN.value, UserRole.CONTENT_CREATOR.value}
 )
 
 

@@ -51,9 +51,15 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/content", tags=["Content"])
 
-_WRITE_ROLES = frozenset({UserRole.TENANT.value, UserRole.SCHOOL_ADMIN.value, UserRole.CONTENT_CREATOR.value})
+_WRITE_ROLES = frozenset({
+    UserRole.TENANT.value,
+    UserRole.CO_ADMIN.value,
+    UserRole.SCHOOL_ADMIN.value,
+    UserRole.CONTENT_CREATOR.value,
+})
 _READ_ROLES = frozenset({
     UserRole.TENANT.value,
+    UserRole.CO_ADMIN.value,
     UserRole.SCHOOL_ADMIN.value,
     UserRole.TEACHER.value,
     UserRole.CONTENT_CREATOR.value,
