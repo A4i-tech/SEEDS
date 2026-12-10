@@ -17,8 +17,15 @@ async def test_require_tenant_blocks_school_admin_and_content_creator():
 
 
 @pytest.mark.asyncio
+async def test_require_tenant_allows_tenant_and_co_admin():
+    for role in ("tenant", "co_admin"):
+        user = {"role": role}
+        assert await _require_tenant(user=user) == user
+
+
+@pytest.mark.asyncio
 async def test_require_aggregator_access_allows_tenant_school_admin_content_creator():
-    for role in ("tenant", "school_admin", "content_creator"):
+    for role in ("tenant", "co_admin", "school_admin", "content_creator"):
         user = {"role": role}
         assert await _require_aggregator_access(user=user) == user
 

@@ -272,6 +272,21 @@ class TestContentHelperFunctions:
         result = _read_school_filter(user)
         assert result is None
 
+    def test_co_admin_reads_and_writes_without_school_filter(self) -> None:
+        from app.controllers.content_controller import _read_school_filter, _write_school_filter
+
+        user = {"role": "co_admin", "school_id": ""}
+        assert _read_school_filter(user) is None
+        assert _write_school_filter(user) == {"schoolId": None}
+
+    @pytest.mark.asyncio
+    async def test_co_admin_passes_content_read_and_write_gates(self) -> None:
+        from app.controllers.content_controller import _require_content_read, _require_content_write
+
+        user = {"role": "co_admin"}
+        assert await _require_content_read(user=user) == user
+        assert await _require_content_write(user=user) == user
+
     def test_write_school_filter_content_creator(self) -> None:
         from app.controllers.content_controller import _write_school_filter
 

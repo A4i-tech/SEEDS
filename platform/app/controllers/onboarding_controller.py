@@ -14,15 +14,12 @@ from app.models.requests.onboarding_requests import (
 from app.models.responses.common import StatusResponse
 from app.models.responses.onboarding import ProjectResponse, WebsiteResponse
 from app.platform.auth.dependencies import require_tenant
+from app.platform.authz.tenant_scope import caller_tenant_id
 from app.services.onboarding_service import OnboardingService, get_onboarding_service
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["Onboarding"])
-
-
-def _tenant_id(user: dict[str, Any]) -> str:
-    return user["sub"] if user.get("role") == "tenant" else user.get("tenant_id", "")
 
 
 @router.post("/projects", summary="Register a new project")
@@ -32,7 +29,7 @@ async def create_project(
     user: dict[str, Any] = Depends(require_tenant),
 ) -> ProjectResponse:
     return await service.create_project(
-        _tenant_id(user), body.name, body.description, body.source_language, body.status
+        caller_tenant_id(user), body.name, body.description, body.source_language, body.status
     )
 
 
@@ -41,7 +38,7 @@ async def list_projects(
     service: OnboardingService = Depends(get_onboarding_service),
     user: dict[str, Any] = Depends(require_tenant),
 ) -> list[ProjectResponse]:
-    return await service.list_projects(_tenant_id(user))
+    return await service.list_projects(caller_tenant_id(user))
 
 
 @router.put("/projects/{project_id}", summary="Update a project")
@@ -52,7 +49,7 @@ async def update_project(
     user: dict[str, Any] = Depends(require_tenant),
 ) -> ProjectResponse:
     fields = {k: v for k, v in body.model_dump().items() if v is not None}
-    return await service.update_project(project_id, _tenant_id(user), fields)
+    return await service.update_project(project_id, caller_tenant_id(user), fields)
 
 
 @router.delete("/projects/{project_id}", summary="Delete a project")
@@ -61,7 +58,7 @@ async def delete_project(
     service: OnboardingService = Depends(get_onboarding_service),
     user: dict[str, Any] = Depends(require_tenant),
 ) -> StatusResponse:
-    await service.delete_project(project_id, _tenant_id(user))
+    await service.delete_project(project_id, caller_tenant_id(user))
     return StatusResponse(status="deleted")
 
 
@@ -73,7 +70,7 @@ async def register_website(
 ) -> WebsiteResponse:
     languages = [lc.model_dump() for lc in body.languages] if body.languages is not None else None
     return await service.register_website(
-        _tenant_id(user), body.project_id, body.domain, body.name, body.status, languages, body.additional_domains
+        caller_tenant_id(user), body.project_id, body.domain, body.name, body.status, languages, body.additional_domains
     )
 
 
@@ -83,7 +80,7 @@ async def list_websites(
     service: OnboardingService = Depends(get_onboarding_service),
     user: dict[str, Any] = Depends(require_tenant),
 ) -> list[WebsiteResponse]:
-    return await service.list_websites(_tenant_id(user), projectId)
+    return await service.list_websites(caller_tenant_id(user), projectId)
 
 
 @router.get("/websites/{website_id}", summary="Get a registered website, including its SDK snippet")
@@ -92,7 +89,7 @@ async def get_website(
     service: OnboardingService = Depends(get_onboarding_service),
     user: dict[str, Any] = Depends(require_tenant),
 ) -> WebsiteResponse:
-    return await service.get_website(website_id, _tenant_id(user))
+    return await service.get_website(website_id, caller_tenant_id(user))
 
 
 @router.put("/websites/{website_id}", summary="Update a website")
@@ -103,7 +100,7 @@ async def update_website(
     user: dict[str, Any] = Depends(require_tenant),
 ) -> WebsiteResponse:
     fields = {k: v for k, v in body.model_dump().items() if v is not None}
-    return await service.update_website(website_id, _tenant_id(user), fields)
+    return await service.update_website(website_id, caller_tenant_id(user), fields)
 
 
 @router.delete("/websites/{website_id}", summary="Delete a website")
@@ -112,5 +109,5 @@ async def delete_website(
     service: OnboardingService = Depends(get_onboarding_service),
     user: dict[str, Any] = Depends(require_tenant),
 ) -> StatusResponse:
-    await service.delete_website(website_id, _tenant_id(user))
+    await service.delete_website(website_id, caller_tenant_id(user))
     return StatusResponse(status="deleted")
