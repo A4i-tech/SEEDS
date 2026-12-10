@@ -88,7 +88,7 @@ def test_no_host_warns_about_cloud(monkeypatch, caplog):
     _use(monkeypatch, _settings(langfuse_host=""))
     with caplog.at_level(logging.INFO, logger=tracing.logger.name):
         tracing.setup_tracing()
-    assert created[0]["base_url"] is None
+    assert created[0]["base_url"] == "https://cloud.langfuse.com"
     assert [r.levelno for r in caplog.records if r.name == tracing.logger.name] == [logging.WARNING]
     assert "https://cloud.langfuse.com" in caplog.text
 
