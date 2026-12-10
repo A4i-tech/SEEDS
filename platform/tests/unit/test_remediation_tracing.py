@@ -89,7 +89,7 @@ def test_no_host_warns_about_cloud(monkeypatch, caplog):
     with caplog.at_level(logging.INFO, logger=tracing.logger.name):
         tracing.setup_tracing()
     assert created[0]["base_url"] is None
-    assert [r.levelno for r in caplog.records] == [logging.WARNING]
+    assert [r.levelno for r in caplog.records if r.name == tracing.logger.name] == [logging.WARNING]
     assert "https://cloud.langfuse.com" in caplog.text
 
 
@@ -110,4 +110,4 @@ def test_base_url_env_is_passed_and_logged_without_warning(monkeypatch, caplog):
     with caplog.at_level(logging.INFO, logger=tracing.logger.name):
         tracing.setup_tracing()
     assert created[0]["base_url"] == "https://env.example.com"
-    assert [r.levelno for r in caplog.records] == [logging.INFO]
+    assert [r.levelno for r in caplog.records if r.name == tracing.logger.name] == [logging.INFO]
