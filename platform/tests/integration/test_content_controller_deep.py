@@ -11,6 +11,8 @@ os.environ.setdefault("APP_MODE", "api")
 os.environ.setdefault("ENV", "development")
 
 
+from unittest.mock import AsyncMock, MagicMock, patch
+
 import pytest
 import pytest_asyncio
 from bson import ObjectId
@@ -281,11 +283,12 @@ class TestContentHelperFunctions:
 
     @pytest.mark.asyncio
     async def test_co_admin_passes_content_read_and_write_gates(self) -> None:
-        from app.controllers.content_controller import _require_content_read, _require_content_write
+        from app.controllers.content_controller import _require_content_read
+        from app.platform.auth.dependencies import require_content_write
 
         user = {"role": "co_admin"}
         assert await _require_content_read(user=user) == user
-        assert await _require_content_write(user=user) == user
+        assert await require_content_write(user=user) == user
 
     def test_write_school_filter_content_creator(self) -> None:
         from app.controllers.content_controller import _write_school_filter
@@ -307,3 +310,156 @@ class TestContentHelperFunctions:
         user = {"role": "school_admin", "school_id": "s3"}
         result = _write_school_filter(user)
         assert result == {"schoolId": "s3"}
+
+
+# ---------------------------------------------------------------------------
+# file_url (one uploaded file: .mp3 or .txt)
+# ---------------------------------------------------------------------------
+
+_IN = "https://acct.blob.core.windows.net/input-container"
+_TXT_URL = f"{_IN}/book.txt"
+_MP3_URL = f"{_IN}/story.mp3"
+
+
+def _files_provider(error=None):
+    return MagicMock(check_upload=AsyncMock(side_effect=error))
+
+
+def _auth(tenant):
+    return {"Authorization": f"Bearer {_tenant_token(tenant['_id'])}"}
+
+
+class TestFileUrl:
+    @pytest.mark.asyncio
+    async def test_sas_token_accepts_txt_and_mp3_and_rejects_other_types(self, client, mock_db):
+        tenant = await _seed_tenant(mock_db)
+        provider = MagicMock(get_upload_sas_url=AsyncMock(return_value="https://sas"))
+        with patch("app.controllers.content_controller.get_blob_storage_provider", return_value=provider):
+            txt = await client.get("/content/sasToken?blob_name=book.txt", headers=_auth(tenant))
+            mp3 = await client.get("/content/sasToken?blob_name=story.mp3", headers=_auth(tenant))
+            pdf = await client.get("/content/sasToken?blob_name=book.pdf", headers=_auth(tenant))
+        assert (txt.status_code, mp3.status_code, pdf.status_code) == (200, 200, 400)
+
+    @pytest.mark.asyncio
+    async def test_create_with_txt_stores_file_url(self, client, mock_db):
+        tenant = await _seed_tenant(mock_db)
+        provider = _files_provider()
+        with patch("app.services.content_service.get_blob_storage_provider", return_value=provider):
+            resp = await client.post(
+                "/content", json={"type": "story", "language": "english", "file_url": _TXT_URL}, headers=_auth(tenant)
+            )
+        assert resp.status_code == 201
+        doc = await mock_db["contentsV3"].find_one({})
+        assert doc["file_url"] == _TXT_URL
+        assert doc["audio_content"] == []
+        provider.check_upload.assert_awaited_once_with(_TXT_URL)
+
+    @pytest.mark.asyncio
+    async def test_create_with_mp3_file_url_fills_audio_content(self, client, mock_db):
+        tenant = await _seed_tenant(mock_db)
+        with patch("app.services.content_service.get_blob_storage_provider", return_value=_files_provider()):
+            resp = await client.post(
+                "/content", json={"type": "story", "language": "english", "file_url": _MP3_URL}, headers=_auth(tenant)
+            )
+        assert resp.status_code == 201
+        doc = await mock_db["contentsV3"].find_one({})
+        assert doc["file_url"] == _MP3_URL
+        assert doc["audio_content"] == [{"audio_url": _MP3_URL}]
+
+    @pytest.mark.asyncio
+    async def test_create_with_old_audio_content_fills_file_url(self, client, mock_db):
+        tenant = await _seed_tenant(mock_db)
+        body = {"type": "story", "language": "english", "audio_content": [{"audio_url": _MP3_URL}]}
+        with patch("app.services.content_service.get_blob_storage_provider", return_value=_files_provider()):
+            resp = await client.post("/content", json=body, headers=_auth(tenant))
+        assert resp.status_code == 201
+        assert (await mock_db["contentsV3"].find_one({}))["file_url"] == _MP3_URL
+
+    @pytest.mark.asyncio
+    async def test_create_rejects_a_file_the_check_refuses(self, client, mock_db):
+        tenant = await _seed_tenant(mock_db)
+        provider = _files_provider(ValueError("File must be in the input-container container"))
+        with patch("app.services.content_service.get_blob_storage_provider", return_value=provider):
+            resp = await client.post(
+                "/content", json={"type": "story", "language": "english", "file_url": _TXT_URL}, headers=_auth(tenant)
+            )
+        assert resp.status_code == 400
+        assert await mock_db["contentsV3"].count_documents({}) == 0
+
+    @pytest.mark.asyncio
+    async def test_create_rejects_two_different_files(self, client, mock_db):
+        tenant = await _seed_tenant(mock_db)
+        body = {
+            "type": "story",
+            "language": "english",
+            "file_url": _TXT_URL,
+            "audio_content": [{"audio_url": _MP3_URL}],
+        }
+        with patch("app.services.content_service.get_blob_storage_provider", return_value=_files_provider()):
+            resp = await client.post("/content", json=body, headers=_auth(tenant))
+        assert resp.status_code == 400
+        assert await mock_db["contentsV3"].count_documents({}) == 0
+
+    @pytest.mark.asyncio
+    async def test_update_file_url_needs_the_upload_flag(self, client, mock_db):
+        tenant = await _seed_tenant(mock_db)
+        content_id = await _seed_owned_content(mock_db, tenant)
+        with patch("app.services.content_service.get_blob_storage_provider", return_value=_files_provider()):
+            resp = await client.patch(
+                f"/content/{content_id}", json={"id": str(content_id), "file_url": _TXT_URL}, headers=_auth(tenant)
+            )
+        assert resp.status_code == 400
+
+    @pytest.mark.asyncio
+    async def test_update_sets_file_url_and_reprocesses(self, client, mock_db):
+        tenant = await _seed_tenant(mock_db)
+        content_id = await _seed_owned_content(mock_db, tenant)
+        with patch("app.services.content_service.get_blob_storage_provider", return_value=_files_provider()):
+            resp = await client.patch(
+                f"/content/{content_id}?is_audio_uploaded=true",
+                json={"id": str(content_id), "file_url": _TXT_URL},
+                headers=_auth(tenant),
+            )
+        assert resp.status_code == 200
+        doc = await mock_db["contentsV3"].find_one({"_id": content_id})
+        assert doc["file_url"] == _TXT_URL
+        assert doc["is_processed"] is False
+
+    @pytest.mark.asyncio
+    async def test_quiz_update_cannot_set_file_url(self, client, mock_db):
+        tenant = await _seed_tenant(mock_db)
+        quiz_id = ObjectId()
+        await mock_db["quizData"].insert_one(
+            {
+                "_id": quiz_id,
+                "tenant_id": ObjectId(tenant["_id"]),
+                "created_by": ObjectId(tenant["_id"]),
+                "type": "quiz",
+                "language": "english",
+                "is_deleted": False,
+            }
+        )
+        with patch("app.services.content_service.get_blob_storage_provider", return_value=_files_provider()):
+            resp = await client.patch(
+                f"/content/{quiz_id}?is_audio_uploaded=true",
+                json={"id": str(quiz_id), "file_url": _TXT_URL, "language": "hindi"},
+                headers=_auth(tenant),
+            )
+        assert resp.status_code == 200
+        assert (await mock_db["quizData"].find_one({"_id": quiz_id}))["language"] == "hindi"
+        assert "file_url" not in await mock_db["quizData"].find_one({"_id": quiz_id})
+
+
+async def _seed_owned_content(mock_db, tenant):
+    content_id = ObjectId()
+    await mock_db["contentsV3"].insert_one(
+        {
+            "_id": content_id,
+            "tenant_id": ObjectId(tenant["_id"]),
+            "created_by": ObjectId(tenant["_id"]),
+            "type": "story",
+            "language": "english",
+            "is_deleted": False,
+        }
+    )
+    return content_id

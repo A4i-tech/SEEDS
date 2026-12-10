@@ -1,6 +1,6 @@
 import { useMutation } from '@tanstack/react-query';
 import type { ContentCreate } from '../../library/types/content.types';
-import { createContent, getUploadSasUrl, uploadMp3ToSasUrl } from '../api/content';
+import { createContent, uploadContentFile } from '../api/content';
 import { useCreateMutationOptions } from './useCreateMutationOptions';
 
 interface AudioUploadInput {
@@ -11,9 +11,7 @@ interface AudioUploadInput {
 export function useCreateContentAudio() {
   return useMutation({
     mutationFn: async ({ file, payload }: AudioUploadInput) => {
-      const sasUrl = await getUploadSasUrl(`${crypto.randomUUID()}.mp3`);
-      await uploadMp3ToSasUrl(sasUrl, file);
-      return createContent({ ...payload, audio_content: [{ audio_url: sasUrl.split('?')[0] }] });
+      return createContent({ ...payload, file_url: await uploadContentFile(file) });
     },
     ...useCreateMutationOptions('create.contentSaved', '/jobs'),
   });
