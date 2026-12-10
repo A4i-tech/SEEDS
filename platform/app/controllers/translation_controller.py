@@ -2,10 +2,10 @@ import logging
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request
-from pydantic import BaseModel, Field, field_validator
 
 from app.models.requests.translation_requests import (
     BulkApproveRequest,
+    ExtractRequest,
     RuleRequest,
     TranslationApproveRequest,
     TranslationRejectRequest,
@@ -30,25 +30,6 @@ router = APIRouter(prefix="/translations", tags=["Translations"])
 
 def _tenant_id(user: dict[str, Any]) -> str:
     return user["sub"]
-
-
-class ExtractItem(BaseModel):
-    key: str
-    text: str = Field(max_length=5000)
-    route: str = Field(max_length=2048)
-    source_lang: str = "en"
-
-    @field_validator("key")
-    @classmethod
-    def _key_is_not_blank(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("Key must not be blank.")
-        return value
-
-
-class ExtractRequest(BaseModel):
-    site_id: str
-    items: list[ExtractItem] = Field(default_factory=list, max_length=500)
 
 
 @router.post("/extract", summary="Submit extracted DOM text for translation", status_code=202)

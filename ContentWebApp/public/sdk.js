@@ -9,6 +9,7 @@
   var LANG_STORAGE_KEY = "translationSdk.lang";
   var EXTRACT_DEBOUNCE_MS = 800;
   var EXTRACT_CHUNK_SIZE = 500;
+  var MAX_TEXT_LENGTH = 5000;
   var FETCH_TIMEOUT_MS = 8000;
   var SKIP_TAGS = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TITLE: 1 };
   var ATTR_NAMES = ["placeholder", "aria-label", "title", "alt", "aria-placeholder", "value"];
@@ -160,35 +161,28 @@
     var route = currentRoute();
     var items = [];
     pendingKeys.forEach(function (text, key) {
-      items.push({ key: key, text: text, route: route });
+      if (text.length > MAX_TEXT_LENGTH) {
+        console.warn("translation-sdk: skipped text over limit", key, text.length);
+      } else {
+        items.push({ key: key, text: text, route: route });
+      }
     });
     pendingKeys.clear();
 
     var requests = [];
     for (var i = 0; i < items.length; i += EXTRACT_CHUNK_SIZE) {
-      requests.push(postExtract(items.slice(i, i + EXTRACT_CHUNK_SIZE)));
+      var chunk = items.slice(i, i + EXTRACT_CHUNK_SIZE);
+      requests.push(
+        fetchWithTimeout(API_BASE + "/translations/extract", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ site_id: SITE_ID, items: chunk }),
+        }).catch(function (err) {
+          console.warn("translation-sdk: extract request failed, will retry on next change", err);
+        })
+      );
     }
     await Promise.all(requests);
-  }
-
-  async function postExtract(chunk) {
-    try {
-      var response = await fetchWithTimeout(API_BASE + "/translations/extract", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ site_id: SITE_ID, items: chunk }),
-      });
-      if (response.status === 422) {
-        if (chunk.length === 1) {
-          console.warn("translation-sdk: extract rejected text", chunk[0].key);
-        } else {
-          var half = Math.ceil(chunk.length / 2);
-          await Promise.all([postExtract(chunk.slice(0, half)), postExtract(chunk.slice(half))]);
-        }
-      }
-    } catch (err) {
-      console.warn("translation-sdk: extract request failed, will retry on next change", err);
-    }
   }
 
   var applyInFlight = false;
@@ -321,6 +315,10 @@
           }
           node.__translationOriginal = undefined;
           changedTextNodes.push(node);
+        } else if (m.type === "attributes") {
+          var shown = isDisplayed(m.target);
+          if (shown && !m.target.__translationWalked) newRoots.push(m.target);
+          m.target.__translationWalked = shown;
         }
       });
 
@@ -337,6 +335,8 @@
       subtree: true,
       characterData: true,
       characterDataOldValue: true,
+      attributes: true,
+      attributeFilter: ["style", "class", "hidden", "aria-hidden"],
     });
   }
 

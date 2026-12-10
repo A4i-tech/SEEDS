@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import pytest
 
+from app.models.requests.translation_requests import ExtractRequest
 from app.platform.error_handling import NotFoundError
 from app.providers.translation_provider import (
     TransientTranslationError,
@@ -713,3 +714,25 @@ def test_only_translation_repository_and_migration_021_write_translations_collec
     )
 
 
+def test_extract_request_skips_oversized_item_and_keeps_the_rest():
+    body = ExtractRequest(
+        site_id="site1",
+        items=[
+            {"key": "t1", "text": "kept one", "route": "/a"},
+            {"key": "t2", "text": "x" * 5001, "route": "/a"},
+            {"key": "t3", "text": "y" * 5000, "route": "/a"},
+        ],
+    )
+
+    assert [item.key for item in body.items] == ["t1", "t3"]
+
+
+def test_extract_request_logs_each_skipped_item(caplog):
+    with caplog.at_level("WARNING"):
+        ExtractRequest(
+            site_id="site1",
+            items=[{"key": "t2", "text": "x" * 5001, "route": "/a"}],
+        )
+
+    record = caplog.records[0]
+    assert (record.site_id, record.route, record.key, record.length) == ("site1", "/a", "t2", 5001)

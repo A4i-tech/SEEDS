@@ -475,30 +475,36 @@ describe('translation SDK (public/sdk.js)', () => {
     expect(extractedTexts(fetchMock)).not.toContain('Hidden phrase');
   });
 
-  it('a 422 on one text does not drop the other texts in the batch', async () => {
-    const { dom, fetchMock } = await makeDom({ bodyHtml: '<p>Seed</p>' });
-    const accepted: string[] = [];
-    fetchMock.mockImplementation((url: unknown, init?: { body: string }) => {
-      if (String(url).includes('/translations/extract')) {
-        const items: { text: string }[] = JSON.parse(init!.body).items;
-        if (items.some((i) => i.text.length > 5000)) {
-          return Promise.resolve({ status: 422, json: () => Promise.resolve({}) });
-        }
-        accepted.push(...items.map((i) => i.text));
-      }
-      return Promise.resolve({ status: 200, json: () => Promise.resolve({}) });
-    });
-
-    const body = dom.window.document.body;
-    body.insertAdjacentHTML(
+  it('text over 5000 characters is never sent and is warned with its key', async () => {
+    const { dom, fetchMock } = await makeDom({ bodyHtml: '<p>Short phrase</p>' });
+    const warn = vi.fn();
+    (dom.window as unknown as { console: { warn: unknown } }).console.warn = warn;
+    const long = 'x'.repeat(5001);
+    dom.window.document.body.insertAdjacentHTML(
       'beforeend',
-      `<p>First good</p><p>Second good</p><p>${'x'.repeat(6000)}</p><p>Third good</p>`,
+      `<p>${long}</p><p>${'y'.repeat(5000)}</p>`,
     );
     await flush(900);
 
-    expect(accepted).toEqual(
-      expect.arrayContaining(['First good', 'Second good', 'Third good']),
-    );
-    expect(accepted.some((t) => t.length > 5000)).toBe(false);
+    const sent = extractedTexts(fetchMock);
+    expect(sent).toContain('y'.repeat(5000));
+    expect(sent).not.toContain(long);
+    expect(warn).toHaveBeenCalledWith(expect.any(String), sdkHash(dom, long), 5001);
+  });
+
+  it('text hidden at load is extracted once when it is shown', async () => {
+    const { dom, fetchMock } = await makeDom({
+      bodyHtml: '<div id="box" style="display:none"><p>Accordion body</p></div><p>Shown phrase</p>',
+    });
+    await flush(900);
+    expect(extractedTexts(fetchMock)).not.toContain('Accordion body');
+
+    const box = dom.window.document.getElementById('box') as HTMLElement;
+    box.style.display = 'block';
+    await flush(900);
+    box.className = 'open';
+    await flush(900);
+
+    expect(extractedTexts(fetchMock).filter((t) => t === 'Accordion body')).toHaveLength(1);
   });
 });
