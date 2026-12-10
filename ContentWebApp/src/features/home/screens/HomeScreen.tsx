@@ -9,6 +9,7 @@ import { AttentionSection } from '../components/AttentionSection';
 import { RecentContentSection } from '../components/RecentContentSection';
 import { PageTitle } from '@shared/components/PageTitle';
 import { useRole } from '@features/auth/store/useAuthStore';
+import { isTenantAdmin } from '@shared/utils/jwt';
 
 const tiles = [
   { key: 'create', to: '/create' },
@@ -22,7 +23,7 @@ const tiles = [
 export function HomeScreen() {
   const { t } = useTranslation();
   const jobsState = useJobs();
-  const isTenant = useRole() === 'tenant';
+  const isTenant = isTenantAdmin(useRole());
   const { state: libraryState, content, syncAll, syncingAll } = useLibrary();
   const rows = jobsState.status === 'done' ? jobsState.data : [];
 

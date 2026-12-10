@@ -183,6 +183,53 @@ class TestAssertSameTenant:
         assert_same_tenant(current_user, sub)
 
 
+class TestTenantRoleGates:
+    @pytest.mark.asyncio
+    async def test_require_tenant_allows_tenant_and_co_admin(self):
+        from app.platform.auth.dependencies import require_tenant
+
+        for role in ("tenant", "co_admin"):
+            assert await require_tenant(user={"role": role}) == {"role": role}
+
+    @pytest.mark.asyncio
+    async def test_require_tenant_blocks_school_admin(self):
+        from app.platform.auth.dependencies import require_tenant
+        from app.platform.error_handling import ForbiddenError
+
+        with pytest.raises(ForbiddenError):
+            await require_tenant(user={"role": "school_admin"})
+
+    @pytest.mark.asyncio
+    async def test_require_tenant_owner_blocks_co_admin(self):
+        from app.platform.auth.dependencies import require_tenant_owner
+        from app.platform.error_handling import ForbiddenError
+
+        assert await require_tenant_owner(user={"role": "tenant"}) == {"role": "tenant"}
+        with pytest.raises(ForbiddenError):
+            await require_tenant_owner(user={"role": "co_admin"})
+
+
+class TestCallerTenantId:
+    def test_tenant_uses_own_sub(self):
+        from app.platform.authz.tenant_scope import caller_tenant_id
+
+        sub = str(ObjectId())
+        assert caller_tenant_id({"sub": sub, "role": "tenant", "tenant_id": sub}) == sub
+
+    def test_tenant_token_without_claim_uses_sub(self):
+        from app.platform.authz.tenant_scope import caller_tenant_id
+
+        sub = str(ObjectId())
+        assert caller_tenant_id({"sub": sub, "role": "tenant"}) == sub
+
+    def test_co_admin_uses_tenant_id_claim(self):
+        from app.platform.authz.tenant_scope import caller_tenant_id
+
+        owner = str(ObjectId())
+        user = {"sub": str(ObjectId()), "role": "co_admin", "tenant_id": owner}
+        assert caller_tenant_id(user) == owner
+
+
 # ---------------------------------------------------------------------------
 # get_participants auth enforcement test
 # ---------------------------------------------------------------------------

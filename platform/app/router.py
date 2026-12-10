@@ -14,6 +14,7 @@ from app.controllers import (
     auth_controller,
     call_controller,
     class_controller,
+    co_admin_controller,
     # Calls (split from call_controller)
     conference_controller,
     # Content
@@ -58,6 +59,7 @@ api_router.include_router(auth_controller.router)
 api_router.include_router(teacher_auth_controller.router)
 api_router.include_router(tenant_auth_controller.router)
 api_router.include_router(volunteer_controller.router)
+api_router.include_router(co_admin_controller.router)
 api_router.include_router(school_admin_auth_controller.router)
 api_router.include_router(token_controller.router)
 

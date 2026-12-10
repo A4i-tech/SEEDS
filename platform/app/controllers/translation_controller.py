@@ -19,6 +19,7 @@ from app.models.responses.translation import (
     TranslationVersionResponse,
 )
 from app.platform.auth.dependencies import require_tenant, require_translation_reviewer
+from app.platform.authz.tenant_scope import caller_tenant_id
 from app.platform.security import limiter
 from app.services.analytics_service import AnalyticsService, get_analytics_service
 from app.services.translation_service import TranslationService, get_translation_service
@@ -26,10 +27,6 @@ from app.services.translation_service import TranslationService, get_translation
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/translations", tags=["Translations"])
-
-
-def _tenant_id(user: dict[str, Any]) -> str:
-    return user["sub"]
 
 
 @router.post("/extract", summary="Submit extracted DOM text for translation", status_code=202)
@@ -72,7 +69,7 @@ async def generate_translations(
     service: TranslationService = Depends(get_translation_service),
     user: dict[str, Any] = Depends(require_tenant),
 ) -> dict[str, str]:
-    return await service.generate_for_review(site_id, _tenant_id(user), route, lang)
+    return await service.generate_for_review(site_id, caller_tenant_id(user), route, lang)
 
 
 def _reviewer_id(user: dict[str, Any]) -> str:
@@ -85,7 +82,7 @@ async def get_analytics_summary(
     service: AnalyticsService = Depends(get_analytics_service),
     user: dict[str, Any] = Depends(require_tenant),
 ) -> dict[str, int]:
-    return await service.get_summary(site_id, _tenant_id(user))
+    return await service.get_summary(site_id, caller_tenant_id(user))
 
 
 @router.get(
@@ -102,7 +99,7 @@ async def list_translations(
     user: dict[str, Any] = Depends(require_translation_reviewer),
 ) -> list[TranslationResponse]:
     docs = await service.list_translations(
-        site_id, _tenant_id(user), route, status, low_confidence_only=low_confidence
+        site_id, caller_tenant_id(user), route, status, low_confidence_only=low_confidence
     )
     return [TranslationResponse.from_doc(doc) for doc in docs]
 
@@ -113,7 +110,7 @@ async def list_pages(
     service: TranslationService = Depends(get_translation_service),
     user: dict[str, Any] = Depends(require_translation_reviewer),
 ) -> list[str]:
-    return await service.list_routes(site_id, _tenant_id(user))
+    return await service.list_routes(site_id, caller_tenant_id(user))
 
 
 @router.post(
@@ -127,7 +124,7 @@ async def bulk_approve_translations(
     user: dict[str, Any] = Depends(require_translation_reviewer),
 ) -> dict[str, int]:
     return await service.bulk_approve_pending(
-        site_id, _tenant_id(user), _reviewer_id(user), route=body.route, lang=body.lang
+        site_id, caller_tenant_id(user), _reviewer_id(user), route=body.route, lang=body.lang
     )
 
 
@@ -146,7 +143,7 @@ async def get_audit_trail(
     user: dict[str, Any] = Depends(require_translation_reviewer),
 ) -> list[AuditEntryResponse]:
     entries = await service.get_audit_trail(
-        site_id, _tenant_id(user), route=route, key=key, action=action, limit=limit
+        site_id, caller_tenant_id(user), route=route, key=key, action=action, limit=limit
     )
     return [AuditEntryResponse.from_doc(entry) for entry in entries]
 
@@ -161,7 +158,7 @@ async def list_rules(
     service: TranslationService = Depends(get_translation_service),
     user: dict[str, Any] = Depends(require_translation_reviewer),
 ) -> list[RuleResponse]:
-    rules = await service.list_rules(site_id, _tenant_id(user))
+    rules = await service.list_rules(site_id, caller_tenant_id(user))
     return [RuleResponse.from_doc(rule) for rule in rules]
 
 
@@ -177,7 +174,7 @@ async def add_rule(
     service: TranslationService = Depends(get_translation_service),
     user: dict[str, Any] = Depends(require_translation_reviewer),
 ) -> RuleResponse:
-    rule = await service.add_rule(site_id, _tenant_id(user), body.model_dump(), _reviewer_id(user))
+    rule = await service.add_rule(site_id, caller_tenant_id(user), body.model_dump(), _reviewer_id(user))
     return RuleResponse.from_doc(rule)
 
 
@@ -192,7 +189,7 @@ async def update_rule(
     service: TranslationService = Depends(get_translation_service),
     user: dict[str, Any] = Depends(require_translation_reviewer),
 ) -> RuleResponse:
-    rule = await service.update_rule(rule_id, _tenant_id(user), body.model_dump(), _reviewer_id(user))
+    rule = await service.update_rule(rule_id, caller_tenant_id(user), body.model_dump(), _reviewer_id(user))
     return RuleResponse.from_doc(rule)
 
 
@@ -202,7 +199,7 @@ async def delete_rule(
     service: TranslationService = Depends(get_translation_service),
     user: dict[str, Any] = Depends(require_translation_reviewer),
 ) -> None:
-    await service.delete_rule(rule_id, _tenant_id(user), _reviewer_id(user))
+    await service.delete_rule(rule_id, caller_tenant_id(user), _reviewer_id(user))
 
 
 @router.get(
@@ -215,7 +212,7 @@ async def get_version_history(
     service: TranslationService = Depends(get_translation_service),
     user: dict[str, Any] = Depends(require_translation_reviewer),
 ) -> list[TranslationVersionResponse]:
-    history = await service.get_version_history(translation_id, _tenant_id(user))
+    history = await service.get_version_history(translation_id, caller_tenant_id(user))
     return [TranslationVersionResponse.from_doc(doc) for doc in history]
 
 
@@ -229,7 +226,7 @@ async def get_translation(
     service: TranslationService = Depends(get_translation_service),
     user: dict[str, Any] = Depends(require_translation_reviewer),
 ) -> TranslationResponse:
-    doc = await service.get_translation(translation_id, _tenant_id(user))
+    doc = await service.get_translation(translation_id, caller_tenant_id(user))
     return TranslationResponse.from_doc(doc)
 
 
@@ -245,7 +242,7 @@ async def update_translation(
     user: dict[str, Any] = Depends(require_translation_reviewer),
 ) -> TranslationResponse:
     doc = await service.update_translation(
-        translation_id, _tenant_id(user), body.lang, body.text, editor=_reviewer_id(user)
+        translation_id, caller_tenant_id(user), body.lang, body.text, editor=_reviewer_id(user)
     )
     return TranslationResponse.from_doc(doc)
 
@@ -261,7 +258,7 @@ async def approve_translation(
     service: TranslationService = Depends(get_translation_service),
     user: dict[str, Any] = Depends(require_translation_reviewer),
 ) -> TranslationResponse:
-    doc = await service.approve_translation(translation_id, _tenant_id(user), body.lang, _reviewer_id(user))
+    doc = await service.approve_translation(translation_id, caller_tenant_id(user), body.lang, _reviewer_id(user))
     return TranslationResponse.from_doc(doc)
 
 
@@ -277,6 +274,6 @@ async def reject_translation(
     user: dict[str, Any] = Depends(require_translation_reviewer),
 ) -> TranslationResponse:
     doc = await service.reject_translation(
-        translation_id, _tenant_id(user), body.lang, _reviewer_id(user), body.reason
+        translation_id, caller_tenant_id(user), body.lang, _reviewer_id(user), body.reason
     )
     return TranslationResponse.from_doc(doc)
