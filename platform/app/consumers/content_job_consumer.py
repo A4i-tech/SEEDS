@@ -75,6 +75,7 @@ from pathlib import Path
 
 from pymongo.asynchronous.database import AsyncDatabase
 
+from app.providers.blob_storage import INPUT_CONTAINER, OUTPUT_CONTAINER
 from app.repositories.content_job_repository import ContentJobRepository
 from app.repositories.content_repository import ContentRepository
 
@@ -218,7 +219,7 @@ async def _process_audio_item(
     output_path = _make_temp_output_path(content_id)
 
     try:
-        # Download input
+        await blob_provider.check_upload(audio_url)
         logger.info("content_job: downloading audio %s", audio_url)
         await blob_provider.download_from_url_to_file(audio_url, Path(input_path))
         if not os.path.getsize(input_path):
@@ -238,12 +239,24 @@ async def _process_audio_item(
         container, blob_path = _parse_blob_url_simple(audio_url)
         wav_blob_name = blob_path.rsplit(".", 1)[0] + ".wav" if "." in blob_path else blob_path + ".wav"
         with open(output_path, "rb") as fh:
-            new_url = await blob_provider.upload_file("output-container", wav_blob_name, fh, "audio/wav")
+            new_url = await blob_provider.upload_file(OUTPUT_CONTAINER, wav_blob_name, fh, "audio/wav")
 
         return new_url, duration
 
     finally:
         _cleanup_temp_files(input_path, output_path)
+
+
+async def _copy_text_file(file_url: str, tenant_id: str, content_id: str, blob_provider) -> str:
+    """Copy the uploaded text file to a tenant path in the output container and return its URL."""
+    await blob_provider.check_upload(file_url)
+    _, blob_path = _parse_blob_url_simple(file_url)
+    return await blob_provider.upload_file(
+        OUTPUT_CONTAINER,
+        f"{tenant_id}/{content_id}/{blob_path.rsplit('/', 1)[-1]}",
+        await blob_provider.download_from_url(file_url),
+        "text/plain",
+    )
 
 
 async def _extract_duration(wav_path: str) -> float | None:
@@ -381,6 +394,12 @@ async def _process_audio_content_job(
 
             content_doc["audio_content"] = updated_audio
 
+            file_url = content_doc.get("file_url", "")
+            if file_url.lower().endswith(".txt") and _parse_blob_url_simple(file_url)[0] == INPUT_CONTAINER:
+                content_doc["file_url"] = await _copy_text_file(file_url, str(content_doc["tenant_id"]), str(content_id), blob_provider)
+            elif file_url.lower().endswith((".mp3", ".wav")) and updated_audio:
+                content_doc["file_url"] = updated_audio[0]["audio_url"]
+
             # TTS for pull-model content
             if content_doc.get("is_pull_model"):
                 await _process_tts_for_content(content_doc, blob_provider)
@@ -390,6 +409,8 @@ async def _process_audio_content_job(
                 "audio_content": content_doc["audio_content"],
                 "is_processed": True,
             }
+            if "file_url" in content_doc:
+                update_fields["file_url"] = content_doc["file_url"]
             if "title" in content_doc:
                 update_fields["title"] = content_doc["title"]
             if "theme" in content_doc:

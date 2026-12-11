@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useRole } from '@features/auth/store/useAuthStore';
+import { isTenantAdmin } from '@shared/utils/jwt';
 import { getSchoolDashboard, getTenantDashboard, postAnalytics } from '../api/analytics';
 import { toApiState } from '@shared/utils/apiState';
 import type { AnalyticsRole } from '../types/analytics.types';
@@ -13,7 +14,8 @@ export type { CallSummary, ConferenceSummary, CountBin, DateRow, RecentConferenc
 export { formatClock } from '../utils/analyticsSummary';
 
 export function useAnalyticsRole(): AnalyticsRole | '' {
-  const parsed = analyticsRoleSchema.safeParse(useRole());
+  const role = useRole();
+  const parsed = analyticsRoleSchema.safeParse(isTenantAdmin(role) ? 'tenant' : role);
   if (!parsed.success) return '';
   return parsed.data;
 }
