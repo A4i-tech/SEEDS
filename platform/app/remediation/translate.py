@@ -72,6 +72,7 @@ async def run_translation(
             PIPELINE_PATH, remediated_path, work,
             {"source_language": source, "target_language": target_language},
             timeout=TRANSLATION_TIMEOUT_SECONDS,
+            job_id=job_id,
         )
 
         translated_text = str((ctx_data.get("metadata") or {}).get("translated_text") or "")

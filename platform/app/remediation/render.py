@@ -19,6 +19,7 @@ import pypdf
 from PIL import Image
 
 from app.models.remediation_job import ArtifactName, artifact_filename
+from app.remediation.review_compare import compare_pages
 
 logger = logging.getLogger(__name__)
 
@@ -494,6 +495,8 @@ def _build_remediated_body(corpus: _Corpus, remediation_records: list[dict[str, 
                     "needs_check": True,
                 })
             blocks = [b for b in blocks if b.get("type") == "figure"]
+        else:
+            corpus.unresolved_records.extend(compare_pages(raw_by_page[page_num], blocks, page_num))
         for block in blocks:
             builder.render_block(page_num, block)
         builder.emit_page_figures(page_num)
