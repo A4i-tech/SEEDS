@@ -7,17 +7,19 @@ import { SchoolListScreen } from './SchoolListScreen';
 import { StudentListScreen } from './StudentListScreen';
 import { TeacherListScreen } from './TeacherListScreen';
 import { VolunteerScreen } from './VolunteerScreen';
+import { CoAdminScreen } from './CoAdminScreen';
 import { PageTitle } from '@shared/components/PageTitle';
 
 const SECTIONS_BY_ROLE = {
-  tenant: ['schools', 'volunteers'],
+  tenant: ['schools', 'volunteers', 'coAdmins'],
+  co_admin: ['schools', 'volunteers'],
   school_admin: ['teachers', 'students'],
 } as const;
 
 export function RegistrationScreen() {
   const { t } = useTranslation();
   const role = useRole();
-  const sections: readonly Section[] = role === 'tenant' ? SECTIONS_BY_ROLE.tenant : SECTIONS_BY_ROLE.school_admin;
+  const sections: readonly Section[] = role === 'tenant' || role === 'co_admin' ? SECTIONS_BY_ROLE[role] : SECTIONS_BY_ROLE.school_admin;
   const [section, setSection] = useState<Section>(sections[0]);
 
   return (
@@ -29,6 +31,7 @@ export function RegistrationScreen() {
       {section === 'teachers' && <TeacherListScreen />}
       {section === 'students' && <StudentListScreen />}
       {section === 'volunteers' && <VolunteerScreen />}
+      {section === 'coAdmins' && <CoAdminScreen />}
     </Stack>
   );
 }

@@ -45,6 +45,7 @@ const contentBaseResponseSchema = z.object({
 const audioContentSchema = contentBaseResponseSchema.extend({
   type: z.enum(experiences),
   audio_content: z.array(audioTrackResponseSchema).default([]),
+  file_url: text,
   is_processed: z.boolean().default(false),
   primary_audio_url: text,
   version: text,
@@ -106,6 +107,7 @@ export type QuizCreate = z.infer<typeof quizCreateSchema>;
   theme: titleTextSchema.optional(),
   description: z.string().optional(),
   audio_content: z.array(audioTrackSchema).optional(),
+  file_url: z.string().optional(),
   is_pull_model: z.boolean().optional(),
   is_teacher_app: z.boolean().optional(),
 });
@@ -120,6 +122,7 @@ export const contentUpdateSchema = z.object({
   type: z.string().optional(),
   language: z.string().optional(),
   audio_content: z.array(audioTrackSchema).optional(),
+  file_url: z.string().optional(),
   is_pull_model: z.boolean().optional(),
   is_teacher_app: z.boolean().optional(),
 });
