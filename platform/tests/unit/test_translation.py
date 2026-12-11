@@ -430,6 +430,51 @@ async def bound_service(mock_db, fake_provider):
     return TranslationService(mock_db, lambda: fake_provider)
 
 
+async def test_extract_items_stores_every_item_across_routes(bound_service):
+    await bound_service.extract_items(
+        "site1",
+        [
+            {"key": "t1", "text": "Hello", "route": "/a", "source_lang": "en"},
+            {"key": "t2", "text": "World", "route": "/a"},
+            {"key": "t1", "text": "Hello", "route": "/b"},
+        ],
+    )
+
+    docs_a = await bound_service._repo.find_by_route("site1", "/a")
+    docs_b = await bound_service._repo.find_by_route("site1", "/b")
+
+    assert sorted((d["key"], d["source_text"], d["source_lang"]) for d in docs_a) == [
+        ("t1", "Hello", "en"),
+        ("t2", "World", "en"),
+    ]
+    assert [(d["key"], d["source_text"]) for d in docs_b] == [("t1", "Hello")]
+
+
+async def test_extract_items_keeps_existing_docs_and_translations(bound_service):
+    repo = bound_service._repo
+    await repo.upsert_source("site1", "/a", "t1", "en", "Hello")
+    await repo.save_translation("site1", "/a", "t1", "hi", "Namaste", "AzureTranslationProvider")
+
+    await bound_service.extract_items(
+        "site1",
+        [
+            {"key": "t1", "text": "Changed", "route": "/a"},
+            {"key": "t2", "text": "World", "route": "/a"},
+        ],
+    )
+
+    docs = {d["key"]: d for d in await repo.find_by_route("site1", "/a")}
+    assert docs["t1"]["source_text"] == "Hello"
+    assert docs["t1"]["translations"]["hi"]["text"] == "Namaste"
+    assert docs["t2"]["source_text"] == "World"
+
+
+async def test_extract_items_with_no_items_is_a_noop(bound_service):
+    await bound_service.extract_items("site1", [])
+
+    assert await bound_service._repo.find_by_route("site1", "/a") == []
+
+
 async def test_extract_items_for_review_succeeds_with_no_origin_or_referer(bound_service):
     await bound_service.extract_items_for_review(
         "site1",

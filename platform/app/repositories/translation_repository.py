@@ -55,6 +55,31 @@ class TranslationRepository(BaseRepository):
             upsert=True,
         )
 
+    async def upsert_sources(self, site_id: str, items: list[dict[str, Any]]) -> None:
+        if not items:
+            return
+        now = datetime.now(UTC)
+        ops = [
+            UpdateOne(
+                {"site_id": site_id, "route": item["route"], "key": item["key"]},
+                {
+                    "$setOnInsert": {
+                        "site_id": site_id,
+                        "route": item["route"],
+                        "key": item["key"],
+                        "source_lang": item.get("source_lang", "en"),
+                        "source_text": item["text"],
+                        "translations": {},
+                        "created_at": now,
+                        "updated_at": now,
+                    }
+                },
+                upsert=True,
+            )
+            for item in items
+        ]
+        await self._col.bulk_write(ops, ordered=False)
+
     async def find_by_route(self, site_id: str, route: str) -> list[dict[str, Any]]:
         return await self._col.find({"site_id": site_id, "route": route}).to_list(length=None)
 

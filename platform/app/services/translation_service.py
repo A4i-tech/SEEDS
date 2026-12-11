@@ -138,25 +138,11 @@ class TranslationService:
         items: list[dict[str, Any]],
     ) -> None:
         await self._ensure_site_active(site_id)
-        for item in items:
-            await self._repo.upsert_source(
-                site_id=site_id,
-                route=item["route"],
-                key=item["key"],
-                source_lang=item.get("source_lang", "en"),
-                text=item["text"],
-            )
+        await self._repo.upsert_sources(site_id, items)
 
     async def extract_items_for_review(self, site_id: str, items: list[dict[str, Any]]) -> None:
         await self._ensure_site_active(site_id)
-        for item in items:
-            await self._repo.upsert_source(
-                site_id=site_id,
-                route=item["route"],
-                key=item["key"],
-                source_lang=item.get("source_lang", "en"),
-                text=item["text"],
-            )
+        await self._repo.upsert_sources(site_id, items)
 
     async def _persist_translation(
         self, site_id: str, route: str, doc: dict[str, Any], lang: str,
