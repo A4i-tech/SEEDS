@@ -78,6 +78,7 @@ from pymongo.asynchronous.database import AsyncDatabase
 from app.providers.blob_storage import INPUT_CONTAINER, OUTPUT_CONTAINER
 from app.repositories.content_job_repository import ContentJobRepository
 from app.repositories.content_repository import ContentRepository
+from app.services.fsm.instantiation.speed_control import SUPPORTED_SPEEDS
 
 logger = logging.getLogger(__name__)
 
@@ -154,6 +155,57 @@ async def _transcode_to_wav(input_path: str, output_path: str) -> None:
     logger.info("ffmpeg: completed %s", output_path)
 
 
+async def _apply_atempo(input_path: str, output_path: str, speed: float, content_id: str) -> None:
+    _validate_temp_path(input_path)
+    _validate_temp_path(output_path)
+    cmd = ["ffmpeg", "-nostdin", "-y", "-i", input_path, "-filter:a", f"atempo={speed}", output_path]
+
+    logger.info("ffmpeg: generating speed variant %sx for content_id=%s", speed, content_id)
+
+    proc = await asyncio.create_subprocess_exec(  # nosec B603 — list form, no shell=True
+        *cmd,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    try:
+        stdout, stderr = await asyncio.wait_for(
+            proc.communicate(), timeout=FFMPEG_TIMEOUT_SECONDS
+        )
+    except TimeoutError as exc:
+        proc.kill()
+        await proc.wait()
+        raise subprocess.TimeoutExpired(cmd, FFMPEG_TIMEOUT_SECONDS) from exc
+    except asyncio.CancelledError:
+        proc.kill()
+        await proc.wait()
+        raise
+
+    if proc.returncode != 0:
+        raise subprocess.CalledProcessError(proc.returncode, cmd, output=stdout, stderr=stderr)
+
+
+async def _generate_speed_variants(input_path: str, content_id: str) -> dict[float, str]:
+    variants: dict[float, str] = {}
+    try:
+        for speed in SUPPORTED_SPEEDS:
+            if speed == 1.0:
+                continue
+            variants[speed] = _make_temp_output_path(content_id)
+            try:
+                await _apply_atempo(input_path, variants[speed], speed, content_id)
+            except Exception as exc:  # noqa: BLE001
+                _cleanup_temp_files(variants.pop(speed))
+                logger.warning(
+                    "content_job: failed to generate %sx speed variant for content_id=%s — %s: %s",
+                    speed, content_id, type(exc).__name__, exc,
+                    exc_info=exc,
+                )
+    except BaseException:
+        _cleanup_temp_files(*variants.values())
+        raise
+    return variants
+
+
 # ---------------------------------------------------------------------------
 # Temp file helpers
 # ---------------------------------------------------------------------------
@@ -205,6 +257,15 @@ def _parse_blob_url_simple(blob_url: str) -> tuple[str, str]:
     return parts[0], "/".join(parts[1:])
 
 
+def _variant_blob_name(base_blob_name: str, speed: float) -> str:
+    if speed == 1.0:
+        return base_blob_name
+    if "." in base_blob_name:
+        stem, ext = base_blob_name.rsplit(".", 1)
+        return f"{stem}__speed_{speed}.{ext}"
+    return f"{base_blob_name}__speed_{speed}"
+
+
 async def _process_audio_item(
     audio_url: str,
     content_id: str,
@@ -240,6 +301,19 @@ async def _process_audio_item(
         wav_blob_name = blob_path.rsplit(".", 1)[0] + ".wav" if "." in blob_path else blob_path + ".wav"
         with open(output_path, "rb") as fh:
             new_url = await blob_provider.upload_file(OUTPUT_CONTAINER, wav_blob_name, fh, "audio/wav")
+
+        # Pitch-preserving speed variants (see #577)
+        variants = await _generate_speed_variants(output_path, content_id)
+        try:
+            for speed, variant_path in variants.items():
+                variant_blob_name = _variant_blob_name(wav_blob_name, speed)
+                try:
+                    with open(variant_path, "rb") as fh:
+                        await blob_provider.upload_file("output-container", variant_blob_name, fh, "audio/wav")
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("content_job: %sx variant upload failed content_id=%s — %s", speed, content_id, exc)
+        finally:
+            _cleanup_temp_files(*variants.values())
 
         return new_url, duration
 
