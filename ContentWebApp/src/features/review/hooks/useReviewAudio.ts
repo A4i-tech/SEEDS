@@ -10,7 +10,7 @@ import { reviewKeys, updateReviewContent } from '../api/review';
 import { notifyApiError } from '@shared/utils/notifyApiError';
 
 function audioUrlOf(item: ContentItem): string {
-  if (item.type === 'quiz') return '';
+  if (item.type === 'quiz' || item.file_url.toLowerCase().endsWith('.txt')) return '';
   return item.audio_content[0].audio_url;
 }
 

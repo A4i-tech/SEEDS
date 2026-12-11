@@ -5,6 +5,7 @@ import { meSchema, type Me } from '../types/account.types';
 
 const rolePaths: Record<Exclude<Role, typeof volunteerRole>, string> = {
   tenant: '/tenant',
+  co_admin: '/tenant',
   school_admin: '/school/admin',
   content_creator: '/teacher',
 };

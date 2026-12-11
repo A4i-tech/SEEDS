@@ -7,6 +7,7 @@ import { DataTable } from '@shared/components/DataTable';
 import { StatusBadge } from '@shared/components/StatusBadge';
 import { LoadError } from '@shared/components/LoadError';
 import { useRole } from '@features/auth/store/useAuthStore';
+import { isTenantAdmin } from '@shared/utils/jwt';
 import { useVolunteers } from '@features/registration/hooks/useVolunteers';
 import { BookActions } from '../components/BookActions';
 import { BookStageCell, BookTitleCell, ChapterTitleCell } from '../components/BookCells';
@@ -52,7 +53,7 @@ export function JobsScreen() {
   const { t } = useTranslation();
   const state = useJobs();
   const role = useRole();
-  const { volunteers } = useVolunteers(role === 'tenant');
+  const { volunteers } = useVolunteers(isTenantAdmin(role));
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<(typeof typeOptions)[number]>('all');
   const [statusFilter, setStatusFilter] = useState<(typeof statusOptions)[number]>('all');
@@ -100,7 +101,7 @@ export function JobsScreen() {
         return row.job.remediation ? <StageProgress job={row.job.remediation} /> : null;
       },
     },
-    ...(role === 'tenant'
+    ...(isTenantAdmin(role)
       ? [
           {
             key: 'assignee',
@@ -135,7 +136,7 @@ export function JobsScreen() {
         );
       },
     },
-    ...(role === 'tenant'
+    ...(isTenantAdmin(role)
       ? [
           {
             key: 'accuracy',

@@ -250,6 +250,7 @@ async def test_content_job_consumer_process_audio(mock_db):
 
     # Mock blob provider
     mock_blob = MagicMock()
+    mock_blob.check_upload = AsyncMock()
     async def _fake_download(url, path):
         with open(path, "wb") as fh:
             return fh.write(b"fake_audio_data_12345")
@@ -317,6 +318,7 @@ async def test_content_job_dead_letter_on_failure(mock_db):
 
     # Mock blob provider to always fail
     mock_blob = MagicMock()
+    mock_blob.check_upload = AsyncMock()
     mock_blob.download_from_url_to_file = AsyncMock(side_effect=RuntimeError("Corrupt input: download failed"))
 
     from app.consumers.content_job_consumer import _process_audio_content_job

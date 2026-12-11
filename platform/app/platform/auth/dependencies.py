@@ -17,6 +17,7 @@ from fastapi import Cookie, Depends, Request, Response
 from fastapi.security import OAuth2PasswordBearer
 from pymongo.asynchronous.database import AsyncDatabase
 
+from app.models.user import UserRole
 from app.platform.auth.jwt import parse_expires_delta, verify_token
 from app.platform.auth.providers.firebase_provider import verify_firebase_token
 from app.platform.database import get_database
@@ -156,7 +157,8 @@ def require_role(*roles: str):
 
 # Convenience aliases kept for backward compatibility with existing Depends() callsites.
 require_teacher = require_role("teacher")
-require_tenant = require_role("tenant")
+require_tenant = require_role("tenant", "co_admin")
+require_tenant_owner = require_role("tenant")
 require_translation_reviewer = require_tenant
 
 
@@ -216,3 +218,19 @@ def _get_client_ip(request: Request) -> str:
     if request.client:
         return request.client.host
     return ""
+
+
+_CONTENT_WRITE_ROLES = frozenset({
+    UserRole.TENANT.value,
+    UserRole.CO_ADMIN.value,
+    UserRole.SCHOOL_ADMIN.value,
+    UserRole.CONTENT_CREATOR.value,
+})
+
+
+async def require_content_write(
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    if user.get("role") not in _CONTENT_WRITE_ROLES:
+        raise ForbiddenError("insufficient role for content write")
+    return user
