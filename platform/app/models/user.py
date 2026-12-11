@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from bson import ObjectId
 from pydantic import BaseModel, ConfigDict, Field
@@ -52,6 +52,16 @@ class UserRole(StrEnum):
     TEXTBOOK_REMEDIATION_VOLUNTEER = "textbook_remediation_volunteer"
 
 
+class TimetableSlot(BaseModel):
+    dayOfWeek: int = Field(ge=1, le=7)
+    period: int = Field(ge=1)
+    fromTime: str
+    toTime: str
+    grade: int
+    section: str
+    subject: str
+
+
 class User(BaseModel):
     """Unified user document stored in the 'users' collection.
 
@@ -82,6 +92,9 @@ class User(BaseModel):
     encryption_salt: str | None = None
     # Flags
     is_active: bool = True
+    timetable: list[TimetableSlot] = Field(default_factory=list)
+    timetableSource: Literal["teacher", "photo", "seed"] | None = None
+    timetableUpdatedAt: datetime | None = None
     # Timestamps
     created_at: datetime | None = None
     updated_at: datetime | None = None
