@@ -58,7 +58,7 @@ describe('useAuthStore', () => {
 
     it('denies a teacher login without storing the token', async () => {
       vi.mocked(login).mockResolvedValue(makeToken({ role: 'teacher', exp: FUTURE }));
-      await expect(useAuthStore.getState().login('id', 'pw')).rejects.toThrow('auth.roleNotAllowed');
+      await expect(useAuthStore.getState().login('id', 'pw')).rejects.toThrow('This account cannot use Content Studio.');
       expect(useAuthStore.getState().token).toBe('');
       expect(useAuthStore.getState().status).not.toBe('authenticated');
     });

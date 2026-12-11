@@ -43,7 +43,7 @@ export const useAuthStore = create<AuthState>((set) => {
 
     login: async (identifier: string, password: string) => {
       const token = await loginRequest(identifier, password);
-      if (!roleSchema.safeParse(decodeJwtPayload(token).role).success) throw new Error(i18n.t('auth.roleNotAllowed'));
+      if (!roleSchema.safeParse(decodeJwtPayload(token).role).success) throw new Error(i18n.t('account.roleNotAllowed'));
       set({ ...actions, ...signedIn(token) }, true);
     },
 
