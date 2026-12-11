@@ -13,7 +13,7 @@ on:
 jobs:
   test:
     name: test (${{ matrix.service.name }}, ${{ matrix.service.context }}, ${{ matrix.service.lang }})
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
     strategy:
       matrix:
         service:
