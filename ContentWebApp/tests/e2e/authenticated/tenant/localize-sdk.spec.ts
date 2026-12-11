@@ -6,7 +6,6 @@ import { login } from '../../helpers';
 const SOURCE_HEADING = 'Welcome to our school';
 const FIXTURE_ROUTE = '/e2e-sdk-test-page.html';
 const FIXTURE_PATH = path.join(import.meta.dirname, '..', '..', 'fixtures', 'files', 'e2e-sdk-test-page.html');
-const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1']);
 
 function isScopedPost(response: Response, pathname: string, siteId: string, lang?: string): boolean {
   const url = new URL(response.url());
@@ -38,7 +37,7 @@ async function injectSnippet(page: Page, snippetTag: string): Promise<void> {
     if (!script) return `snippet produced no <script> element: ${tag}`;
     const live = document.createElement('script');
     for (const { name, value } of Array.from(script.attributes)) live.setAttribute(name, value);
-    live.src = script.getAttribute('src') ?? '';
+    live.src = script.getAttribute('src')!;
     document.body.appendChild(live);
     return null;
   }, snippetTag);
@@ -74,9 +73,7 @@ test('TC-LOC-002 registered site serves extracted and approved French content th
   test.setTimeout(360000);
   const domain = `e2e-sdk-${uniqueId()}.example`;
   const fixtureUrl = `${baseURL}${FIXTURE_ROUTE}`;
-  if (!LOCAL_HOSTNAMES.has(new URL(fixtureUrl).hostname)) {
-    await page.route(fixtureUrl, (route) => route.fulfill({ path: FIXTURE_PATH, contentType: 'text/html' }));
-  }
+  await page.route(fixtureUrl, (route) => route.fulfill({ path: FIXTURE_PATH, contentType: 'text/html' }));
 
   await login(page, PERSONAS.tenant.identifier, PERSONAS.tenant.password);
 

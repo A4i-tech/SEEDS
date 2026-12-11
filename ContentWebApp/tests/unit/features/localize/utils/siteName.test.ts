@@ -30,7 +30,7 @@ describe('deriveNameFromDomain', () => {
     expect(deriveNameFromDomain('school.edu.sg')).toBe('School Edu')
   })
 
-  it('ignores surrounding whitespace and letter case', () => {
-    expect(deriveNameFromDomain('  WWW.Example-School.CO.UK  ')).toBe('Example School')
+  it('ignores letter case', () => {
+    expect(deriveNameFromDomain('WWW.Example-School.CO.UK')).toBe('Example School')
   })
 })

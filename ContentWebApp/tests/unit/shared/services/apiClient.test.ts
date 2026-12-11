@@ -192,19 +192,6 @@ describe('apiClient', () => {
     await pending;
   });
 
-  it('reports a default-timeout expiry as a timed-out ApiError', async () => {
-    vi.useFakeTimers();
-    fetchMock.mockImplementation(
-      (_url: string, { signal }: { signal: AbortSignal }) =>
-        new Promise((_, reject) => {
-          signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
-        }),
-    );
-    const pending = expect(apiClient.get('/x')).rejects.toBeInstanceOf(ApiError);
-    await vi.advanceTimersByTimeAsync(60000);
-    await pending;
-  });
-
   it('passes through an abort that was not caused by its own timeout', async () => {
     vi.useFakeTimers();
     const abort = Object.assign(new Error('aborted'), { name: 'AbortError' });
@@ -217,13 +204,19 @@ describe('apiClient', () => {
     let signal: AbortSignal;
     fetchMock.mockImplementation((_url: string, init: { signal: AbortSignal }) => {
       signal = init.signal;
-      return new Promise(() => {});
+      return new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+      });
     });
-    void apiClient.get('/x');
+    const pending = expect(apiClient.get('/x')).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 0,
+      message: 'Request timed out',
+    });
     await vi.advanceTimersByTimeAsync(59999);
     expect(signal!.aborted).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
-    expect(signal!.aborted).toBe(true);
+    await pending;
   });
 
   it('lets other error statuses reach the caller', async () => {
