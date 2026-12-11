@@ -88,7 +88,6 @@ export async function expectRowAbsentOnAllPages(page: Page, row: Locator, maxPag
 }
 
 const TEST_AUDIO_PATH = path.join(import.meta.dirname, 'fixtures', 'files', 'test-audio.mp3');
-export const TEST_TEXT_PATH = path.join(import.meta.dirname, 'fixtures', 'files', 'test-notes.txt');
 
 const EXPERIENCE_OPTIONS: Record<string, RegExp> = {
   Story: /story/i,

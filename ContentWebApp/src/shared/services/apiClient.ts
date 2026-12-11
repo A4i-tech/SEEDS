@@ -26,6 +26,7 @@ export function authHeaders(): Record<string, string> {
   params?: Record<string, string | number | boolean>;
   timeoutMs?: number;
   credentials?: RequestCredentials;
+  headers?: Record<string, string>;
 }
 
 const DEFAULT_TIMEOUT_MS = 60000;
@@ -161,8 +162,8 @@ async function request<T>(
   body?: unknown,
   options: RequestOptions = {},
 ): Promise<{ data: T }> {
-  const { params, timeoutMs = DEFAULT_TIMEOUT_MS, credentials } = options;
-  const init: RequestInit = { method, headers: authHeaders(), credentials };
+  const { params, timeoutMs = DEFAULT_TIMEOUT_MS, credentials, headers } = options;
+  const init: RequestInit = { method, headers: { ...authHeaders(), ...headers }, credentials };
   if (body !== undefined) {
     init.headers = { ...init.headers, 'Content-Type': 'application/json' };
     init.body = JSON.stringify(body);

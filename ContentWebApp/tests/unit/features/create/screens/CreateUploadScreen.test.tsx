@@ -39,19 +39,19 @@ function fillValidForm({ fileName = 'clip.mp3', mime = 'audio/mpeg' }: { fileNam
   return { input }
 }
 
-describe('CreateUploadScreen mp3 guard', () => {
+describe('CreateUploadScreen file guard', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     useAuthStore.setState({ status: 'authenticated', role: 'tenant' })
   })
 
-  it('rejects a non-mp3 file with a field error and never uploads', async () => {
+  it('rejects a file that is neither mp3 nor txt with a field error and never uploads', async () => {
     renderWithProviders(<CreateUploadScreen />)
     await selectOption('Experience type', 'Story')
     await selectOption('Language', 'English')
     fillValidForm({ fileName: 'clip.wav', mime: 'audio/wav' })
     fireEvent.click(screen.getByRole('button', { name: 'Save to Library' }))
-    expect(await screen.findByText('Only .mp3 files are allowed.')).toBeInTheDocument()
+    expect(await screen.findByText('Only .mp3 and .txt files are allowed.')).toBeInTheDocument()
     expect(mutate).not.toHaveBeenCalled()
   })
 
@@ -63,6 +63,16 @@ describe('CreateUploadScreen mp3 guard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save to Library' }))
     await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1))
     expect(mutate.mock.calls[0][0].file.name).toBe('Clip.MP3')
+  })
+
+  it('accepts a .txt file and uploads after confirm', async () => {
+    renderWithProviders(<CreateUploadScreen />)
+    await selectOption('Experience type', 'Story')
+    await selectOption('Language', 'English')
+    fillValidForm({ fileName: 'book.txt', mime: 'text/plain' })
+    fireEvent.click(screen.getByRole('button', { name: 'Save to Library' }))
+    await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1))
+    expect(mutate.mock.calls[0][0].file.name).toBe('book.txt')
   })
 
   it('links back to Create and cancels to /create', () => {
@@ -87,7 +97,7 @@ describe('CreateUploadScreen mp3 guard', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Theme' }), { target: { value: 'Nature' } })
     fireEvent.drop(screen.getByTestId('audio-dropzone'), { dataTransfer: { files: [new File(['x'], 'a.wav')] } })
     fireEvent.click(screen.getByRole('button', { name: 'Save to Library' }))
-    expect(await screen.findByText('Only .mp3 files are allowed.')).toBeInTheDocument()
+    expect(await screen.findByText('Only .mp3 and .txt files are allowed.')).toBeInTheDocument()
     expect(mutate).not.toHaveBeenCalled()
   })
 })

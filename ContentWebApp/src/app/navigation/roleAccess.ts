@@ -1,7 +1,8 @@
-import { adminRoles, roleSchema, volunteerRole, type Role } from '@shared/utils/jwt';
+import { roleSchema, tenantAdminRoles, volunteerRole, type Role } from '@shared/utils/jwt';
 
 const CONTENT_ROLES = roleSchema.options.filter((role) => role !== volunteerRole);
 const WITH_VOLUNTEER: readonly Role[] = [...CONTENT_ROLES, volunteerRole];
+const ADMIN_ROLES: readonly Role[] = [...tenantAdminRoles, 'school_admin'];
 
 const ROLES_BY_SEGMENT: Record<string, readonly Role[]> = {
   library: CONTENT_ROLES,
@@ -10,9 +11,9 @@ const ROLES_BY_SEGMENT: Record<string, readonly Role[]> = {
   create: CONTENT_ROLES,
   'make-accessible': WITH_VOLUNTEER,
   review: WITH_VOLUNTEER,
-  analytics: adminRoles,
-  registration: adminRoles,
-  localize: ['tenant'],
+  analytics: ADMIN_ROLES,
+  registration: ADMIN_ROLES,
+  localize: tenantAdminRoles,
 };
 
 export function canAccess(role: Role, path: string): boolean {
