@@ -357,7 +357,9 @@ async def update_content(
     if result is None:
         raise NotFoundError("Content", str(body.id))
 
-    if is_audio_uploaded and isinstance(result, AudioContent):
+    if isinstance(result, AudioContent) and (
+        is_audio_uploaded or (result.is_pull_model and not (result.title.audio_url and result.theme.audio_url))
+    ):
         result.job_id = await service.enqueue_content_job(result.id)
     return result
 

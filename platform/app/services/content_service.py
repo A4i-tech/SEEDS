@@ -182,6 +182,13 @@ class ContentService:
         body_dict = body.model_dump(exclude_unset=True)
         updates: dict[str, Any] = {k: v for k, v in body_dict.items() if k in allowed}
 
+        stored = await self._content_repo.find_raw_by_id(body.id)
+        for field in ("title", "theme"):
+            for key, value in updates.pop(field, {}).items():
+                updates[f"{field}.{key}"] = value
+            if stored and f"{field}.local" in updates and updates[f"{field}.local"] != stored[field]["local"]:
+                updates[f"{field}.audio_url"] = ""
+
         if is_audio_uploaded:
             if {"file_url", "audio_content"} & body.model_fields_set:
                 updates["file_url"], updates["audio_content"] = await _checked_files(
