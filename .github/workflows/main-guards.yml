@@ -6,7 +6,7 @@ on:
 
 jobs:
   source-guard:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
     steps:
       - name: Only staging or hotfix branches, from this repo, may target main
         env:
@@ -24,7 +24,7 @@ jobs:
           esac
 
   ancestry-gate:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
     steps:
       - uses: actions/checkout@v4
         with:
