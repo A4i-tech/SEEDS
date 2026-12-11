@@ -68,4 +68,10 @@ describe('DraftPage math blocks', () => {
     renderWithProviders(<DraftPage jobId="job-1" pageIndex={0} markdown={'$$a = b$$'} ariaLabel="Draft" onChange={vi.fn()} />)
     expect(screen.getByLabelText('Edit math as text')).toBeTruthy()
   })
+
+  it('renders display math while preserving the raw source', () => {
+    renderWithProviders(<DraftPage jobId="job-1" pageIndex={0} markdown={'$$a = b$$'} ariaLabel="Draft" onChange={vi.fn()} />)
+    expect(screen.getByLabelText('Edit math as text')).toHaveValue('$$a = b$$')
+    expect(document.querySelector('.katex')).toBeTruthy()
+  })
 })
