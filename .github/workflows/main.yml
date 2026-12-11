@@ -116,7 +116,7 @@ jobs:
                       },
                       {
                         "type": "TextBlock",
-                        "text": (if .value.result == "success" then "Built and deployed" else "Failed" end),
+                        "text": (if .value.result == "success" then "Succeeded" else "Failed" end),
                         "size": "Small",
                         "wrap": true,
                         "color": (if .value.result == "success" then "Default" else "Attention" end)

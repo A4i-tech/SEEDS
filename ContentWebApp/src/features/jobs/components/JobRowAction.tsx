@@ -6,6 +6,7 @@ import { openConfirmDialog } from '@shared/components/ConfirmDialog';
 import { DownloadMenu } from '@shared/components/DownloadMenu';
 import { RowActions } from '@shared/components/RowActions';
 import { useRole } from '@features/auth/store/useAuthStore';
+import { isTenantAdmin } from '@shared/utils/jwt';
 import { useDeleteRemediationJob } from '../hooks/useJobs';
 import { JOB_ACTION, flowRoute, type JobRow } from '../types/job.types';
 import { availableDownloads } from '../utils/artifacts';
@@ -45,12 +46,12 @@ export function JobRowAction({ row }: { row: JobRow }) {
         {row.remediation && availableDownloads(row.remediation.artifacts).length > 0 && (
           <DownloadMenu job={row.remediation} row />
         )}
-        {row.remediation && role === 'tenant' && (
+        {row.remediation && isTenantAdmin(role) && (
           <Anchor component="button" type="button" variant="rowAction" onClick={openAssign}>
             {t('jobs.assign')}
           </Anchor>
         )}
-        {row.type === 'make-accessible' && role === 'tenant' && (
+        {row.type === 'make-accessible' && isTenantAdmin(role) && (
           <Anchor component="button" type="button" variant="rowAction" c="red" onClick={confirmRemove}>
             {t('jobs.delete')}
           </Anchor>

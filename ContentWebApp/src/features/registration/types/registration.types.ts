@@ -61,6 +61,10 @@ export const volunteerSchema = z.object({ id: z.string(), name: z.string(), emai
 
 export type Volunteer = z.infer<typeof volunteerSchema>;
 
+export const coAdminSchema = z.object({ id: z.string(), name: z.string(), email: text });
+
+export type CoAdmin = z.infer<typeof coAdminSchema>;
+
 export const teacherUpdateSchema = z.object({
   name: z.string(),
   phone_number: phoneNumber,
@@ -121,4 +125,5 @@ export const registrationKeys = {
   teachers: ['registration', 'teachers'] as const,
   schools: ['registration', 'schools'] as const,
   volunteers: ['registration', 'volunteers'] as const,
+  coAdmins: ['registration', 'coAdmins'] as const,
 };

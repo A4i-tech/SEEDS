@@ -57,6 +57,7 @@ async def test_process_audio_item_uploads_file_handle():
         return "https://new"
 
     provider = MagicMock()
+    provider.check_upload = AsyncMock()
     provider.download_from_url_to_file = download
     provider.upload_file = upload
     with patch.object(consumer, "_transcode_to_wav", transcode), patch.object(

@@ -225,7 +225,7 @@ class _StubBlob:
 
 @pytest.mark.asyncio
 async def test_remediation_access_allows_the_content_roles_and_blocks_teachers():
-    for role in ("tenant", "school_admin", "content_creator"):
+    for role in ("tenant", "co_admin", "school_admin", "content_creator"):
         assert await require_remediation_access(user={"role": role}) == {"role": role}
     with pytest.raises(ForbiddenError):
         await require_remediation_access(user={"role": "teacher"})
