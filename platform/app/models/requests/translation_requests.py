@@ -1,13 +1,54 @@
 from __future__ import annotations
 
+import logging
 from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
+
+logger = logging.getLogger(__name__)
+
+MAX_EXTRACT_TEXT_LENGTH = 5000
 
 
 class TranslationUpdateRequest(BaseModel):
     lang: str
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=5000)]
+
+
+class ExtractItem(BaseModel):
+    key: str
+    text: str
+    route: str = Field(max_length=2048)
+    source_lang: str = "en"
+
+    @field_validator("key")
+    @classmethod
+    def _key_is_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Key must not be blank.")
+        return value
+
+
+class ExtractRequest(BaseModel):
+    site_id: str
+    items: list[ExtractItem] = Field(default_factory=list, max_length=500)
+
+    @model_validator(mode="after")
+    def _skip_oversized_items(self) -> Self:
+        kept: list[ExtractItem] = []
+        for item in self.items:
+            if len(item.text) > MAX_EXTRACT_TEXT_LENGTH:
+                logger.warning(
+                    "extract skipped oversized item site=%s route=%s key=%s length=%d",
+                    self.site_id,
+                    item.route,
+                    item.key,
+                    len(item.text),
+                )
+            else:
+                kept.append(item)
+        self.items = kept
+        return self
 
 
 class TranslationApproveRequest(BaseModel):
