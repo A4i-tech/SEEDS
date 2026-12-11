@@ -23,9 +23,9 @@ def _lines(markdown: str) -> list[str]:
     return [t for t in (readable_text(line) for line in markdown.splitlines()) if t]
 
 
-def _block_units(blocks: list[dict]) -> list[str]:
-    units: list[str] = []
-    for block in blocks:
+def _block_units(blocks: list[dict]) -> list[tuple[int, str]]:
+    units: list[tuple[int, str]] = []
+    for n, block in enumerate(blocks):
         if block.get("type") == "figure":
             continue
         parts = [str(block.get("text") or ""), str(block.get("spoken") or "")]
@@ -33,7 +33,7 @@ def _block_units(blocks: list[dict]) -> list[str]:
         parts.append(" ".join(str(c) for c in block.get("header") or []))
         parts += [" ".join(str(c) for c in row) for row in block.get("rows") or []]
         for part in parts:
-            units.extend(_lines(part))
+            units.extend((n, line) for line in _lines(part))
     return units
 
 
@@ -43,7 +43,8 @@ def _flag(page: int, kind: str, text: str, reason: str) -> dict:
 
 def compare_pages(raw_md: str, blocks: list[dict], page: int) -> list[dict]:
     units = _block_units(blocks)
-    bodies = [_split_label(u)[1] for u in units]
+    bodies = [_split_label(u)[1] for _, u in units]
+    labelled_blocks = {n for n, u in units if _split_label(u)[0]}
     flags: list[dict] = []
     furthest = -1
 
@@ -60,8 +61,9 @@ def compare_pages(raw_md: str, blocks: list[dict], page: int) -> list[dict]:
         if hit is None:
             flags.append(_flag(page, "missing_content", line, "This text from the original page is not in the remediated page. Check the page image."))
             continue
-        unit_label = _split_label(units[index])[0]
-        if label and unit_label and unit_label != label:
+        block, unit = units[index]
+        unit_label = _split_label(unit)[0]
+        if label and unit_label != label and (unit_label or block in labelled_blocks):
             flags.append(_flag(page, "numbering_difference", line, "The item number or letter is missing or changed in the remediated page. Check the page image."))
         if index < furthest:
             flags.append(_flag(page, "sequence_difference", line, "This text is in a different order in the remediated page. Check the page image."))
