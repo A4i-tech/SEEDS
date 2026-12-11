@@ -24,6 +24,10 @@ class TranslationRepository(BaseRepository):
     @classmethod
     async def ensure_indexes(cls, db: AsyncDatabase) -> None:
         await db[cls.COLLECTION].create_index([("site_id", 1), ("route", 1), ("key", 1)], unique=True)
+        await db[cls.COLLECTION].create_index(
+            [("site_id", 1), ("source_lang", 1), ("source_text", 1)],
+            name="site_id_1_source_lang_1_source_text_1",
+        )
 
     async def upsert_source(
         self,
@@ -50,6 +54,31 @@ class TranslationRepository(BaseRepository):
             },
             upsert=True,
         )
+
+    async def upsert_sources(self, site_id: str, items: list[dict[str, Any]]) -> None:
+        if not items:
+            return
+        now = datetime.now(UTC)
+        ops = [
+            UpdateOne(
+                {"site_id": site_id, "route": item["route"], "key": item["key"]},
+                {
+                    "$setOnInsert": {
+                        "site_id": site_id,
+                        "route": item["route"],
+                        "key": item["key"],
+                        "source_lang": item.get("source_lang", "en"),
+                        "source_text": item["text"],
+                        "translations": {},
+                        "created_at": now,
+                        "updated_at": now,
+                    }
+                },
+                upsert=True,
+            )
+            for item in items
+        ]
+        await self._col.bulk_write(ops, ordered=False)
 
     async def find_by_route(self, site_id: str, route: str) -> list[dict[str, Any]]:
         return await self._col.find({"site_id": site_id, "route": route}).to_list(length=None)
