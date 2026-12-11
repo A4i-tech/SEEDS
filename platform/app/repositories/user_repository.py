@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 
 from fastapi import Depends
@@ -34,6 +35,12 @@ class UserRepository(BaseRepository):
     async def find_by_email(self, email: str) -> User | None:
         """Find a user by their email address."""
         doc = await self._col.find_one({"email": email})
+        return User.from_mongo(doc) if doc else None
+
+    async def find_by_email_ignore_case(self, email: str) -> User | None:
+        doc = await self._col.find_one(
+            {"email": {"$regex": f"^{re.escape(email)}$", "$options": "i"}}
+        )
         return User.from_mongo(doc) if doc else None
 
     async def find_by_email_and_role(self, email: str, role: str) -> User | None:
