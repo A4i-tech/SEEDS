@@ -24,6 +24,10 @@ class TranslationRepository(BaseRepository):
     @classmethod
     async def ensure_indexes(cls, db: AsyncDatabase) -> None:
         await db[cls.COLLECTION].create_index([("site_id", 1), ("route", 1), ("key", 1)], unique=True)
+        await db[cls.COLLECTION].create_index(
+            [("site_id", 1), ("source_lang", 1), ("source_text", 1)],
+            name="site_id_1_source_lang_1_source_text_1",
+        )
 
     async def upsert_source(
         self,

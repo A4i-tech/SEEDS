@@ -83,6 +83,19 @@ def test_mask_is_noop_for_plain_text():
     assert mapping == {}
 
 
+async def test_ensure_indexes_creates_translation_memory_index(mock_db):
+    await TranslationRepository.ensure_indexes(mock_db)
+    await TranslationRepository.ensure_indexes(mock_db)
+
+    indexes = await mock_db[TranslationRepository.COLLECTION].index_information()
+
+    assert indexes["site_id_1_source_lang_1_source_text_1"]["key"] == [
+        ("site_id", 1),
+        ("source_lang", 1),
+        ("source_text", 1),
+    ]
+
+
 async def test_save_translation_then_find_by_keys(translation_repo):
     await translation_repo.upsert_source("site1", "/home", "t1", "en", "Hello")
     await translation_repo.save_translation("site1", "/home", "t1", "hi", "Namaste", "AzureTranslationProvider")
