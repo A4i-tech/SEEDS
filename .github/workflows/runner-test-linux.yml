@@ -1,0 +1,50 @@
+name: Runner test (Linux VM)
+
+on:
+  push:
+    branches: [scratch/runner-test]
+
+jobs:
+  platform:
+    runs-on: [self-hosted, Linux, X64]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Where am I running
+        run: |
+          echo "runner: $RUNNER_NAME ($RUNNER_OS/$RUNNER_ARCH)"; uname -m; nproc; free -h | sed -n 1,2p
+      - uses: ./.github/actions/setup-poetry
+        with:
+          python-version: "3.12"
+          directory: platform
+      - uses: ./.github/actions/run-python-lint
+        with:
+          directory: platform
+      - uses: ./.github/actions/run-python-tests
+        with:
+          directory: platform
+      - name: Memory high-water mark
+        if: always()
+        run: |
+          free -h | sed -n 1,3p; dmesg 2>/dev/null | grep -ci "out of memory" || true
+
+  node:
+    runs-on: [self-hosted, Linux, X64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-node
+        with:
+          node-version: "22"
+          directory: ContentWebApp
+      - uses: ./.github/actions/run-node-lint
+        with:
+          directory: ContentWebApp
+      - uses: ./.github/actions/run-node-tests
+        with:
+          directory: ContentWebApp
+
+  docker:
+    runs-on: [self-hosted, Linux, X64]
+    steps:
+      - name: Gitleaks image runs (same pinned image as the scan job)
+        run: |
+          docker run --rm zricethezav/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f version
