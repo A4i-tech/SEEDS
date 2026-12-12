@@ -10,7 +10,7 @@ concurrency:
 
 jobs:
   tag-and-release:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
     steps:
@@ -78,7 +78,7 @@ jobs:
   back-sync:
     needs: tag-and-release
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
     steps:
       - name: Mint a scoped App token
         id: app-token

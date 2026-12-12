@@ -13,7 +13,7 @@ on:
 jobs:
   test:
     name: test (${{ matrix.service.name }}, ${{ matrix.service.context }}, ${{ matrix.service.lang }})
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
     strategy:
       matrix:
         service:
@@ -95,7 +95,7 @@ jobs:
           directory: ${{ matrix.service.context }}
 
   image-config:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
     strategy:
       matrix:
         context: [ContentWebApp, teacher-webapp]
@@ -114,8 +114,12 @@ jobs:
       - name: Container serves env.js from env vars
         run: |
           set -euo pipefail
+          if (exec 3<>/dev/tcp/127.0.0.1/8080) 2>/dev/null; then
+            echo "::error::port 8080 is already in use"; exit 1
+          fi
           envs="-e REACT_APP_API_BASE_URL=ci-marker -e REACT_APP_STORAGE_ACCOUNT_NAME=ci-marker -e REACT_APP_GOOGLE_SITE_VERIFICATION=ci-marker"
-          CID=$(docker run -d -p 8080:8080 $envs app)
+          CID=$(docker run -d --rm -p 8080:8080 $envs app)
+          trap 'docker stop "$CID" >/dev/null 2>&1 || true' EXIT
           curl -fsS --retry 10 --retry-delay 1 --retry-all-errors localhost:8080/env.js | grep -q "REACT_APP_API_BASE_URL:'ci-marker'" || { docker logs "$CID"; exit 1; }
           curl -sI localhost:8080/env.js | grep -qi "^cache-control: no-store"
           ! docker exec "$CID" grep -rq ci-marker /usr/share/nginx/html

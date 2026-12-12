@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   semgrep:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -92,6 +92,7 @@ jobs:
 
       - name: Upload full-repo findings
         if: always()
+        continue-on-error: ${{ runner.environment == 'self-hosted' }}
         uses: actions/upload-artifact@v4
         with:
           name: semgrep-full-report

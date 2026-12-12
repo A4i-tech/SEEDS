@@ -5,7 +5,7 @@ on:
 
 jobs:
   aggregate-coverage:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
     outputs:
       overall_coverage: ${{ steps.aggregate.outputs.overall_coverage }}
       services_tested: ${{ steps.aggregate.outputs.services_tested }}
@@ -29,20 +29,10 @@ jobs:
           echo "Checking for coverage artifacts..."
           ls -la coverage-artifacts/
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
-      - name: Install dependencies
-        run: |
-          npm install -g istanbul-merge
-          pip install lxml beautifulsoup4
 
       - name: Aggregate coverage data
         id: aggregate
