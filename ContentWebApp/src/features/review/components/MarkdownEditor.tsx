@@ -1,13 +1,29 @@
-import { Node } from '@tiptap/core';
+import { Node, type ChainedCommands } from '@tiptap/core';
+import { Link } from '@tiptap/extension-link';
 import { TableKit } from '@tiptap/extension-table';
 import { Markdown } from '@tiptap/markdown';
-import { useEditor } from '@tiptap/react';
+import { useEditor, useEditorState } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
+import { Badge, Menu, Stack } from '@mantine/core';
 import { RichTextEditor } from '@mantine/tiptap';
+import { IconDots, IconPilcrow, IconTable } from '@tabler/icons-react';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TOKEN, TOKEN_AT_START, describeRaw, maskRaw, tokenFor, unmaskRaw } from '../utils/rawTokens';
 import classes from './MarkdownEditor.module.css';
+
+const MORE_ACTIONS: { key: string; run: (chain: ChainedCommands) => ChainedCommands }[] = [
+  { key: 'h4', run: (chain) => chain.toggleHeading({ level: 4 }) },
+  { key: 'h5', run: (chain) => chain.toggleHeading({ level: 5 }) },
+  { key: 'h6', run: (chain) => chain.toggleHeading({ level: 6 }) },
+  { key: 'indent', run: (chain) => chain.sinkListItem('listItem') },
+  { key: 'outdent', run: (chain) => chain.liftListItem('listItem') },
+  { key: 'blockquote', run: (chain) => chain.toggleBlockquote() },
+  { key: 'codeBlock', run: (chain) => chain.toggleCodeBlock() },
+  { key: 'divider', run: (chain) => chain.setHorizontalRule() },
+  { key: 'lineBreak', run: (chain) => chain.setHardBreak() },
+  { key: 'unlink', run: (chain) => chain.unsetLink() },
+];
 
 function rawChip(label: (raw: string) => string, tokens: string[]) {
   return Node.create({
@@ -55,6 +71,7 @@ export function MarkdownEditor({
       StarterKit.configure({ underline: false, link: false }),
       Markdown,
       TableKit,
+      Link.configure({ openOnClick: false, autolink: false, linkOnPaste: false }),
       rawChip((raw) => {
         const { kind, page } = describeRaw(raw);
         return kind === 'char' ? raw : t(`review.chips.${kind}`, { page });
@@ -66,6 +83,14 @@ export function MarkdownEditor({
     editorProps: { attributes: { 'aria-label': ariaLabel } },
   });
 
+  const { kind, inTable } = useEditorState({
+    editor,
+    selector: ({ editor: current }) => ({
+      kind: [current.state.doc.firstChild.type.name, current.state.doc.firstChild.attrs.level].join(''),
+      inTable: current.isActive('table'),
+    }),
+  });
+
   return (
     <RichTextEditor
       editor={editor}
@@ -73,25 +98,89 @@ export function MarkdownEditor({
         boldControlLabel: t('review.toolbar.bold'),
         italicControlLabel: t('review.toolbar.italic'),
         strikeControlLabel: t('review.toolbar.strike'),
+        codeControlLabel: t('review.toolbar.code'),
+        linkControlLabel: t('review.toolbar.link'),
+        unlinkControlLabel: t('review.toolbar.unlink'),
         h1ControlLabel: t('review.toolbar.h1'),
         h2ControlLabel: t('review.toolbar.h2'),
         h3ControlLabel: t('review.toolbar.h3'),
+        h4ControlLabel: t('review.toolbar.h4'),
+        h5ControlLabel: t('review.toolbar.h5'),
+        h6ControlLabel: t('review.toolbar.h6'),
         bulletListControlLabel: t('review.toolbar.bulletList'),
         orderedListControlLabel: t('review.toolbar.orderedList'),
+        blockquoteControlLabel: t('review.toolbar.blockquote'),
+        codeBlockControlLabel: t('review.toolbar.codeBlock'),
+        hrControlLabel: t('review.toolbar.divider'),
+        tableDeleteControlLabel: t('review.toolbar.tableDelete'),
+        tableRowBeforeControlLabel: t('review.toolbar.rowBefore'),
+        tableRowAfterControlLabel: t('review.toolbar.rowAfter'),
+        tableRowDeleteControlLabel: t('review.toolbar.rowDelete'),
+        tableColumnBeforeControlLabel: t('review.toolbar.columnBefore'),
+        tableColumnAfterControlLabel: t('review.toolbar.columnAfter'),
+        tableColumnDeleteControlLabel: t('review.toolbar.columnDelete'),
       }}
     >
-      <RichTextEditor.Toolbar>
-        <RichTextEditor.ControlsGroup>
-          <RichTextEditor.Bold />
-          <RichTextEditor.Italic />
-          <RichTextEditor.Strikethrough />
-          <RichTextEditor.H1 />
-          <RichTextEditor.H2 />
-          <RichTextEditor.H3 />
-          <RichTextEditor.BulletList />
-          <RichTextEditor.OrderedList />
-        </RichTextEditor.ControlsGroup>
-      </RichTextEditor.Toolbar>
+      <Stack gap="xs" align="flex-start">
+        <Badge variant="light" size="sm">{t(`review.blockType.${kind}`)}</Badge>
+        <RichTextEditor.Toolbar>
+          <RichTextEditor.ControlsGroup>
+            <RichTextEditor.Bold />
+            <RichTextEditor.Italic />
+            <RichTextEditor.Strikethrough />
+            <RichTextEditor.Code />
+            <RichTextEditor.Link />
+          </RichTextEditor.ControlsGroup>
+          <RichTextEditor.ControlsGroup>
+            <RichTextEditor.Control aria-label={t('review.toolbar.paragraph')} title={t('review.toolbar.paragraph')} onClick={() => editor.chain().focus().setParagraph().run()}>
+              <IconPilcrow size={16} />
+            </RichTextEditor.Control>
+            <RichTextEditor.H1 />
+            <RichTextEditor.H2 />
+            <RichTextEditor.H3 />
+          </RichTextEditor.ControlsGroup>
+          <RichTextEditor.ControlsGroup>
+            <RichTextEditor.BulletList />
+            <RichTextEditor.OrderedList />
+          </RichTextEditor.ControlsGroup>
+          <RichTextEditor.ControlsGroup>
+            <RichTextEditor.Control
+              aria-label={t('review.toolbar.tableInsert')}
+              title={t('review.toolbar.tableInsert')}
+              onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}
+            >
+              <IconTable size={16} />
+            </RichTextEditor.Control>
+          </RichTextEditor.ControlsGroup>
+          <RichTextEditor.ControlsGroup>
+            <Menu>
+              <Menu.Target>
+                <RichTextEditor.Control aria-label={t('review.toolbar.more')} title={t('review.toolbar.more')}>
+                  <IconDots size={16} />
+                </RichTextEditor.Control>
+              </Menu.Target>
+              <Menu.Dropdown>
+                {MORE_ACTIONS.map(({ key, run }) => (
+                  <Menu.Item key={key} onClick={() => run(editor.chain().focus()).run()}>
+                    {t(`review.toolbar.${key}`)}
+                  </Menu.Item>
+                ))}
+              </Menu.Dropdown>
+            </Menu>
+          </RichTextEditor.ControlsGroup>
+          {inTable && (
+            <RichTextEditor.ControlsGroup>
+              <RichTextEditor.TableRowBefore />
+              <RichTextEditor.TableRowAfter />
+              <RichTextEditor.TableRowDelete />
+              <RichTextEditor.TableColumnBefore />
+              <RichTextEditor.TableColumnAfter />
+              <RichTextEditor.TableColumnDelete />
+              <RichTextEditor.TableDelete />
+            </RichTextEditor.ControlsGroup>
+          )}
+        </RichTextEditor.Toolbar>
+      </Stack>
       <RichTextEditor.Content />
     </RichTextEditor>
   );

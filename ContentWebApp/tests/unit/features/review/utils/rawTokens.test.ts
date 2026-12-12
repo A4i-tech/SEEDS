@@ -39,6 +39,12 @@ describe('rawTokens', () => {
     ])
   })
 
+  it('keeps a > that starts a line as a quote and still hides every other >', () => {
+    const { text, tokens } = maskRaw('> quoted\n>\n> > nested\n\nAB > DE')
+    expect(text).toBe('> quoted\n>\n> > nested\n\nAB RAWTOKEN0END DE')
+    expect(tokens).toEqual(['>'])
+  })
+
   it('restores the original markdown exactly', () => {
     const { text, tokens } = maskRaw(SAMPLE)
     expect(unmaskRaw(text, tokens)).toBe(SAMPLE)

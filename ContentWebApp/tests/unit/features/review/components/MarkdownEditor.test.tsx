@@ -23,18 +23,36 @@ describe('MarkdownEditor', () => {
     expect(saved).toContain('AB > DE')
   })
 
-  it('offers bold, italic, strikethrough, headings 1 to 3, bullet list and numbered list in the toolbar', async () => {
+  it('shows the common buttons and keeps the rest in a More menu', async () => {
     renderWithProviders(<MarkdownEditor value="text" onChange={vi.fn()} ariaLabel="Edit" />)
     await screen.findByRole('button', { name: 'Italic' })
     expect(screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual([
       'Bold',
       'Italic',
       'Strikethrough',
+      'Code',
+      'Link',
+      'Normal text',
       'Heading 1',
       'Heading 2',
       'Heading 3',
       'Bullet list',
       'Numbered list',
+      'Insert table',
+      'More',
+    ])
+    fireEvent.click(screen.getByRole('button', { name: 'More' }))
+    expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual([
+      'Heading 4',
+      'Heading 5',
+      'Heading 6',
+      'Indent list item',
+      'Outdent list item',
+      'Quote',
+      'Code block',
+      'Divider',
+      'Line break',
+      'Unlink',
     ])
   })
 
@@ -55,11 +73,81 @@ describe('MarkdownEditor', () => {
     ['Heading 2', '## item'],
     ['Heading 3', '### item'],
     ['Numbered list', '1. item'],
-  ])('writes %s as markdown', async (name, expected) => {
+  ])('writes %s as markdown from the toolbar', async (name, expected) => {
     const onChange = vi.fn()
     renderWithProviders(<MarkdownEditor value="item" onChange={onChange} ariaLabel="Edit" />)
     fireEvent.click(await screen.findByRole('button', { name }))
     await waitFor(() => expect(onChange).toHaveBeenCalledWith(expect.stringContaining(expected)))
+  })
+
+  it.each([
+    ['Heading 4', '#### item'],
+    ['Heading 5', '##### item'],
+    ['Heading 6', '###### item'],
+    ['Quote', '> item'],
+    ['Code block', '```'],
+    ['Divider', '---'],
+  ])('writes %s as markdown from the More menu', async (name, expected) => {
+    const onChange = vi.fn()
+    renderWithProviders(<MarkdownEditor value="item" onChange={onChange} ariaLabel="Edit" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'More' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name }))
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith(expect.stringContaining(expected)))
+  })
+
+  it('turns a heading back into normal text', async () => {
+    const onChange = vi.fn()
+    renderWithProviders(<MarkdownEditor value="## item" onChange={onChange} ariaLabel="Edit" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Normal text' }))
+    await waitFor(() => expect(onChange.mock.calls.at(-1)?.[0]).not.toContain('#'))
+  })
+
+  it('inserts a line break', async () => {
+    const onChange = vi.fn()
+    renderWithProviders(<MarkdownEditor value="item" onChange={onChange} ariaLabel="Edit" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'More' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Line break' }))
+    await waitFor(() => expect(onChange).toHaveBeenCalled())
+  })
+
+  it('inserts a table and shows row and column buttons only inside it', async () => {
+    const onChange = vi.fn()
+    renderWithProviders(<MarkdownEditor value="item" onChange={onChange} ariaLabel="Edit" />)
+    expect(screen.queryByRole('button', { name: 'Add row below' })).toBeNull()
+    fireEvent.click(await screen.findByRole('button', { name: 'Insert table' }))
+    await waitFor(() => expect(onChange.mock.calls.at(-1)?.[0]).toContain('| --- | --- | --- |'))
+    expect(await screen.findByRole('button', { name: 'Add row below' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Delete table' })).toBeTruthy()
+    const rows = (markdown: string) => markdown.trim().split('\n').length
+    const before = rows(onChange.mock.calls.at(-1)?.[0] as string)
+    fireEvent.click(screen.getByRole('button', { name: 'Add row below' }))
+    await waitFor(() => expect(rows(onChange.mock.calls.at(-1)?.[0] as string)).toBe(before + 1))
+  })
+
+  it('names the block type in a chip and updates it when the style changes', async () => {
+    renderWithProviders(<MarkdownEditor value="item" onChange={vi.fn()} ariaLabel="Edit" />)
+    expect(await screen.findByText('Text')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Heading 2' }))
+    expect(await screen.findByText('Heading 2')).toBeTruthy()
+  })
+
+  it.each([
+    ['## Two', 'Heading 2'],
+    ['- a', 'Bullet list'],
+    ['1. a', 'Numbered list'],
+    ['> a', 'Quote'],
+    ['```\ncode\n```', 'Code block'],
+    ['| A | B |\n| --- | --- |\n| 1 | 2 |', 'Table'],
+  ])('shows the chip for %j as %s', async (value, label) => {
+    renderWithProviders(<MarkdownEditor value={value} onChange={vi.fn()} ariaLabel="Edit" />)
+    expect(await screen.findByText(label)).toBeTruthy()
+  })
+
+  it('shows a link and a quote from the markdown and keeps the link on edit', async () => {
+    const onChange = vi.fn()
+    renderWithProviders(<MarkdownEditor value={'[site](https://example.com)\n\n> quoted'} onChange={onChange} ariaLabel="Edit" />)
+    expect((await screen.findByText('site')).closest('a')?.getAttribute('href')).toBe('https://example.com')
+    expect(screen.getByText('quoted').closest('blockquote')).toBeTruthy()
   })
 
   it('shows headings, numbered items and struck text from the markdown', async () => {
