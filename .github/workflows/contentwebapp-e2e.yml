@@ -23,7 +23,7 @@ concurrency:
 jobs:
   e2e:
     name: ContentWebApp E2E
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 45
     defaults:
       run:
@@ -41,7 +41,7 @@ jobs:
         run: npm ci
 
       - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install chromium
 
       - name: Run Playwright E2E tests
         env:
@@ -50,6 +50,7 @@ jobs:
 
       - name: Upload Playwright report
         if: always()
+        continue-on-error: ${{ runner.environment == 'self-hosted' }}
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report
@@ -58,6 +59,7 @@ jobs:
 
       - name: Upload test results
         if: always()
+        continue-on-error: ${{ runner.environment == 'self-hosted' }}
         uses: actions/upload-artifact@v4
         with:
           name: test-results
