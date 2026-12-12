@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from types import SimpleNamespace
 
@@ -352,6 +353,122 @@ async def test_get_remediation_image_blocks_a_different_tenant(repo, db):
         await get_remediation_image(
             created.job_id, "fig1.png",
             user={"tenant_id": "tenant-b"}, service=service,
+        )
+
+
+def _jpeg_bytes() -> bytes:
+    import io
+
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.new("RGB", (10, 10), "red").save(buffer, format="JPEG")
+    return buffer.getvalue()
+
+
+@pytest.mark.asyncio
+async def test_upload_image_builds_the_name_from_the_file_hash(repo, db):
+    created = await _create(repo)
+    data = _jpeg_bytes()
+    blob = _StubBlob()
+    service = TextbookRemediationService(db, blob)
+
+    result = await service.upload_image(
+        {"tenant_id": "tenant-a"}, created.job_id, 2,
+        _StubUpload(data, content_type="image/jpeg", filename="user-name.jpg"),
+    )
+
+    assert result.image_name == f"{hashlib.sha256(data).hexdigest()[:12]}_2_img.jpg"
+    assert f"textbook-remediation/{created.job_id}/images/{result.image_name}" in blob.uploaded
+
+
+@pytest.mark.asyncio
+async def test_upload_image_rejects_a_text_file_named_jpg(repo, db):
+    created = await _create(repo)
+    with pytest.raises(ValidationError, match="not a valid image"):
+        await TextbookRemediationService(db, _StubBlob()).upload_image(
+            {"tenant_id": "tenant-a"}, created.job_id, 1,
+            _StubUpload(b"not an image", content_type="image/jpeg", filename="fake.jpg"),
+        )
+
+
+@pytest.mark.asyncio
+async def test_upload_image_rejects_an_oversize_file(repo, db):
+    created = await _create(repo)
+    big = b"\xff\xd8\xff" + b"0" * (5 * 1024 * 1024)
+    with pytest.raises(ValidationError, match="limit is 5 MB"):
+        await TextbookRemediationService(db, _StubBlob()).upload_image(
+            {"tenant_id": "tenant-a"}, created.job_id, 1,
+            _StubUpload(big, content_type="image/jpeg", filename="big.jpg"),
+        )
+
+
+@pytest.mark.asyncio
+async def test_upload_image_rejects_a_wrong_content_type(repo, db):
+    created = await _create(repo)
+    with pytest.raises(ValidationError, match="Expected an image"):
+        await TextbookRemediationService(db, _StubBlob()).upload_image(
+            {"tenant_id": "tenant-a"}, created.job_id, 1,
+            _StubUpload(_jpeg_bytes(), content_type="text/plain", filename="fig.jpg"),
+        )
+
+
+@pytest.mark.asyncio
+async def test_upload_image_blocks_a_different_tenant(repo, db):
+    created = await _create(repo)
+    with pytest.raises(NotFoundError):
+        await TextbookRemediationService(db, _StubBlob()).upload_image(
+            {"tenant_id": "tenant-b"}, created.job_id, 1,
+            _StubUpload(_jpeg_bytes(), content_type="image/jpeg", filename="fig.jpg"),
+        )
+
+
+@pytest.mark.asyncio
+async def test_read_region_returns_the_ocr_markdown(repo, db, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from app.providers.mistral_ocr_provider import MistralOcrProvider
+
+    created = await _create(repo)
+    monkeypatch.setattr(MistralOcrProvider, "ocr_image", AsyncMock(return_value="# Region text"))
+    service = TextbookRemediationService(db, _StubBlob())
+
+    result = await service.read_region(
+        {"tenant_id": "tenant-a"}, created.job_id,
+        _StubUpload(_jpeg_bytes(), content_type="image/jpeg", filename="crop.jpg"),
+        MistralOcrProvider(),
+    )
+
+    assert result.markdown == "# Region text"
+
+
+@pytest.mark.asyncio
+async def test_read_region_stops_at_the_per_job_limit(repo, db, monkeypatch):
+    from app.providers.mistral_ocr_provider import MistralOcrProvider
+
+    created = await _create(repo)
+    await repo.increment_region_ocr_calls(created.job_id, 1)
+    monkeypatch.setattr("app.services.textbook_remediation.get_settings", lambda: SimpleNamespace(region_ocr_limit=1))
+    service = TextbookRemediationService(db, _StubBlob())
+
+    with pytest.raises(AppError, match="limit of 1 region OCR"):
+        await service.read_region(
+            {"tenant_id": "tenant-a"}, created.job_id,
+            _StubUpload(_jpeg_bytes(), content_type="image/jpeg", filename="crop.jpg"),
+            MistralOcrProvider(),
+        )
+
+
+@pytest.mark.asyncio
+async def test_read_region_rejects_a_wrong_content_type(repo, db):
+    from app.providers.mistral_ocr_provider import MistralOcrProvider
+
+    created = await _create(repo)
+    with pytest.raises(ValidationError, match="Expected an image"):
+        await TextbookRemediationService(db, _StubBlob()).read_region(
+            {"tenant_id": "tenant-a"}, created.job_id,
+            _StubUpload(_jpeg_bytes(), content_type="text/plain", filename="crop.jpg"),
+            MistralOcrProvider(),
         )
 
 

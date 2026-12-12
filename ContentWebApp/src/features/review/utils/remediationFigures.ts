@@ -1,7 +1,8 @@
 export interface Figure {
   alt: string;
-  description: string;
 }
+
+import { PAGE_MARKER } from './remediationPages';
 
 export type Segment =
   | { type: 'text'; markdown: string }
@@ -15,32 +16,25 @@ const FIGURE_BLOCK =/^!\[([^\]]*)\]\(images\/([^)\s"]+)(?:\s+"([^"]*)")?\)$/;
 const DISPLAY_MATH = /^\$\$[\s\S]*\$\$$/;
 const isRawBlock = (block: string) => DISPLAY_MATH.test(block);
 
-export function figureMarkdown(imageName: string, { alt, description }: Figure): string {
-  const title = description.trim() ? ` "${description.trim().replace(/"/g, "'").replace(/\s*\n\s*/g, ' ')}"` : '';
-  return `![${alt}](images/${imageName}${title})`;
+export function figureMarkdown(imageName: string, { alt }: Figure): string {
+  return `![${alt.trim().replace(/\s*\n\s*/g, ' ')}](images/${imageName})`;
 }
 
 export function splitSegments(page: string): Segment[] {
-  const segments: Segment[] = [];
-  let text: string[] = [];
-  const flush = () => {
-    if (text.length > 0) segments.push({ type: 'text', markdown: text.join('\n\n') });
-    text = [];
-  };
-  for (const block of page.split(/\n{2,}/)) {
+  return page.split(/\n{2,}/).map((block): Segment => {
     const match = FIGURE_BLOCK.exec(block.trim());
-    if (match) {
-      flush();
-      segments.push({ type: 'figure', imageName: match[2], figure: { alt: match[1], description: match[3] ?? '' } });
-    } else if (isRawBlock(block.trim())) {
-      flush();
-      segments.push({ type: 'raw', markdown: block });
-    } else {
-      text.push(block);
-    }
-  }
-  flush();
-  return segments;
+    if (match) return { type: 'figure', imageName: match[2], figure: { alt: match[3] ?? match[1] } };
+    return { type: isRawBlock(block.trim()) ? 'raw' : 'text', markdown: block };
+  });
+}
+
+export function leadingPages(segments: Segment[]): number[] {
+  return segments
+    .slice(0, 1)
+    .filter((segment): segment is Extract<Segment, { type: 'text' }> => segment.type === 'text')
+    .flatMap((segment) =>
+      [...segment.markdown.matchAll(new RegExp(PAGE_MARKER, 'gi'))].slice(0, 1).map((match) => Number(match[1])),
+    );
 }
 
 export function joinSegments(segments: Segment[]): string {

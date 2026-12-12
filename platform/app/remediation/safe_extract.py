@@ -38,8 +38,7 @@ class SafeExtractAgent(ExtractAgent):
                 if "accessibility" in path_str:
                     fallback = {
                         "kind": "figure",
-                        "alt_text": "Figure (needs review)",
-                        "long_description": f"Figure description unavailable: {exc}",
+                        "alt_text": f"Figure description unavailable: {exc}",
                         "observed_result": "",
                         "visible_labels": [],
                         "confidence": 0.0,

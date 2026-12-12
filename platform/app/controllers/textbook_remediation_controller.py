@@ -2,25 +2,29 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Form, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from fastapi.responses import StreamingResponse
 
 from app.models.remediation_job import AssignJobRequest
 from app.models.requests.textbook_requests import (
     CreateJobRequest,
     DraftUpdateRequest,
+    ImageUploadRequest,
     TranslateJobRequest,
     VerifyJobRequest,
 )
 from app.models.responses.remediation import (
     CreateRemediationJobResponse,
     FindingsPageResponse,
+    ImageUploadResponse,
+    OcrRegionResponse,
     RemediationJobListResponse,
     RemediationJobResponse,
     ReviewSummaryResponse,
 )
 from app.models.user import UserRole
 from app.platform.auth.dependencies import require_role, require_tenant
+from app.providers.mistral_ocr_provider import MistralOcrProvider, get_mistral_ocr_provider
 from app.services.textbook_book import TextbookBookService, get_textbook_book_service
 from app.services.textbook_remediation import (
     TextbookRemediationService,
@@ -31,6 +35,10 @@ router = APIRouter(prefix="/textbook-remediation", tags=["Textbook Remediation"]
 
 
 class CreateJobForm(CreateJobRequest):
+    file: UploadFile
+
+
+class ImageUploadForm(ImageUploadRequest):
     file: UploadFile
 
 require_remediation_access = require_role(
@@ -134,6 +142,27 @@ async def get_remediation_findings(
     service: TextbookRemediationService = Depends(get_textbook_remediation_service),
 ) -> FindingsPageResponse:
     return await service.findings(user, job_id, name, limit, offset)
+
+
+@router.post("/jobs/{job_id}/images", response_model=ImageUploadResponse, summary="Upload a reviewer-added figure image")
+async def upload_remediation_image(
+    job_id: str,
+    form: Annotated[ImageUploadForm, Form()],
+    user: dict[str, object] = Depends(require_remediation_access),
+    service: TextbookRemediationService = Depends(get_textbook_remediation_service),
+) -> ImageUploadResponse:
+    return await service.upload_image(user, job_id, form.page, form.file)
+
+
+@router.post("/jobs/{job_id}/ocr-region", response_model=OcrRegionResponse, summary="Read text from a cropped region of the source scan")
+async def read_ocr_region(
+    job_id: str,
+    file: Annotated[UploadFile, File()],
+    user: dict[str, object] = Depends(require_remediation_access),
+    service: TextbookRemediationService = Depends(get_textbook_remediation_service),
+    ocr: MistralOcrProvider = Depends(get_mistral_ocr_provider),
+) -> OcrRegionResponse:
+    return await service.read_region(user, job_id, file, ocr)
 
 
 @router.put("/jobs/{job_id}/draft", response_model=RemediationJobResponse, summary="Save user draft edits to the remediated document")

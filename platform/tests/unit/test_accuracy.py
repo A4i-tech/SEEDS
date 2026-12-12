@@ -36,3 +36,16 @@ def test_indic_text_is_scored_by_characters():
 def test_empty_text_is_100_percent_with_zero_length():
     assert score_edit("", "")["length"] == 0
     assert score_edit("", "")["percent"] == 100.0
+
+
+def test_moving_blocks_does_not_lower_the_score():
+    before = "<!-- page 1 -->\n\nAlpha one\n\nBravo two\n\nCharlie three"
+    after = "<!-- page 1 -->\n\nCharlie three\n\nAlpha one\n\nBravo two"
+    assert score_edit(before, after)["percent"] == 100.0
+
+
+def test_a_moved_and_edited_block_is_scored_by_the_edit_only():
+    before = "<!-- page 1 -->\n\nAlpha one\n\nBravo two\n\nCharlie three"
+    edited_in_place = "<!-- page 1 -->\n\nAlpha one\n\nBravo twx\n\nCharlie three"
+    edited_and_moved = "<!-- page 1 -->\n\nCharlie three\n\nBravo twx\n\nAlpha one"
+    assert score_edit(before, edited_and_moved)["distance"] == score_edit(before, edited_in_place)["distance"] == 1

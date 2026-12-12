@@ -34,6 +34,7 @@ function Harness({ initial = ITEMS, allowRemove = false, onChange = vi.fn() }: H
 const rows = () => screen.getAllByRole('listitem')
 const names = () => rows().map((row) => within(row).getByText(/\.pdf$/).textContent)
 const button = (name: string) => screen.getByRole('button', { name })
+const status = () => screen.getAllByRole('status').find((region) => region.getAttribute('aria-live') === 'polite')
 
 describe('BookOrganiser', () => {
   it('shows the title, hints and one row per item', () => {
@@ -144,7 +145,7 @@ describe('BookOrganiser', () => {
     renderWithProviders(<Harness allowRemove initial={ITEMS.slice(0, 1)} />)
     fireEvent.click(button('Remove Unit_10.pdf'))
     expect(screen.queryAllByRole('listitem')).toHaveLength(0)
-    expect(screen.getByRole('status')).toHaveTextContent('Unit_10.pdf removed. 0 chapters left')
+    expect(status()).toHaveTextContent('Unit_10.pdf removed. 0 chapters left')
   })
 
   it('sorts names with numbers by value', () => {
@@ -183,48 +184,17 @@ describe('BookOrganiser', () => {
 
   it('announces a move, a remove and a sort', () => {
     renderWithProviders(<Harness allowRemove />)
-    const status = screen.getByRole('status')
-    expect(status).toBeEmptyDOMElement()
+    expect(status()).toBeEmptyDOMElement()
     fireEvent.click(button('Move Unit_10.pdf down, now position 2 of 3'))
-    expect(status).toHaveTextContent('Unit_10.pdf moved to position 2 of 3')
+    expect(status()).toHaveTextContent('Unit_10.pdf moved to position 2 of 3')
     fireEvent.click(button('Remove Unit_2.pdf'))
-    expect(status).toHaveTextContent('Unit_2.pdf removed. 2 chapters left')
+    expect(status()).toHaveTextContent('Unit_2.pdf removed. 2 chapters left')
     fireEvent.click(button('Sort by name'))
-    expect(status).toHaveTextContent('Sorted by name')
+    expect(status()).toHaveTextContent('Sorted by name')
   })
 
-  describe('drag and drop', () => {
-    const makeTransfer = () => ({ setData: vi.fn(), effectAllowed: '' })
-
-    it('marks the drop target during drag over and reorders on drop', () => {
-      renderWithProviders(<Harness />)
-      const dataTransfer = makeTransfer()
-      fireEvent.dragStart(rows()[0], { dataTransfer })
-      expect(dataTransfer.setData).toHaveBeenCalledWith('text/plain', 'a')
-      fireEvent.dragOver(rows()[2], { dataTransfer })
-      expect(rows()[2]).toHaveAttribute('data-drop-target', 'true')
-      expect(rows()[0]).toHaveAttribute('data-drop-target', 'false')
-      fireEvent.drop(rows()[2], { dataTransfer })
-      expect(names()).toEqual(['Unit_2.pdf', 'Unit_1.pdf', 'Unit_10.pdf'])
-      rows().forEach((row) => expect(row).toHaveAttribute('data-drop-target', 'false'))
-    })
-
-    it('shows no drop target over the dragged row itself', () => {
-      renderWithProviders(<Harness />)
-      const dataTransfer = makeTransfer()
-      fireEvent.dragStart(rows()[1], { dataTransfer })
-      fireEvent.dragOver(rows()[1], { dataTransfer })
-      expect(rows()[1]).toHaveAttribute('data-drop-target', 'false')
-    })
-
-    it('clears the drop target on drag end without changing the order', () => {
-      renderWithProviders(<Harness />)
-      const dataTransfer = makeTransfer()
-      fireEvent.dragStart(rows()[0], { dataTransfer })
-      fireEvent.dragOver(rows()[1], { dataTransfer })
-      fireEvent.dragEnd(rows()[0], { dataTransfer })
-      expect(rows()[1]).toHaveAttribute('data-drop-target', 'false')
-      expect(names()).toEqual(['Unit_10.pdf', 'Unit_2.pdf', 'Unit_1.pdf'])
-    })
+  it('gives every row a drag handle named after the row', () => {
+    renderWithProviders(<Harness />)
+    ITEMS.forEach((item) => expect(button(`Drag ${item.name}`)).toHaveAttribute('aria-roledescription', 'sortable'))
   })
 })

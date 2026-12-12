@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import re
@@ -29,6 +30,8 @@ from app.models.responses.remediation import (
     DiagramResponse,
     FindingsPageResponse,
     FlaggedItemResponse,
+    ImageUploadResponse,
+    OcrRegionResponse,
     RemediationJobResponse,
     ReviewSummaryResponse,
 )
@@ -37,13 +40,18 @@ from app.platform.auth.dependencies import get_db
 from app.platform.error_handling import AppError, ConflictError, NotFoundError, ValidationError
 from app.platform.settings import get_settings
 from app.providers.blob_storage import BlobStorageProvider, get_blob_storage_provider
+from app.providers.mistral_ocr_provider import MistralOcrProvider
 from app.remediation.accuracy import score_edit
 from app.remediation.edit_diff import edit_diff_pairs
 from app.remediation.render import compile_docx_tex_pdf
 from app.remediation.translate import run_translation
 from app.repositories.textbook_remediation_repository import TextbookRemediationRepository
 from app.repositories.user_repository import UserRepository
-from app.services.textbook_upload_validation import validate_language, validate_pdf_upload
+from app.services.textbook_upload_validation import (
+    validate_image_upload,
+    validate_language,
+    validate_pdf_upload,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -318,6 +326,40 @@ class TextbookRemediationService:
             raise NotFoundError("Remediation job", job.job_id)
 
         return self.serialize_job(updated)
+
+    async def upload_image(self, user: dict[str, object], job_id: str, page: int, file: UploadFile) -> ImageUploadResponse:
+        job = await self.require_job(user, job_id)
+        data = await validate_image_upload(file)
+        name = f"{hashlib.sha256(data).hexdigest()[:12]}_{page}_img.jpg"
+
+        await self._blob.upload_file(
+            get_settings().azure_storage_container,
+            f"textbook-remediation/{job.job_id}/images/{name}",
+            data,
+            "image/jpeg",
+        )
+
+        return ImageUploadResponse(image_name=name)
+
+    async def read_region(
+        self, user: dict[str, object], job_id: str, file: UploadFile, ocr: MistralOcrProvider
+    ) -> OcrRegionResponse:
+        job = await self.require_job(user, job_id)
+        data = await validate_image_upload(file)
+
+        limit = get_settings().region_ocr_limit
+        counted = await self._repo.increment_region_ocr_calls(job.job_id, limit)
+
+        if not counted:
+            raise AppError(
+                "REGION_OCR_LIMIT",
+                f"This job has reached its limit of {limit} region OCR calls.",
+                429,
+            )
+
+        markdown = await ocr.ocr_image(data, file.content_type)
+
+        return OcrRegionResponse(markdown=markdown)
 
     async def fetch_images(self, job: RemediationJob, markdown: str, out_dir: Path) -> str:
         container = get_settings().azure_storage_container

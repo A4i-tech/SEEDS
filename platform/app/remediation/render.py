@@ -270,7 +270,6 @@ def _collect_image(
         "page": page_num,
         "kind": access.get("kind", "figure"),
         "alt_text": _strip_garbled(str(access.get("alt_text", "")), corpus.unresolved_records, page_num, item_id),
-        "long_description": _strip_garbled(str(access.get("long_description", "")), corpus.unresolved_records, page_num, item_id),
         "observed_result": _strip_garbled(str(access.get("observed_result", "")), corpus.unresolved_records, page_num, item_id),
         "visible_labels": labels,
         "confidence": access.get("confidence", 1.0),
@@ -284,7 +283,6 @@ def _collect_image(
             "page": page_num,
             "image_name": fname,
             "alt_text": fig_data["alt_text"],
-            "long_description": fig_data["long_description"],
             "observed_result": fig_data["observed_result"],
             "status": "described" if not fig_data["review_needed"] else "needs_check",
         }
@@ -350,10 +348,8 @@ class _MarkdownBuilder:
         if not fig or figure_id in self._used_figures or fig.get("kind") == "decorative":
             return
         self._used_figures.add(figure_id)
-        alt = str(fig.get("alt_text") or "").strip()
-        long_desc = str(fig.get("long_description") or "").strip().replace("\n", " ").replace('"', "'")
-        title = f' "{long_desc}"' if long_desc else ""
-        self._blocks.append(f"![{alt}]({fig['src']}{title})")
+        alt = " ".join(str(fig.get("alt_text") or "").split())
+        self._blocks.append(f"![{alt}]({fig['src']})")
 
     def emit_block_figure(self, page_num: int, image_id: str) -> None:
         figure_id = "".join(image_id.split())

@@ -1,0 +1,19 @@
+.item {
+  padding: var(--mantine-spacing-md);
+  border: 1px solid var(--seeds-card-border);
+  border-radius: var(--mantine-radius-md);
+  background-color: var(--seeds-bg-surface);
+}
+
+.item + .item {
+  margin-top: var(--mantine-spacing-lg);
+}
+
+.item[data-dragging='true'] {
+  opacity: 0.5;
+}
+
+.item[data-drop-target='true'] {
+  border-top: 4px solid var(--seeds-btn-primary-bg);
+  background-color: var(--seeds-subnav-bg-active);
+}

@@ -59,7 +59,7 @@ def score_edit(previous: str, new: str) -> Accuracy:
     scores: list[PageScore] = []
 
     for page in sorted(before, key=int):
-        a, b = readable_text(before[page]), readable_text(after[page])
+        a, b = (readable_text("\n\n".join(sorted(body.split("\n\n")))) for body in (before[page], after[page]))
         scores.append({"page": page, "distance": Levenshtein.distance(a, b), "length": max(len(a), len(b))})
 
     distance, length = sum(s["distance"] for s in scores), sum(s["length"] for s in scores)

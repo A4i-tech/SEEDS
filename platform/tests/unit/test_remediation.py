@@ -74,7 +74,6 @@ def test_render_remediation_generates_all_artifacts(tmp_path):
                     "accessibility": {
                         "kind": "diagram",
                         "alt_text": "A simple pixel diagram",
-                        "long_description": "Full explanation of the diagram.",
                         "observed_result": "Shows test diagram output",
                         "review_needed": False,
                     },
@@ -195,7 +194,6 @@ def test_alt_text_control_char_assertion_passes_clean_unicode():
     expr = _alt_text_assertion("\\u0000")
     good = {
         "alt_text": "A right triangle marked 90°",
-        "long_description": "△ABC with the right angle at C",
         "observed_result": "",
         "visible_labels": [{"label": "A", "gloss": "vertex A", "points_at": "top-left corner"}],
     }
@@ -208,7 +206,6 @@ def test_alt_text_control_char_assertion_fails_on_control_bytes():
     expr = _alt_text_assertion("\\u0000")
     bad = {
         "alt_text": "The angle is 90\x00B4\x00",
-        "long_description": "",
         "observed_result": "",
         "visible_labels": [],
     }
@@ -294,7 +291,6 @@ def test_render_remediation_flags_and_strips_garbled_figure_text(tmp_path):
                     "accessibility": {
                         "kind": "diagram",
                         "alt_text": "The angle is 90\x00B4\x00",
-                        "long_description": "Clean description",
                         "observed_result": "",
                         "visible_labels": [{"label": "A\x02", "gloss": "vertex A", "points_at": "corner"}],
                         "review_needed": False,
@@ -381,7 +377,6 @@ async def test_translate_agent_translates_figure_accessibility(monkeypatch):
         return_value={
             "kind": "figure",
             "alt_text": "परीक्षण चित्र",
-            "long_description": "परीक्षण विस्तृत विवरण",
         }
     )
 
@@ -400,7 +395,6 @@ async def test_translate_agent_translates_figure_accessibility(monkeypatch):
             "accessibility": {
                 "kind": "figure",
                 "alt_text": "Test diagram",
-                "long_description": "Test description",
             },
         },
         items=[

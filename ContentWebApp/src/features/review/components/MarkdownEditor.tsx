@@ -43,12 +43,10 @@ export function MarkdownEditor({
   value,
   onChange,
   ariaLabel,
-  toolbar = true,
 }: {
   value: string;
   onChange: (markdown: string) => void;
   ariaLabel: string;
-  toolbar?: boolean;
 }) {
   const { t } = useTranslation();
   const { text, tokens } = useMemo(() => maskRaw(value), []);
@@ -74,18 +72,26 @@ export function MarkdownEditor({
       labels={{
         boldControlLabel: t('review.toolbar.bold'),
         italicControlLabel: t('review.toolbar.italic'),
+        strikeControlLabel: t('review.toolbar.strike'),
         h1ControlLabel: t('review.toolbar.h1'),
+        h2ControlLabel: t('review.toolbar.h2'),
+        h3ControlLabel: t('review.toolbar.h3'),
+        bulletListControlLabel: t('review.toolbar.bulletList'),
+        orderedListControlLabel: t('review.toolbar.orderedList'),
       }}
     >
-      {toolbar && (
-        <RichTextEditor.Toolbar>
-          <RichTextEditor.ControlsGroup>
-            <RichTextEditor.Bold />
-            <RichTextEditor.Italic />
-            <RichTextEditor.H1 />
-          </RichTextEditor.ControlsGroup>
-        </RichTextEditor.Toolbar>
-      )}
+      <RichTextEditor.Toolbar>
+        <RichTextEditor.ControlsGroup>
+          <RichTextEditor.Bold />
+          <RichTextEditor.Italic />
+          <RichTextEditor.Strikethrough />
+          <RichTextEditor.H1 />
+          <RichTextEditor.H2 />
+          <RichTextEditor.H3 />
+          <RichTextEditor.BulletList />
+          <RichTextEditor.OrderedList />
+        </RichTextEditor.ControlsGroup>
+      </RichTextEditor.Toolbar>
       <RichTextEditor.Content />
     </RichTextEditor>
   );

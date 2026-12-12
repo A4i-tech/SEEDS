@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { LONG_TIMEOUT_MS, apiClient } from '@shared/services/apiClient';
+import { text } from '@shared/utils/schema';
 import { remediationJobSchema } from '@features/jobs/types/job.types';
 import { contentUpdateSchema } from '@features/library/types/content.types';
 import type { ContentUpdate } from '@features/library/types/content.types';
@@ -9,6 +10,21 @@ export async function getArtifactMarkdown(jobId: string, name: 'raw' | 'correcte
     `/textbook-remediation/jobs/${encodeURIComponent(jobId)}/artifacts/${name}`,
   );
   return z.string().parse(data);
+}
+
+const altRecordSchema = z.object({
+  page: z.number(),
+  image_name: text,
+  alt_text: text,
+});
+
+export type AltRecord = z.infer<typeof altRecordSchema>;
+
+export async function getAltRecords(jobId: string): Promise<AltRecord[]> {
+  const { data } = await apiClient.get<string>(
+    `/textbook-remediation/jobs/${encodeURIComponent(jobId)}/artifacts/alt`,
+  );
+  return z.array(altRecordSchema).parse(data.split('\n').filter(Boolean).map((line) => JSON.parse(line)));
 }
 
 export async function saveReviewDraft(jobId: string, draftMd: string): Promise<void> {
@@ -24,6 +40,33 @@ export async function getRemediationImage(jobId: string, imageName: string): Pro
     `/textbook-remediation/jobs/${encodeURIComponent(jobId)}/images/${encodeURIComponent(imageName)}`,
   );
   return URL.createObjectURL(blob);
+}
+
+const imageUploadResponseSchema = z.object({ image_name: z.string() });
+
+export async function uploadFigure(jobId: string, page: number, blob: Blob): Promise<string> {
+  const body = new FormData();
+  body.append('file', blob, 'figure.jpg');
+  body.append('page', String(page));
+  const data = await apiClient.postForm(
+    `/textbook-remediation/jobs/${encodeURIComponent(jobId)}/images`,
+    body,
+    { timeoutMs: LONG_TIMEOUT_MS },
+  );
+  return imageUploadResponseSchema.parse(data).image_name;
+}
+
+const ocrRegionResponseSchema = z.object({ markdown: z.string() });
+
+export async function readRegion(jobId: string, blob: Blob): Promise<string> {
+  const body = new FormData();
+  body.append('file', blob, 'region.jpg');
+  const data = await apiClient.postForm(
+    `/textbook-remediation/jobs/${encodeURIComponent(jobId)}/ocr-region`,
+    body,
+    { timeoutMs: LONG_TIMEOUT_MS },
+  );
+  return ocrRegionResponseSchema.parse(data).markdown;
 }
 
 export function getSourcePage(jobId: string, pageNum: number): Promise<Blob> {
@@ -97,6 +140,7 @@ export const reviewKeys = {
   quiz: (id: string) => ['review', 'quiz', id] as const,
   queue: ['review', 'queue'] as const,
   image: (jobId: string, imageName: string) => ['review', jobId, 'image', imageName] as const,
+  alt: (jobId: string) => ['review', jobId, 'alt'] as const,
   sourcePage: (jobId: string, pageNum: number) => ['review', jobId, 'source-page', pageNum] as const,
   sourcePdf: (jobId: string) => ['review', jobId, 'source-pdf'] as const,
 };

@@ -2,15 +2,23 @@ import { describe, expect, it } from 'vitest'
 
 import { figureMarkdown, joinSegments, splitSegments } from '@features/review/utils/remediationFigures'
 
-const page = '<!-- page 2 -->\n\nIntro\n\nMore text\n\n![A plant](images/p-1.png "A green plant")\n\nMiddle\n\n![Other](images/p-2.png)'
+const page = '<!-- page 2 -->\n\nIntro\n\nMore text\n\n![A plant](images/p-1.png)\n\nMiddle\n\n![Other](images/p-2.png)'
 
 describe('splitSegments', () => {
-  it('keeps figures as their own segments between text', () => {
+  it('makes one segment for each block, with figures between the text', () => {
     expect(splitSegments(page)).toEqual([
-      { type: 'text', markdown: '<!-- page 2 -->\n\nIntro\n\nMore text' },
-      { type: 'figure', imageName: 'p-1.png', figure: { alt: 'A plant', description: 'A green plant' } },
+      { type: 'text', markdown: '<!-- page 2 -->' },
+      { type: 'text', markdown: 'Intro' },
+      { type: 'text', markdown: 'More text' },
+      { type: 'figure', imageName: 'p-1.png', figure: { alt: 'A plant' } },
       { type: 'text', markdown: 'Middle' },
-      { type: 'figure', imageName: 'p-2.png', figure: { alt: 'Other', description: '' } },
+      { type: 'figure', imageName: 'p-2.png', figure: { alt: 'Other' } },
+    ])
+  })
+
+  it('reads the quoted title of an older draft as the alt text', () => {
+    expect(splitSegments('![A plant](images/p-1.png "A green plant")')).toEqual([
+      { type: 'figure', imageName: 'p-1.png', figure: { alt: 'A green plant' } },
     ])
   })
 
@@ -30,16 +38,16 @@ describe('joinSegments', () => {
 
   it('rewrites only the edited figure', () => {
     const segments = splitSegments(page)
-    segments[1] = { type: 'figure', imageName: 'p-1.png', figure: { alt: 'Fern', description: 'A "fern"\nin a pot' } }
+    segments[1] = { type: 'figure', imageName: 'p-1.png', figure: { alt: 'A fern\nin a pot' } }
     const next = joinSegments(segments)
-    expect(next).toContain('![Fern](images/p-1.png "A \'fern\' in a pot")')
+    expect(next).toContain('![A fern in a pot](images/p-1.png)')
     expect(next).toContain('![Other](images/p-2.png)')
   })
 })
 
 describe('figureMarkdown', () => {
-  it('drops the title when the description is blank', () => {
-    expect(figureMarkdown('p-1.png', { alt: 'A plant', description: ' ' })).toBe('![A plant](images/p-1.png)')
+  it('writes the alt text on one line and no title', () => {
+    expect(figureMarkdown('p-1.png', { alt: ' A plant \n in a pot ' })).toBe('![A plant in a pot](images/p-1.png)')
   })
 })
 
@@ -47,13 +55,17 @@ describe('table and display math blocks', () => {
   const table = '| A | B |\n| --- | --- |\n| 1 | 2 |'
   const math = '$$a = \\frac{v-u}{t}$$'
 
-  it('leaves a pipe table inside the text segment for the editor', () => {
+  it('keeps a pipe table as one text segment for the editor', () => {
     const page = `Intro
 
 ${table}
 
 Outro`
-    expect(splitSegments(page)).toEqual([{ type: 'text', markdown: page }])
+    expect(splitSegments(page)).toEqual([
+      { type: 'text', markdown: 'Intro' },
+      { type: 'text', markdown: table },
+      { type: 'text', markdown: 'Outro' },
+    ])
   })
 
   it('keeps display math as its own raw segment, including multi-line math', () => {

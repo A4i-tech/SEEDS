@@ -79,6 +79,16 @@ steps:
         with it. Do not rewrite, summarise, translate, or reorder anything.
         Keep the reading order the image shows.
 
+        Keep every sentence, list entry, heading, table row, and <image id="..."/>
+        marker of the Markdown, in the same order. Your output must hold all of
+        them. Never delete one, never move a table or a figure.
+
+        Never change a number, unit, or value the image prints, even when it looks
+        wrong. Copy it as printed. Report a fault only when you can see it in the image.
+
+        Before you answer, check that every <image .../> marker in the Markdown is
+        in your output.
+
         When the page image is not attached, the OCR Markdown is your only source:
         fix only character and word errors inside it, and never add a sentence it
         does not contain. A cover page, title page, or a page that is mostly a
@@ -197,7 +207,7 @@ steps:
         required: [grade, subject, language, board, title, evidence]
 
   - agent: safe_extract
-    description: "Write alt text and a long description for every figure"
+    description: "Write one detailed alt text for every figure"
     config:
       foreach: '(.metadata.book.language // "") as $lang | .items[] | select(.metadata.kind == "image") | . + {book_language: $lang}'
       input: "[.id]"
@@ -207,7 +217,7 @@ steps:
       concurrency: ${.config.page_concurrency}
       retries: 3
       prompt: |
-        You produce alt text and structured descriptions for a school textbook figure, for a blind student.
+        You produce one detailed alt text for a school textbook figure, for a blind student.
 
         Rules:
         1. Base labels and captions directly on the visible image. Never name an object, chemical,
@@ -227,15 +237,14 @@ steps:
 
         8. Never identify a series, region, or part by colour alone. Pair every colour with its
            label, pattern, or place, for example "red bars: sales in 2020". Copy the figure's own
-           key into long_description. For a chart or graph, write every value, axis label, and
-           unit that the figure shows into long_description, so the data does not depend on the
+           key into alt_text. For a chart or graph, write every value, axis label, and
+           unit that the figure shows into alt_text, so the data does not depend on the
            colours. Keep a colour that is itself the observed result.
-        9. Copy any words printed inside the figure exactly into long_description.
+        9. Copy any words printed inside the figure exactly into alt_text.
 
-        Write alt_text and long_description in the book language given with this request. When it is
+        Write alt_text in the book language given with this request. When it is
         unknown, use the language of the text printed in the figure.
-        alt_text is one sentence under 150 characters.
-        long_description holds the full reading, including the result.
+        alt_text is the one full reading of the figure, including the result.
       schema:
         type: object
         properties:
@@ -243,7 +252,6 @@ steps:
             type: string
             enum: [figure, diagram, chart, table_image, logo, decorative]
           alt_text: {type: string}
-          long_description: {type: string}
           visible_labels:
             type: array
             items:
@@ -259,11 +267,11 @@ steps:
           confidence: {type: number, minimum: 0, maximum: 1}
           review_needed: {type: boolean}
           review_reason: {type: string}
-        required: [kind, alt_text, long_description, visible_labels, observed_result, confidence, review_needed, review_reason]
+        required: [kind, alt_text, visible_labels, observed_result, confidence, review_needed, review_reason]
       assertions:
         - expr: '.kind == "decorative" or (.alt_text | length) > 0'
-          feedback: "alt_text is empty. Write one sentence, or set kind to decorative."
-        - expr: '[.alt_text, .long_description, .observed_result] + [.visible_labels[]? | .label, .gloss, .points_at] | join("") | test("[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]") | not'
+          feedback: "alt_text is empty. Write the full reading of the figure, or set kind to decorative."
+        - expr: '[.alt_text, .observed_result] + [.visible_labels[]? | .label, .gloss, .points_at] | join("") | test("[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]") | not'
           feedback: "You wrote control characters instead of readable symbols. Write any math and symbols as Unicode, such as 90° or △ABC, never as control bytes."
 
   - agent: safe_extract
@@ -316,6 +324,11 @@ steps:
         - a bilingual heading exactly as printed, in one heading block, with both
           scripts in the order the book prints them
         - paragraph and list boundaries
+        - the order the page prints. A table, list, or figure stays where the page
+          prints it, even when its first rows continue a table from the page before
+        - every sentence and list entry of the reference text. Never drop one
+        - one printed list entry as one entry, even when it holds commas
+        - every number as printed. Never recompute or correct one
         - each list entry the page prints on its own line, as its own entry
         - the full printed words of every list entry and every question, word for word.
           Never summarise, shorten, or describe an entry. "Statement about X" is wrong.
@@ -342,7 +355,7 @@ steps:
           too faint to settle it.
         - A fraction turned into a digit or into a native numeral. 1/2 is a
           fraction.
-        - A word split at a line break. Join it.
+        - A sentence cut by a line break is joined. A new sentence stays separate.
         - Two formulas or two equations merged into one string. Split them.
         - Text in a script the book does not use. That is an OCR hallucination.
           Read it off the image or drop it and flag the block.
