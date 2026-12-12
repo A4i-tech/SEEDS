@@ -35,6 +35,11 @@ class ClassroomRepository(BaseRepository):
         docs = await cursor.to_list(length=None)
         return [Classroom.from_mongo(d) for d in docs]
 
+    async def find_by_teacher_in_school(self, teacher_id: str, school_id: str) -> list[Classroom]:
+        cursor = self._col.find({"teacher": teacher_id, "school_id": school_id})
+        docs = await cursor.to_list(length=None)
+        return [Classroom.from_mongo(d) for d in docs]
+
     async def create(self, classroom: ClassroomCreate) -> Classroom:
         now = datetime.now(UTC)
         doc = classroom.model_dump()

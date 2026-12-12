@@ -49,12 +49,13 @@ async def get_class_profile(
     db: AsyncDatabase = Depends(get_db),  # type: ignore[type-arg]
 ) -> dict[str, Any]:
     teacher_id = current_user["sub"]
-    classes = await ClassroomRepository(db).find_by_teacher(teacher_id)
+    school_id = current_user.get("school_id", "")
+    classes = await ClassroomRepository(db).find_by_teacher_in_school(teacher_id, school_id)
     return {
         "success": True,
         "data": {
             "teacherId": teacher_id,
-            "schoolId": current_user.get("school_id", ""),
+            "schoolId": school_id,
             "classes": [
                 {
                     "sectionId": c.section_id,
@@ -78,8 +79,8 @@ def _timetable_response(slots: list[TimetableSlot], section_ids: dict[tuple, str
     return [{**s.model_dump(), "sectionId": section_ids.get((s.grade, s.section, s.subject))} for s in slots]
 
 
-async def _section_ids(db: AsyncDatabase, teacher_id: str) -> dict[tuple, str]:  # type: ignore[type-arg]
-    classes = await ClassroomRepository(db).find_by_teacher(teacher_id)
+async def _section_ids(db: AsyncDatabase, teacher_id: str, school_id: str) -> dict[tuple, str]:  # type: ignore[type-arg]
+    classes = await ClassroomRepository(db).find_by_teacher_in_school(teacher_id, school_id)
     return {(c.grade, c.section, c.subject): c.section_id for c in classes}
 
 
@@ -89,11 +90,12 @@ async def get_timetable(
     db: AsyncDatabase = Depends(get_db),  # type: ignore[type-arg]
 ) -> dict[str, Any]:
     teacher_id = current_user["sub"]
+    school_id = current_user.get("school_id", "")
     user = await UserRepository(db).find_by_id(teacher_id)
     return {
         "success": True,
         "data": {
-            "timetable": _timetable_response(user.timetable, await _section_ids(db, teacher_id)),
+            "timetable": _timetable_response(user.timetable, await _section_ids(db, teacher_id, school_id)),
             "timetableSource": user.timetableSource,
             "timetableUpdatedAt": user.timetableUpdatedAt,
         },
@@ -107,6 +109,7 @@ async def put_timetable(
     db: AsyncDatabase = Depends(get_db),  # type: ignore[type-arg]
 ) -> dict[str, Any]:
     teacher_id = current_user["sub"]
+    school_id = current_user.get("school_id", "")
     for s in body:
         if not (_TIME_RE.match(s.fromTime) and _TIME_RE.match(s.toTime)):
             raise HTTPException(status_code=400, detail="Time must use HH:mm in 24-hour format. Fix the slot times.")
@@ -122,7 +125,7 @@ async def put_timetable(
                     f"{a.dayOfWeek}. Change one of the times."
                 ),
             )
-    section_ids = await _section_ids(db, teacher_id)
+    section_ids = await _section_ids(db, teacher_id, school_id)
     for n, s in enumerate(body, start=1):
         if (s.grade, s.section, s.subject) not in section_ids:
             raise HTTPException(
@@ -175,6 +178,7 @@ async def get_schedule_now(
         if current.tzinfo is None:
             current = current.replace(tzinfo=ZoneInfo("Asia/Kolkata"))
     teacher_id = current_user["sub"]
+    school_id = current_user.get("school_id", "")
     user = await UserRepository(db).find_by_id(teacher_id)
     day, hhmm = current.isoweekday(), current.strftime("%H:%M")
     slot = next((s for s in user.timetable if s.dayOfWeek == day and s.fromTime <= hhmm < s.toTime), None)
@@ -191,7 +195,7 @@ async def get_schedule_now(
                 "sectionId": None,
             },
         }
-    section_id = (await _section_ids(db, teacher_id)).get((slot.grade, slot.section, slot.subject))
+    section_id = (await _section_ids(db, teacher_id, school_id)).get((slot.grade, slot.section, slot.subject))
     return {
         "success": True,
         "data": {

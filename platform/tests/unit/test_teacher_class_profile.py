@@ -76,3 +76,13 @@ async def test_class_profile_teacher_without_classes_gets_empty_list(mock_db):
         "success": True,
         "data": {"teacherId": "t-1", "schoolId": "school-1", "classes": []},
     }
+
+
+async def test_class_profile_excludes_classes_of_other_schools(mock_db):
+    await _insert_class(mock_db, _id="c1", grade=8)
+    await _insert_class(mock_db, _id="c2", grade=9, school_id="school-old")
+    user = {"sub": "t-1", "school_id": "school-1", "role": "teacher"}
+
+    body = await get_class_profile(current_user=user, db=mock_db)
+
+    assert [c["class"] for c in body["data"]["classes"]] == [8]
