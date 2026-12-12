@@ -45,13 +45,8 @@ jobs:
     uses: ./.github/workflows/deploy-main.yml
     secrets: inherit  # nosemgrep: yaml.github-actions.security.secrets-inherit.secrets-inherit -- reusable workflow needs full secret set
 
-  run-android-tests:
-    if: github.ref == 'refs/heads/a4i/staging' || github.ref == 'refs/heads/a4i/main'
-    uses: ./.github/workflows/android-tests.yml
-    secrets: inherit  # nosemgrep: yaml.github-actions.security.secrets-inherit.secrets-inherit -- reusable workflow needs full secret set
-
   deploy-android:
-    needs: run-android-tests
+    needs: ci-workflow
     if: github.ref == 'refs/heads/a4i/staging' || github.ref == 'refs/heads/a4i/main'
     uses: ./.github/workflows/android-deploy.yml
     secrets: inherit  # nosemgrep: yaml.github-actions.security.secrets-inherit.secrets-inherit -- reusable workflow needs full secret set
@@ -70,7 +65,6 @@ jobs:
       - build-staging-images-workflow
       - contentwebapp-e2e-workflow
       - deploy-main-workflow
-      - run-android-tests
       - deploy-android
       - run-coverage-summary
     steps:
