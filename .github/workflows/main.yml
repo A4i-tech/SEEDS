@@ -45,12 +45,6 @@ jobs:
     uses: ./.github/workflows/deploy-main.yml
     secrets: inherit  # nosemgrep: yaml.github-actions.security.secrets-inherit.secrets-inherit -- reusable workflow needs full secret set
 
-  deploy-android:
-    needs: ci-workflow
-    if: github.ref == 'refs/heads/a4i/staging' || github.ref == 'refs/heads/a4i/main'
-    uses: ./.github/workflows/android-deploy.yml
-    secrets: inherit  # nosemgrep: yaml.github-actions.security.secrets-inherit.secrets-inherit -- reusable workflow needs full secret set
-
   run-coverage-summary:
     needs: ci-workflow
     if: github.ref == 'refs/heads/a4i/main'
@@ -65,7 +59,6 @@ jobs:
       - build-staging-images-workflow
       - contentwebapp-e2e-workflow
       - deploy-main-workflow
-      - deploy-android
       - run-coverage-summary
     steps:
       - name: Checkout Code
@@ -82,8 +75,7 @@ jobs:
             "ci-workflow": "CI",
             "build-staging-images-workflow": "Backend Staging",
             "contentwebapp-e2e-workflow": "E2E",
-            "deploy-main-workflow": "Backend",
-            "deploy-android": "Android"
+            "deploy-main-workflow": "Backend"
           }'
 
           COLUMNS_JSON=$(jq -n -c \
