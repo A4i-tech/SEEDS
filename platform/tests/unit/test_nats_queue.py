@@ -26,7 +26,6 @@ def _settings(
     return SimpleNamespace(
         nats_url=url,
         nats_stream=stream,
-        nats_creds_file="",
         nats_ack_wait_seconds=30,
         nats_max_deliveries=max_retries,
         call_webhook_queue_name=f"call_webhook_{suffix}",
@@ -154,18 +153,8 @@ async def test_message_past_max_retries_is_dead_lettered_not_returned():
     assert handle._message_map == {}
 
 
-async def test_initialize_rejects_old_server():
-    nc = MagicMock(connected_server_version=SimpleNamespace(major=2, minor=9, patch=4))
-    handle = _NatsQueueHandle(_settings(), "call_event_t")
-    with (
-        patch("app.providers.nats_queue.nats.connect", new=AsyncMock(return_value=nc)),
-        pytest.raises(RuntimeError, match=r"2\.9\.4.*2\.10"),
-    ):
-        await handle.initialize()
-
-
 def _mock_js(consumer_info):
-    nc = MagicMock(connected_server_version=SimpleNamespace(major=2, minor=10, patch=0))
+    nc = MagicMock()
     js = MagicMock()
     if isinstance(consumer_info, Exception):
         js.consumer_info = AsyncMock(side_effect=consumer_info)

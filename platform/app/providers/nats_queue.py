@@ -16,7 +16,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-MIN_SERVER_VERSION = (2, 10)
 DLQ_MAX_AGE_SECONDS = 30 * 24 * 3600
 
 
@@ -34,15 +33,8 @@ class _NatsQueueHandle:
         settings = self.settings
         self._nc = await nats.connect(
             settings.nats_url,
-            user_credentials=settings.nats_creds_file or None,
             max_reconnect_attempts=-1,
         )
-        version = self._nc.connected_server_version
-        if (version.major, version.minor) < MIN_SERVER_VERSION:
-            raise RuntimeError(
-                f"NATS server {version.major}.{version.minor}.{version.patch} is too old. "
-                f"JetStream queues need NATS {MIN_SERVER_VERSION[0]}.{MIN_SERVER_VERSION[1]} or newer."
-            )
         self._js = self._nc.jetstream()
         await self._ensure_stream()
         try:

@@ -90,7 +90,6 @@ class _AzureQueueHandle:
                 try:
                     msg = QueueMessage.from_json_string(str(raw))
                     msg.message_id = raw.message_id or msg.message_id
-                    msg.retry_count = raw.delivery_count or 0
                     self._message_map[msg.message_id] = raw
                     messages.append(msg)
                 except Exception as exc:  # noqa: BLE001

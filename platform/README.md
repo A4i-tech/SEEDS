@@ -72,7 +72,6 @@ cp env.example .env
 | `NATS_STREAM` | no | JetStream stream that holds all four queues (default: `SEEDS`) |
 | `NATS_ACK_WAIT_SECONDS` | no | Seconds before an unacknowledged message is redelivered (default: `60`) |
 | `NATS_MAX_DELIVERIES` | no | Max handles per message on `nats` before dead-letter (default: `3`) |
-| `NATS_CREDS_FILE` | no | Path to a NATS credentials file |
 | `AZURE_SERVICE_BUS_QUEUE_NAME` | no | Queue-name suffix for both providers |
 | `AZURE_SERVICE_BUS_CONNECTION_STRING` | for `azure_service_bus` | Azure Service Bus connection string |
 | `AZURE_STORAGE_CONNECTION_STRING` | for content/audio | Azure Blob Storage connection string |

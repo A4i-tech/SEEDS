@@ -89,7 +89,6 @@ class Settings(BaseSettings):
     nats_stream: str = "SEEDS"
     nats_ack_wait_seconds: int = Field(default=60, gt=0)
     nats_max_deliveries: int = Field(default=3, gt=0)
-    nats_creds_file: str = ""
 
     azure_service_bus_connection_string: str = Field(default="", repr=False)
     azure_service_bus_queue_name: str = ""
