@@ -348,7 +348,7 @@ class _MarkdownBuilder:
         if not fig or figure_id in self._used_figures or fig.get("kind") == "decorative":
             return
         self._used_figures.add(figure_id)
-        alt = " ".join(str(fig.get("alt_text") or "").split())
+        alt = " ".join(str(fig["alt_text"]).split())
         self._blocks.append(f"![{alt}]({fig['src']})")
 
     def emit_block_figure(self, page_num: int, image_id: str) -> None:

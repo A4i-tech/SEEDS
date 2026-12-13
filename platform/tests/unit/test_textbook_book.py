@@ -12,6 +12,7 @@ from app.controllers import textbook_book_controller as ctl
 from app.models.textbook_book import CreateBookRequest
 from app.platform.auth.dependencies import require_tenant
 from app.platform.error_handling import AppError, ValidationError
+from app.providers.mistral_ocr_provider import MistralOcrProvider
 from app.remediation.accuracy import score_edit
 from app.repositories.textbook_book_repository import TextbookBookRepository
 from app.repositories.textbook_remediation_repository import TextbookRemediationRepository
@@ -44,7 +45,7 @@ def books(db):
 
 
 def _svc(db, blob):
-    return TextbookBookService(db, blob)
+    return TextbookBookService(db, blob, MistralOcrProvider())
 
 
 def _payload(title="Science", language="ta", target_language=""):
@@ -289,7 +290,7 @@ async def test_fetch_images_downloads_each_figure_into_a_folder_per_job_and_rewr
     job = await repo.create(job_id=ObjectId(), tenant_id="tenant-a", source_name="a.pdf", source_url="u", language="ta")
     blob = _StubBlob({f"textbook-remediation/{job.job_id}/images/a_1_img.jpg": b"jpg"})
     md = '![One](images/a_1_img.jpg "title")\n\n![Gone](images/missing.jpg)'
-    out = await TextbookRemediationService(db, blob).fetch_images(job, md, tmp_path)
+    out = await TextbookRemediationService(db, blob, MistralOcrProvider()).fetch_images(job, md, tmp_path)
     assert out == f'![One](images/{job.job_id}/a_1_img.jpg "title")\n\n![Gone](images/{job.job_id}/missing.jpg)'
     assert (tmp_path / "images" / job.job_id / "a_1_img.jpg").read_bytes() == b"jpg"
     assert not (tmp_path / "images" / job.job_id / "missing.jpg").exists()
@@ -298,7 +299,7 @@ async def test_fetch_images_downloads_each_figure_into_a_folder_per_job_and_rewr
 @pytest.mark.asyncio
 async def test_fetch_images_keeps_a_climbing_link_inside_the_job_folder(repo, tmp_path, db):
     job = await repo.create(job_id=ObjectId(), tenant_id="tenant-a", source_name="a.pdf", source_url="u", language="ta")
-    out = await TextbookRemediationService(db, _StubBlob()).fetch_images(job, "![x](images/../../secret.png)", tmp_path)
+    out = await TextbookRemediationService(db, _StubBlob(), MistralOcrProvider()).fetch_images(job, "![x](images/../../secret.png)", tmp_path)
     assert out == f"![x](images/{job.job_id}/secret.png)"
 
 
@@ -349,7 +350,7 @@ async def test_verify_stores_the_accuracy_and_a_book_adds_it_up_by_length(db, re
     for job_id in out.job_ids:
         await repo.record_artifacts(job_id, {"remediated": f"https://blob/{job_id}.md"}, {})
         job = await repo.update_draft(job_id, edited[job_id], None)
-        await TextbookRemediationService(db, blob).verify_job(job, title="T", verified_by="r", edited_by="r")
+        await TextbookRemediationService(db, blob, MistralOcrProvider()).verify_job(job, title="T", verified_by="r", edited_by="r")
 
     a, b = [await repo.get("tenant-a", j) for j in out.job_ids]
     assert (a.edit_accuracy, b.edit_accuracy) == (100.0, 90.0)
@@ -378,13 +379,13 @@ async def test_clearing_the_whole_chapter_scores_0_and_no_baseline_means_no_scor
     await repo.record_artifacts(cleared.job_id, {"remediated": "https://blob/a.md"}, {})
     job = await repo.update_draft(cleared.job_id, "")
     blob = _StubBlob({"https://blob/a.md": b"machine text"})
-    done = await TextbookRemediationService(db, blob).verify_job(job, title="T", verified_by="r", edited_by="r")
+    done = await TextbookRemediationService(db, blob, MistralOcrProvider()).verify_job(job, title="T", verified_by="r", edited_by="r")
     assert done.edit_accuracy == 0.0
     assert len(await repo.list_edits(cleared.job_id)) == 1
 
     bare = await repo.create(job_id=ObjectId(), tenant_id="tenant-a", source_name="b.pdf", source_url="u", language="ta")
     job = await repo.update_draft(bare.job_id, "reviewed text")
-    done = await TextbookRemediationService(db, blob).verify_job(job, title="T", verified_by="r", edited_by="r")
+    done = await TextbookRemediationService(db, blob, MistralOcrProvider()).verify_job(job, title="T", verified_by="r", edited_by="r")
     assert done.edit_accuracy == 0.0
 
 
@@ -400,11 +401,11 @@ async def test_a_failed_build_leaves_no_edit_record_so_a_retry_adds_one(repo, mo
 
     monkeypatch.setattr(TextbookRemediationService, "compile_verified", staticmethod(broken))
     with pytest.raises(ValidationError):
-        await TextbookRemediationService(db, blob).verify_job(job, title="T", verified_by="r", edited_by="r")
+        await TextbookRemediationService(db, blob, MistralOcrProvider()).verify_job(job, title="T", verified_by="r", edited_by="r")
     assert await repo.list_edits(job.job_id) == []
 
     monkeypatch.setattr(TextbookRemediationService, "compile_verified", staticmethod(lambda markdown, out_dir: (None, None, None)))
-    await TextbookRemediationService(db, blob).verify_job(job, title="T", verified_by="r", edited_by="r")
+    await TextbookRemediationService(db, blob, MistralOcrProvider()).verify_job(job, title="T", verified_by="r", edited_by="r")
     assert len(await repo.list_edits(job.job_id)) == 1
 
 

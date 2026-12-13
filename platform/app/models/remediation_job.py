@@ -58,6 +58,12 @@ IMAGE_CONTENT_TYPES: dict[str, str] = {
     ".gif": "image/gif",
 }
 
+class ValidatedImage(BaseModel):
+    data: bytes
+    content_type: str
+    extension: str
+
+
 ARTIFACTS: dict[ArtifactName, tuple[str, str]] = {
     ArtifactName.SOURCE: ("source.pdf", "application/pdf"),
     ArtifactName.RAW: ("raw.md", "text/markdown"),

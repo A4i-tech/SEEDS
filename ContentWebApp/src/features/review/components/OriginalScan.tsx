@@ -49,14 +49,17 @@ function OcrText({ jobId, pageIndex, onInsert }: { jobId: string; pageIndex: num
   const blocks = segments.slice(leadingPages(segments).length);
   return (
     <Stack gap="xs">
-      {blocks.map((segment, index) => (
-        <Group key={index} gap="xs" align="flex-start" wrap="nowrap">
-          <Text flex={1} style={{ whiteSpace: 'pre-wrap' }}>{toPlainText(joinSegments([segment]))}</Text>
-          <Button variant="subtle" size="compact-sm" onClick={() => onInsert(joinSegments([segment]))}>
-            {t('review.blocks.insertBelow')}
-          </Button>
-        </Group>
-      ))}
+      {blocks.map((segment, index) => {
+        const markdown = joinSegments([segment]);
+        return (
+          <Group key={index} gap="xs" align="flex-start" wrap="nowrap">
+            <Text flex={1} style={{ whiteSpace: 'pre-wrap' }}>{toPlainText(markdown)}</Text>
+            <Button variant="subtle" size="compact-sm" onClick={() => onInsert(markdown)}>
+              {t('review.blocks.insertBelow')}
+            </Button>
+          </Group>
+        );
+      })}
     </Stack>
   );
 }
@@ -79,30 +82,27 @@ export function OriginalScan({
   onAdd: (imageName: string, alt: string) => void;
 }) {
   const { t } = useTranslation();
-  const [showOcr, setShowOcr] = useState(false);
-  const [addFigure, setAddFigure] = useState(false);
+  const [mode, setMode] = useState<'scan' | 'ocr' | 'crop'>('scan');
   return (
     <Stack gap="xs">
       <Group justify="space-between">
         <Text variant="label">{t('review.scanTitle')}</Text>
         <Group gap="xs">
-          {!showOcr && hasPageImages && (
-            <Button variant="subtle" size="compact-sm" onClick={() => setAddFigure(!addFigure)}>
-              {addFigure ? t('common.dialog.cancel') : t('review.blocks.addFigure')}
+          {mode !== 'ocr' && hasPageImages && (
+            <Button variant="subtle" size="compact-sm" onClick={() => setMode(mode === 'crop' ? 'scan' : 'crop')}>
+              {mode === 'crop' ? t('common.dialog.cancel') : t('review.blocks.addFigure')}
             </Button>
           )}
-          <Button variant="subtle" size="compact-sm" onClick={() => setShowOcr(!showOcr)}>
-            {showOcr ? t('review.showScan') : t('review.showOcr')}
+          <Button variant="subtle" size="compact-sm" onClick={() => setMode(mode === 'ocr' ? 'scan' : 'ocr')}>
+            {mode === 'ocr' ? t('review.showScan') : t('review.showOcr')}
           </Button>
         </Group>
       </Group>
       <ReviewFrame label={t('review.scanTitle')} sync={sync}>
-        {showOcr && <OcrText jobId={jobId} pageIndex={pageIndex} onInsert={onInsert} />}
-        {!showOcr && hasPageImages && addFigure && (
-          <ScanCrop jobId={jobId} pageNum={pageNum} onAdd={onAdd} onInsert={onInsert} />
-        )}
-        {!showOcr && hasPageImages && !addFigure && <ScanImage jobId={jobId} pageNum={pageNum} />}
-        {!showOcr && !hasPageImages && <ScanPdf jobId={jobId} pageNum={pageNum} />}
+        {mode === 'ocr' && <OcrText jobId={jobId} pageIndex={pageIndex} onInsert={onInsert} />}
+        {mode === 'crop' && <ScanCrop jobId={jobId} pageNum={pageNum} onAdd={onAdd} onInsert={onInsert} />}
+        {mode === 'scan' && hasPageImages && <ScanImage jobId={jobId} pageNum={pageNum} />}
+        {mode === 'scan' && !hasPageImages && <ScanPdf jobId={jobId} pageNum={pageNum} />}
       </ReviewFrame>
     </Stack>
   );

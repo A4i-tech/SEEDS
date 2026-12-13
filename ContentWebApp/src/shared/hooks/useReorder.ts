@@ -1,3 +1,5 @@
+import { KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
+import { sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 
 export type ReorderAction = 'up' | 'down' | 'remove';
@@ -13,6 +15,10 @@ export function useReorder<T extends { id: string }>(
   const buttonRefs = useRef<Record<string, HTMLButtonElement>>({});
   const pendingFocus = useRef(NO_FOCUS);
   const total = items.length;
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
 
   useEffect(() => {
     const { id, actions } = pendingFocus.current;
@@ -28,7 +34,7 @@ export function useReorder<T extends { id: string }>(
     pendingFocus.current = { id, actions };
   };
 
-  const move = (from: number, to: number, focus: ReorderAction[] = []) => {
+  const move = (from: number, to: number, focus: ReorderAction[]) => {
     if (to < 0 || to >= total) return;
     const next = [...items];
     const [item] = next.splice(from, 1);
@@ -36,6 +42,16 @@ export function useReorder<T extends { id: string }>(
     focusAfter(item.id, focus);
     setAnnouncement(announce(item, to + 1, total));
     onChange(next);
+  };
+
+  const handleDragEnd = ({ active, over }: DragEndEvent) => {
+    if (over && active.id !== over.id) {
+      move(
+        items.findIndex((item) => item.id === active.id),
+        items.findIndex((item) => item.id === over.id),
+        [],
+      );
+    }
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>, index: number) => {
@@ -49,5 +65,5 @@ export function useReorder<T extends { id: string }>(
     if (element) buttonRefs.current[`${id}:${action}`] = element;
   };
 
-  return { announcement, setAnnouncement, move, focusAfter, handleKeyDown, setButtonRef };
+  return { announcement, setAnnouncement, move, focusAfter, handleKeyDown, handleDragEnd, setButtonRef, sensors };
 }

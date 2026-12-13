@@ -1,11 +1,10 @@
-import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
-import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
-import { CSS } from '@dnd-kit/utilities';
-import { ActionIcon, Box, Button, Group, Text, VisuallyHidden } from '@mantine/core';
-import { IconGripVertical } from '@tabler/icons-react';
+import { DndContext, closestCenter } from '@dnd-kit/core';
+import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { Box, Button, Group, Text, VisuallyHidden } from '@mantine/core';
 import { useId, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useReorder } from '../hooks/useReorder';
+import { useSortableRow } from '../hooks/useSortableRow';
 import { MAX_PDF_MB } from '../utils/upload';
 import classes from './BookOrganiser.module.css';
 
@@ -36,31 +35,19 @@ interface SortableRowProps {
 
 function SortableRow({ id, name, tooBig, describedBy, onKeyDown, children }: SortableRowProps) {
   const { t } = useTranslation();
-  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging, isOver } = useSortable({ id });
+  const { rowProps, handle } = useSortableRow(id, t('bookOrganiser.dragLabel', { name }));
   return (
     <Group
       component="li"
-      ref={setNodeRef}
       wrap="nowrap"
       gap="md"
       className={classes.item}
-      style={{ transform: CSS.Transform.toString(transform), transition }}
-      data-dragging={isDragging}
-      data-drop-target={isOver && !isDragging}
       data-too-big={tooBig}
       aria-describedby={describedBy}
       onKeyDown={onKeyDown}
+      {...rowProps}
     >
-      <ActionIcon
-        variant="subtle"
-        color="gray"
-        ref={setActivatorNodeRef}
-        aria-label={t('bookOrganiser.dragLabel', { name })}
-        {...attributes}
-        {...listeners}
-      >
-        <IconGripVertical aria-hidden="true" />
-      </ActionIcon>
+      {handle}
       {children}
     </Group>
   );
@@ -70,11 +57,7 @@ export function BookOrganiser({ items, onChange, allowRemove }: BookOrganiserPro
   const { t } = useTranslation();
   const idPrefix = useId();
   const total = items.length;
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
-  );
-  const { announcement, setAnnouncement, move, focusAfter, handleKeyDown, setButtonRef } = useReorder(
+  const { announcement, setAnnouncement, move, focusAfter, handleKeyDown, handleDragEnd, setButtonRef, sensors } = useReorder(
     items,
     onChange,
     (item, position, count) => t('bookOrganiser.moved', { name: item.name, position, total: count }),
@@ -93,15 +76,6 @@ export function BookOrganiser({ items, onChange, allowRemove }: BookOrganiserPro
     onChange(sortByName(items));
   };
 
-  const drop = ({ active, over }: DragEndEvent) => {
-    if (over && active.id !== over.id) {
-      move(
-        items.findIndex((item) => item.id === active.id),
-        items.findIndex((item) => item.id === over.id),
-      );
-    }
-  };
-
   return (
     <div>
       <Group justify="space-between" align="center" mb="xs">
@@ -118,7 +92,7 @@ export function BookOrganiser({ items, onChange, allowRemove }: BookOrganiserPro
       <Text size="sm" c="dimmed" mb="sm">
         {t('bookOrganiser.keyboardHint')}
       </Text>
-      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={drop}>
+      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
         <SortableContext items={items} strategy={verticalListSortingStrategy}>
           <Box component="ol" m={0} p={0} style={{ listStyle: 'none' }} aria-label={t('bookOrganiser.listLabel')}>
             {items.map((item, index) => {

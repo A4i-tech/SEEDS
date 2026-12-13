@@ -34,11 +34,13 @@ from app.platform.auth.hashing import hash_password
 from app.platform.error_handling import AppError, ForbiddenError, NotFoundError, ValidationError
 from app.platform.settings import Settings
 from app.platform.telemetry import configure_telemetry
+from app.providers.mistral_ocr_provider import MistralOcrProvider
 from app.repositories.textbook_remediation_repository import TextbookRemediationRepository
 from app.repositories.user_repository import UserRepository
 from app.services.auth_service import AuthService
 from app.services.textbook_book import TextbookBookService
 from app.services.textbook_remediation import TextbookRemediationService
+from app.services.textbook_upload_validation import validate_image_upload
 from app.services.volunteer_service import VolunteerService
 from tests.support.mongomock_async import AsyncMongoMockClient
 
@@ -141,7 +143,7 @@ def test_serialize_job_reports_stage_zero_before_the_first_stage():
 async def test_subscribe_ends_on_a_finished_job(repo, db):
     job = await _create(repo)
     await repo.finish(job.job_id, JobStatus.READY_TO_REVIEW)
-    events = [e async for e in TextbookRemediationService(db, _StubBlob()).subscribe("tenant-a", job.job_id, interval=0)]
+    events = [e async for e in TextbookRemediationService(db, _StubBlob(), MistralOcrProvider()).subscribe("tenant-a", job.job_id, interval=0)]
     assert [e["event"] for e in events] == ["done"]
 
 
@@ -151,7 +153,7 @@ async def test_subscribe_yields_each_change_then_done(repo, db):
     await repo.claim_next_pending()
 
     events = []
-    async for event in TextbookRemediationService(db, _StubBlob()).subscribe("tenant-a", job.job_id, interval=0):
+    async for event in TextbookRemediationService(db, _StubBlob(), MistralOcrProvider()).subscribe("tenant-a", job.job_id, interval=0):
         events.append(event)
         if len(events) == 1:
             await repo.set_stage(job.job_id, JobStage.REVIEW)
@@ -163,7 +165,7 @@ async def test_subscribe_yields_each_change_then_done(repo, db):
 
 @pytest.mark.asyncio
 async def test_subscribe_stops_on_an_unknown_job(repo, db):
-    assert [e async for e in TextbookRemediationService(db, _StubBlob()).subscribe("tenant-a", "000000000000000000000000", interval=0)] == []
+    assert [e async for e in TextbookRemediationService(db, _StubBlob(), MistralOcrProvider()).subscribe("tenant-a", "000000000000000000000000", interval=0)] == []
 
 
 
@@ -235,7 +237,7 @@ async def test_remediation_access_allows_the_content_roles_and_blocks_teachers()
 @pytest.mark.asyncio
 async def test_create_job_uploads_the_pdf_and_stores_its_url(repo, db):
     blob = _StubBlob()
-    service = TextbookRemediationService(db, blob)
+    service = TextbookRemediationService(db, blob, MistralOcrProvider())
     result = await service.create(
         "tenant-a", file=_StubUpload(b"%PDF-1.7 body"),
         payload=CreateJobRequest(language="kn", target_language=""),
@@ -249,7 +251,7 @@ async def test_create_job_uploads_the_pdf_and_stores_its_url(repo, db):
 
 @pytest.mark.asyncio
 async def test_create_job_stores_the_target_language_when_given(repo, db):
-    service = TextbookRemediationService(db, _StubBlob())
+    service = TextbookRemediationService(db, _StubBlob(), MistralOcrProvider())
     result = await service.create(
         "tenant-a", file=_StubUpload(b"%PDF-1.7 body"),
         payload=CreateJobRequest(language="kn", target_language="hi"),
@@ -271,7 +273,7 @@ async def test_create_job_stores_the_target_language_when_given(repo, db):
 async def test_create_job_rejects_bad_input(repo, db, upload, language, message):
     with pytest.raises(ValidationError, match=message):
         payload = CreateJobRequest(language=language)
-        service = TextbookRemediationService(db, _StubBlob())
+        service = TextbookRemediationService(db, _StubBlob(), MistralOcrProvider())
         await service.create("tenant-a", file=upload, payload=payload)
 
 
@@ -279,21 +281,21 @@ async def test_create_job_rejects_bad_input(repo, db, upload, language, message)
 async def test_artifact_bytes_rejects_an_unknown_name(repo, db):
     job = await _create(repo)
     with pytest.raises(ValidationError, match="Unknown artifact"):
-        await TextbookRemediationService(db, _StubBlob()).artifact_bytes(job, "../secrets")
+        await TextbookRemediationService(db, _StubBlob(), MistralOcrProvider()).artifact_bytes(job, "../secrets")
 
 
 @pytest.mark.asyncio
 async def test_artifact_bytes_404s_before_the_stage_that_writes_it_has_run(repo, db):
     job = await _create(repo)
     with pytest.raises(NotFoundError):
-        await TextbookRemediationService(db, _StubBlob()).artifact_bytes(job, "docx")
+        await TextbookRemediationService(db, _StubBlob(), MistralOcrProvider()).artifact_bytes(job, "docx")
 
 
 @pytest.mark.asyncio
 async def test_artifact_bytes_serves_the_recorded_url(repo, db):
     created = await _create(repo)
     job = await repo.record_artifacts(created.job_id, {"corrected": "https://blob/c.md"}, {})
-    data, content_type = await TextbookRemediationService(db, _StubBlob({"https://blob/c.md": b"# hello"})).artifact_bytes(job, "corrected")
+    data, content_type = await TextbookRemediationService(db, _StubBlob({"https://blob/c.md": b"# hello"}), MistralOcrProvider()).artifact_bytes(job, "corrected")
     assert (data, content_type) == (b"# hello", "text/markdown")
 
 
@@ -301,8 +303,7 @@ async def test_artifact_bytes_serves_the_recorded_url(repo, db):
 async def test_artifact_bytes_resolves_source_to_the_job_source_url(repo, db):
     created = await _create(repo)
     data, content_type = await TextbookRemediationService(
-        db, _StubBlob({"https://blob/source.pdf": b"%PDF-1.7 source bytes"})
-    ).artifact_bytes(created, "source")
+        db, _StubBlob({"https://blob/source.pdf": b"%PDF-1.7 source bytes"}), MistralOcrProvider()).artifact_bytes(created, "source")
     assert (data, content_type) == (b"%PDF-1.7 source bytes", "application/pdf")
 
 
@@ -310,8 +311,7 @@ async def test_artifact_bytes_resolves_source_to_the_job_source_url(repo, db):
 async def test_get_remediation_artifact_serves_the_source_pdf_to_the_owning_tenant(repo, db):
     created = await _create(repo)
     service = TextbookRemediationService(
-        db, _StubBlob({"https://blob/source.pdf": b"%PDF-1.7 source bytes"})
-    )
+        db, _StubBlob({"https://blob/source.pdf": b"%PDF-1.7 source bytes"}), MistralOcrProvider())
     response = await get_remediation_artifact(
         created.job_id, "source",
         user={"tenant_id": "tenant-a"}, service=service,
@@ -324,7 +324,7 @@ async def test_get_remediation_artifact_serves_the_source_pdf_to_the_owning_tena
 @pytest.mark.asyncio
 async def test_get_remediation_artifact_blocks_a_different_tenant_from_the_source_pdf(repo, db):
     created = await _create(repo)
-    service = TextbookRemediationService(db, _StubBlob())
+    service = TextbookRemediationService(db, _StubBlob(), MistralOcrProvider())
     with pytest.raises(NotFoundError):
         await get_remediation_artifact(
             created.job_id, "source",
@@ -336,7 +336,7 @@ async def test_get_remediation_artifact_blocks_a_different_tenant_from_the_sourc
 async def test_get_remediation_image_serves_the_owning_tenant(repo, db):
     created = await _create(repo)
     blob_path = f"textbook-remediation/{created.job_id}/images/fig1.png"
-    service = TextbookRemediationService(db, _StubBlob({blob_path: b"png-bytes"}))
+    service = TextbookRemediationService(db, _StubBlob({blob_path: b"png-bytes"}), MistralOcrProvider())
     response = await get_remediation_image(
         created.job_id, "fig1.png",
         user={"tenant_id": "tenant-a"}, service=service,
@@ -348,7 +348,7 @@ async def test_get_remediation_image_serves_the_owning_tenant(repo, db):
 @pytest.mark.asyncio
 async def test_get_remediation_image_blocks_a_different_tenant(repo, db):
     created = await _create(repo)
-    service = TextbookRemediationService(db, _StubBlob())
+    service = TextbookRemediationService(db, _StubBlob(), MistralOcrProvider())
     with pytest.raises(NotFoundError):
         await get_remediation_image(
             created.job_id, "fig1.png",
@@ -371,55 +371,60 @@ async def test_upload_image_builds_the_name_from_the_file_hash(repo, db):
     created = await _create(repo)
     data = _jpeg_bytes()
     blob = _StubBlob()
-    service = TextbookRemediationService(db, blob)
+    service = TextbookRemediationService(db, blob, MistralOcrProvider())
+    image = await validate_image_upload(_StubUpload(data, content_type="image/jpeg", filename="user-name.jpg"))
 
-    result = await service.upload_image(
-        {"tenant_id": "tenant-a"}, created.job_id, 2,
-        _StubUpload(data, content_type="image/jpeg", filename="user-name.jpg"),
-    )
+    result = await service.upload_image({"tenant_id": "tenant-a"}, created.job_id, 2, image)
 
     assert result.image_name == f"{hashlib.sha256(data).hexdigest()[:12]}_2_img.jpg"
     assert f"textbook-remediation/{created.job_id}/images/{result.image_name}" in blob.uploaded
 
 
 @pytest.mark.asyncio
-async def test_upload_image_rejects_a_text_file_named_jpg(repo, db):
+async def test_upload_image_keeps_the_type_and_extension_of_a_png(repo, db):
+    from io import BytesIO
+
+    from PIL import Image
+
     created = await _create(repo)
-    with pytest.raises(ValidationError, match="not a valid image"):
-        await TextbookRemediationService(db, _StubBlob()).upload_image(
-            {"tenant_id": "tenant-a"}, created.job_id, 1,
-            _StubUpload(b"not an image", content_type="image/jpeg", filename="fake.jpg"),
-        )
+    buffer = BytesIO()
+    Image.new("RGB", (4, 4)).save(buffer, format="PNG")
+    blob = _StubBlob()
+    service = TextbookRemediationService(db, blob, MistralOcrProvider())
+    image = await validate_image_upload(_StubUpload(buffer.getvalue(), content_type="image/png", filename="a.png"))
+
+    result = await service.upload_image({"tenant_id": "tenant-a"}, created.job_id, 1, image)
+
+    assert result.image_name.endswith("_1_img.png")
+    assert f"textbook-remediation/{created.job_id}/images/{result.image_name}" in blob.uploaded
 
 
 @pytest.mark.asyncio
-async def test_upload_image_rejects_an_oversize_file(repo, db):
-    created = await _create(repo)
+async def test_validate_image_upload_rejects_a_text_file_named_jpg():
+    with pytest.raises(ValidationError, match="not a valid image"):
+        await validate_image_upload(_StubUpload(b"not an image", content_type="image/jpeg", filename="fake.jpg"))
+
+
+@pytest.mark.asyncio
+async def test_validate_image_upload_rejects_an_oversize_file():
     big = b"\xff\xd8\xff" + b"0" * (5 * 1024 * 1024)
     with pytest.raises(ValidationError, match="limit is 5 MB"):
-        await TextbookRemediationService(db, _StubBlob()).upload_image(
-            {"tenant_id": "tenant-a"}, created.job_id, 1,
-            _StubUpload(big, content_type="image/jpeg", filename="big.jpg"),
-        )
+        await validate_image_upload(_StubUpload(big, content_type="image/jpeg", filename="big.jpg"))
 
 
 @pytest.mark.asyncio
-async def test_upload_image_rejects_a_wrong_content_type(repo, db):
-    created = await _create(repo)
+async def test_validate_image_upload_rejects_a_wrong_content_type():
     with pytest.raises(ValidationError, match="Expected an image"):
-        await TextbookRemediationService(db, _StubBlob()).upload_image(
-            {"tenant_id": "tenant-a"}, created.job_id, 1,
-            _StubUpload(_jpeg_bytes(), content_type="text/plain", filename="fig.jpg"),
-        )
+        await validate_image_upload(_StubUpload(_jpeg_bytes(), content_type="text/plain", filename="fig.jpg"))
 
 
 @pytest.mark.asyncio
 async def test_upload_image_blocks_a_different_tenant(repo, db):
     created = await _create(repo)
+    image = await validate_image_upload(_StubUpload(_jpeg_bytes(), content_type="image/jpeg", filename="fig.jpg"))
     with pytest.raises(NotFoundError):
-        await TextbookRemediationService(db, _StubBlob()).upload_image(
-            {"tenant_id": "tenant-b"}, created.job_id, 1,
-            _StubUpload(_jpeg_bytes(), content_type="image/jpeg", filename="fig.jpg"),
+        await TextbookRemediationService(db, _StubBlob(), MistralOcrProvider()).upload_image(
+            {"tenant_id": "tenant-b"}, created.job_id, 1, image
         )
 
 
@@ -427,49 +432,26 @@ async def test_upload_image_blocks_a_different_tenant(repo, db):
 async def test_read_region_returns_the_ocr_markdown(repo, db, monkeypatch):
     from unittest.mock import AsyncMock
 
-    from app.providers.mistral_ocr_provider import MistralOcrProvider
-
     created = await _create(repo)
     monkeypatch.setattr(MistralOcrProvider, "ocr_image", AsyncMock(return_value="# Region text"))
-    service = TextbookRemediationService(db, _StubBlob())
+    service = TextbookRemediationService(db, _StubBlob(), MistralOcrProvider())
+    image = await validate_image_upload(_StubUpload(_jpeg_bytes(), content_type="image/jpeg", filename="crop.jpg"))
 
-    result = await service.read_region(
-        {"tenant_id": "tenant-a"}, created.job_id,
-        _StubUpload(_jpeg_bytes(), content_type="image/jpeg", filename="crop.jpg"),
-        MistralOcrProvider(),
-    )
+    result = await service.read_region({"tenant_id": "tenant-a"}, created.job_id, image)
 
     assert result.markdown == "# Region text"
 
 
 @pytest.mark.asyncio
 async def test_read_region_stops_at_the_per_job_limit(repo, db, monkeypatch):
-    from app.providers.mistral_ocr_provider import MistralOcrProvider
-
     created = await _create(repo)
     await repo.increment_region_ocr_calls(created.job_id, 1)
     monkeypatch.setattr("app.services.textbook_remediation.get_settings", lambda: SimpleNamespace(region_ocr_limit=1))
-    service = TextbookRemediationService(db, _StubBlob())
+    service = TextbookRemediationService(db, _StubBlob(), MistralOcrProvider())
+    image = await validate_image_upload(_StubUpload(_jpeg_bytes(), content_type="image/jpeg", filename="crop.jpg"))
 
     with pytest.raises(AppError, match="limit of 1 region OCR"):
-        await service.read_region(
-            {"tenant_id": "tenant-a"}, created.job_id,
-            _StubUpload(_jpeg_bytes(), content_type="image/jpeg", filename="crop.jpg"),
-            MistralOcrProvider(),
-        )
-
-
-@pytest.mark.asyncio
-async def test_read_region_rejects_a_wrong_content_type(repo, db):
-    from app.providers.mistral_ocr_provider import MistralOcrProvider
-
-    created = await _create(repo)
-    with pytest.raises(ValidationError, match="Expected an image"):
-        await TextbookRemediationService(db, _StubBlob()).read_region(
-            {"tenant_id": "tenant-a"}, created.job_id,
-            _StubUpload(_jpeg_bytes(), content_type="text/plain", filename="crop.jpg"),
-            MistralOcrProvider(),
-        )
+        await service.read_region({"tenant_id": "tenant-a"}, created.job_id, image)
 
 
 @pytest.mark.asyncio
@@ -477,7 +459,7 @@ async def test_get_remediation_page_serves_the_owning_tenant(repo, db):
     created = await _create(repo)
     await repo.update_source_page_count(created.job_id, 2)
     blob_path = f"textbook-remediation/{created.job_id}/pages/1.jpg"
-    service = TextbookRemediationService(db, _StubBlob({blob_path: b"jpg-bytes"}))
+    service = TextbookRemediationService(db, _StubBlob({blob_path: b"jpg-bytes"}), MistralOcrProvider())
     response = await get_remediation_page(
         created.job_id, 1,
         user={"tenant_id": "tenant-a"}, service=service,
@@ -491,7 +473,7 @@ async def test_get_remediation_page_serves_the_owning_tenant(repo, db):
 async def test_get_remediation_page_blocks_a_different_tenant(repo, db):
     created = await _create(repo)
     await repo.update_source_page_count(created.job_id, 2)
-    service = TextbookRemediationService(db, _StubBlob())
+    service = TextbookRemediationService(db, _StubBlob(), MistralOcrProvider())
     with pytest.raises(NotFoundError):
         await get_remediation_page(
             created.job_id, 1,
@@ -503,7 +485,7 @@ async def test_get_remediation_page_blocks_a_different_tenant(repo, db):
 async def test_get_remediation_page_404s_out_of_range(repo, db):
     created = await _create(repo)
     await repo.update_source_page_count(created.job_id, 2)
-    service = TextbookRemediationService(db, _StubBlob())
+    service = TextbookRemediationService(db, _StubBlob(), MistralOcrProvider())
     with pytest.raises(NotFoundError):
         await get_remediation_page(
             created.job_id, 3,
@@ -519,7 +501,7 @@ async def test_get_remediation_page_404s_out_of_range(repo, db):
 @pytest.mark.asyncio
 async def test_get_remediation_page_409s_while_pages_are_still_rendering(repo, db):
     created = await _create(repo)
-    service = TextbookRemediationService(db, _StubBlob())
+    service = TextbookRemediationService(db, _StubBlob(), MistralOcrProvider())
     with pytest.raises(AppError) as exc_info:
         await get_remediation_page(
             created.job_id, 1,
@@ -532,7 +514,7 @@ async def test_get_remediation_page_409s_while_pages_are_still_rendering(repo, d
 async def test_get_remediation_page_404s_when_finished_job_has_no_page_images(repo, db):
     created = await _create(repo)
     await repo.finish(created.job_id, JobStatus.READY_TO_REVIEW)
-    service = TextbookRemediationService(db, _StubBlob())
+    service = TextbookRemediationService(db, _StubBlob(), MistralOcrProvider())
     with pytest.raises(NotFoundError):
         await get_remediation_page(
             created.job_id, 1,
@@ -544,7 +526,7 @@ async def test_get_remediation_page_404s_when_finished_job_has_no_page_images(re
 async def test_save_draft_and_verify_job(repo, db):
     created = await _create(repo)
     blob = _StubBlob()
-    service = TextbookRemediationService(db, blob)
+    service = TextbookRemediationService(db, blob, MistralOcrProvider())
     res = await save_remediation_draft(
         created.job_id,
         DraftUpdateRequest(draft_md="# Corrected title\n\nParagraph text"),
@@ -570,7 +552,7 @@ async def test_save_draft_and_verify_job(repo, db):
 @pytest.mark.asyncio
 async def test_verify_rejects_user_without_identity(repo, db):
     created = await _create(repo)
-    service = TextbookRemediationService(db, _StubBlob())
+    service = TextbookRemediationService(db, _StubBlob(), MistralOcrProvider())
     with pytest.raises(KeyError):
         await verify_remediation_job(
             created.job_id,
@@ -583,7 +565,7 @@ async def test_verify_rejects_user_without_identity(repo, db):
 @pytest.mark.asyncio
 async def test_review_summary(repo, db):
     created = await _create(repo)
-    service = TextbookRemediationService(db, _StubBlob())
+    service = TextbookRemediationService(db, _StubBlob(), MistralOcrProvider())
     summary = await get_review_summary(
         created.job_id,
         user={"tenant_id": "tenant-a"},
@@ -601,7 +583,7 @@ async def test_review_summary_skips_a_null_rule_without_dropping_later_rows(repo
         json.dumps({"rule": None}),
         json.dumps({"rule": "table_summary", "id": "t1"}),
     ])
-    service = TextbookRemediationService(db, _StubBlob({"https://blob/r.jsonl": lines.encode("utf-8")}))
+    service = TextbookRemediationService(db, _StubBlob({"https://blob/r.jsonl": lines.encode("utf-8")}), MistralOcrProvider())
     summary = await get_review_summary(
         job.job_id,
         user={"tenant_id": "tenant-a"},
@@ -632,7 +614,7 @@ async def test_review_summary_reassembles_lines_split_across_chunks(repo, db):
         "https://blob/unresolved.jsonl": unresolved.encode("utf-8"),
         "https://blob/remediation.jsonl": remediation.encode("utf-8"),
     })
-    summary = await get_review_summary(job.job_id, user={"tenant_id": "tenant-a"}, service=TextbookRemediationService(db, blob))
+    summary = await get_review_summary(job.job_id, user={"tenant_id": "tenant-a"}, service=TextbookRemediationService(db, blob, MistralOcrProvider()))
     assert [d.id for d in summary.diagrams] == ["d1", "d2"]
     assert [f.id for f in summary.flagged_items] == ["u1"]
     assert [t["id"] for t in summary.tables] == ["t1"]
@@ -655,7 +637,7 @@ async def test_findings_page_pages_correctly_across_chunk_boundaries(repo, db):
     job = await repo.record_artifacts(created.job_id, {"findings": "https://blob/f.jsonl"}, {})
     lines = "\n".join(json.dumps({"id": i}) for i in range(5))
     blob = _StubBlob({"https://blob/f.jsonl": lines.encode("utf-8")})
-    page = await TextbookRemediationService(db, blob).findings_page(job, "findings", limit=2, offset=1)
+    page = await TextbookRemediationService(db, blob, MistralOcrProvider()).findings_page(job, "findings", limit=2, offset=1)
     assert [f["id"] for f in page.findings] == [1, 2]
     assert (page.total, page.offset, page.has_more) == (5, 1, True)
 
@@ -667,7 +649,7 @@ class _FailingBlob:
 
 @pytest.mark.asyncio
 async def test_create_job_inserts_nothing_when_the_upload_fails(repo, db):
-    service = TextbookRemediationService(db, _FailingBlob())
+    service = TextbookRemediationService(db, _FailingBlob(), MistralOcrProvider())
     with pytest.raises(RuntimeError, match="blob storage is down"):
         await service.create(
             "tenant-a", file=_StubUpload(b"%PDF-1.7 body"),
@@ -771,7 +753,7 @@ async def test_verify_job_uploads_go_under_the_verified_path(repo, monkeypatch, 
     monkeypatch.setattr(TextbookRemediationService, "compile_verified", staticmethod(_fake_compile))
     blob = _StubBlob()
 
-    await TextbookRemediationService(db, blob).verify_job(job, title="Title", verified_by="reviewer@seeds.org", edited_by="reviewer@seeds.org")
+    await TextbookRemediationService(db, blob, MistralOcrProvider()).verify_job(job, title="Title", verified_by="reviewer@seeds.org", edited_by="reviewer@seeds.org")
 
     assert f"textbook-remediation/{created.job_id}/verified/remediated.docx" in blob.uploaded
     assert f"textbook-remediation/{created.job_id}/verified/remediated.tex" in blob.uploaded
@@ -847,7 +829,7 @@ async def test_verify_job_appends_an_edit_record_against_the_remediated_artifact
     job = await repo.update_draft(job.job_id, "# Edited once", "https://blob/draft.md")
     blob = _StubBlob({"https://blob/remediated.md": b"# Original"})
 
-    await TextbookRemediationService(db, blob).verify_job(job, title="Title", verified_by="reviewer@seeds.org", edited_by="teacher@seeds.org")
+    await TextbookRemediationService(db, blob, MistralOcrProvider()).verify_job(job, title="Title", verified_by="reviewer@seeds.org", edited_by="teacher@seeds.org")
 
     (record,) = await repo.list_edits(job.job_id)
     assert (record["previous"], record["new"], record["edited_by"]) == ("# Original", "# Edited once", "teacher@seeds.org")
@@ -861,9 +843,9 @@ async def test_verify_job_appends_a_second_record_on_a_repeat_verification(repo,
     job = await repo.update_draft(job.job_id, "# Edited once", "https://blob/draft.md")
     blob = _StubBlob({"https://blob/remediated.md": b"# Original"})
 
-    job = await TextbookRemediationService(db, blob).verify_job(job, title="Title", verified_by="reviewer@seeds.org", edited_by="teacher@seeds.org")
+    job = await TextbookRemediationService(db, blob, MistralOcrProvider()).verify_job(job, title="Title", verified_by="reviewer@seeds.org", edited_by="teacher@seeds.org")
     job = await repo.update_draft(job.job_id, "# Edited twice", "https://blob/draft.md")
-    job = await TextbookRemediationService(db, blob).verify_job(job, title="Title", verified_by="reviewer@seeds.org", edited_by="teacher@seeds.org")
+    job = await TextbookRemediationService(db, blob, MistralOcrProvider()).verify_job(job, title="Title", verified_by="reviewer@seeds.org", edited_by="teacher@seeds.org")
 
     lines = await repo.list_edits(job.job_id)
     assert len(lines) == 2
@@ -887,7 +869,7 @@ async def test_verify_job_stores_the_word_swaps_on_the_edit_record(repo, monkeyp
     job = await repo.update_draft(job.job_id, "এই কণা ছোট\nশেষ এক", "https://blob/draft.md")
     blob = _StubBlob({"https://blob/remediated.md": "এই কপা ছোট\nশেষ এক".encode()})
 
-    await TextbookRemediationService(db, blob).verify_job(job, title="T", verified_by="r@seeds.org", edited_by="teacher@seeds.org")
+    await TextbookRemediationService(db, blob, MistralOcrProvider()).verify_job(job, title="T", verified_by="r@seeds.org", edited_by="teacher@seeds.org")
 
     (record,) = await repo.list_edits(job.job_id)
     assert record["changes"] == [{"wrong": "কপা", "right": "কণা"}]
@@ -963,7 +945,7 @@ class TestVolunteerFlow:
     async def test_assign_and_list(self, mock_db):
         vid = await _seed_volunteer(mock_db)
         job = await _seed_job(mock_db)
-        updated = await TextbookRemediationService(mock_db, _StubBlob()).assign_job("tenant-a", job.job_id, vid)
+        updated = await TextbookRemediationService(mock_db, _StubBlob(), MistralOcrProvider()).assign_job("tenant-a", job.job_id, vid)
         assert updated.assigned_to == vid
         repo = TextbookRemediationRepository(mock_db)
         jobs = await repo.list_jobs("tenant-a", assigned_to=vid)
@@ -975,12 +957,12 @@ class TestVolunteerFlow:
         vid = await _seed_volunteer(mock_db, tenant_id="tenant-b")
         job = await _seed_job(mock_db, tenant_id="tenant-a")
         with pytest.raises(ValidationError):
-            await TextbookRemediationService(mock_db, _StubBlob()).assign_job("tenant-a", job.job_id, vid)
+            await TextbookRemediationService(mock_db, _StubBlob(), MistralOcrProvider()).assign_job("tenant-a", job.job_id, vid)
 
     async def test_delete_volunteer_keeps_jobs(self, mock_db):
         vid = await _seed_volunteer(mock_db)
         job = await _seed_job(mock_db)
-        await TextbookRemediationService(mock_db, _StubBlob()).assign_job("tenant-a", job.job_id, vid)
+        await TextbookRemediationService(mock_db, _StubBlob(), MistralOcrProvider()).assign_job("tenant-a", job.job_id, vid)
         await UserRepository(mock_db).delete(vid)
         repo = TextbookRemediationRepository(mock_db)
         assert await repo.get("tenant-a", job.job_id) is not None
@@ -990,7 +972,7 @@ class TestVolunteerFlow:
 async def test_postman_volunteer_uploads_and_tenant_assigns(db):
     blob = _StubBlob()
     tenant = {"tenant_id": "tenant-a", "sub": "tenant-1", "role": "tenant"}
-    service = TextbookRemediationService(db, blob)
+    service = TextbookRemediationService(db, blob, MistralOcrProvider())
     created = await service.create(
         "tenant-a",
         file=_StubUpload(b"%PDF-1.7 body"),
@@ -1018,10 +1000,10 @@ async def test_volunteer_sees_only_assigned_jobs(mock_db):
     vid = await _seed_volunteer(mock_db)
     mine = await _seed_job(mock_db)
     other = await _seed_job(mock_db)
-    await TextbookRemediationService(mock_db, _StubBlob()).assign_job("tenant-a", mine.job_id, vid)
+    await TextbookRemediationService(mock_db, _StubBlob(), MistralOcrProvider()).assign_job("tenant-a", mine.job_id, vid)
     blob = _StubBlob()
-    book_service = TextbookBookService(mock_db, blob)
-    remediation_service = TextbookRemediationService(mock_db, blob)
+    book_service = TextbookBookService(mock_db, blob, MistralOcrProvider())
+    remediation_service = TextbookRemediationService(mock_db, blob, MistralOcrProvider())
     volunteer = {"tenant_id": "tenant-a", "sub": vid, "role": "textbook_remediation_volunteer"}
     tenant = {"tenant_id": "tenant-a", "sub": "tenant-1", "role": "tenant"}
 
@@ -1051,9 +1033,9 @@ async def test_assign_rejects_steal_without_force(mock_db):
     vid1 = await _seed_volunteer(mock_db)
     vid2 = await _seed_volunteer_with_email(mock_db, "vol2@example.com")
     job = await _seed_job(mock_db)
-    await TextbookRemediationService(mock_db, _StubBlob()).assign_job("tenant-a", job.job_id, vid1)
+    await TextbookRemediationService(mock_db, _StubBlob(), MistralOcrProvider()).assign_job("tenant-a", job.job_id, vid1)
     with pytest.raises(ConflictError):
-        await TextbookRemediationService(mock_db, _StubBlob()).assign_job("tenant-a", job.job_id, vid2)
+        await TextbookRemediationService(mock_db, _StubBlob(), MistralOcrProvider()).assign_job("tenant-a", job.job_id, vid2)
 
 
 @pytest.mark.asyncio
@@ -1061,6 +1043,6 @@ async def test_assign_allows_reassign_with_force(mock_db):
     vid1 = await _seed_volunteer(mock_db)
     vid2 = await _seed_volunteer_with_email(mock_db, "vol2@example.com")
     job = await _seed_job(mock_db)
-    await TextbookRemediationService(mock_db, _StubBlob()).assign_job("tenant-a", job.job_id, vid1)
-    updated = await TextbookRemediationService(mock_db, _StubBlob()).assign_job("tenant-a", job.job_id, vid2, force=True)
+    await TextbookRemediationService(mock_db, _StubBlob(), MistralOcrProvider()).assign_job("tenant-a", job.job_id, vid1)
+    updated = await TextbookRemediationService(mock_db, _StubBlob(), MistralOcrProvider()).assign_job("tenant-a", job.job_id, vid2, force=True)
     assert updated.assigned_to == vid2

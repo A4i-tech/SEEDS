@@ -22,6 +22,7 @@ from app.models.remediation_job import (
     ArtifactName,
     JobStatus,
     RemediationJob,
+    ValidatedImage,
     artifact_filename,
 )
 from app.models.requests.textbook_requests import CreateJobRequest
@@ -47,11 +48,7 @@ from app.remediation.render import compile_docx_tex_pdf
 from app.remediation.translate import run_translation
 from app.repositories.textbook_remediation_repository import TextbookRemediationRepository
 from app.repositories.user_repository import UserRepository
-from app.services.textbook_upload_validation import (
-    validate_image_upload,
-    validate_language,
-    validate_pdf_upload,
-)
+from app.services.textbook_upload_validation import validate_language, validate_pdf_upload
 
 logger = logging.getLogger(__name__)
 
@@ -65,10 +62,11 @@ _IMAGE_REF = re.compile(r'\]\(images/([^)\s"]+)')
 
 
 class TextbookRemediationService:
-    def __init__(self, db: AsyncDatabase, blob_provider: BlobStorageProvider) -> None:
+    def __init__(self, db: AsyncDatabase, blob_provider: BlobStorageProvider, ocr_provider: MistralOcrProvider) -> None:
         self._repo = TextbookRemediationRepository(db)
         self._users = UserRepository(db)
         self._blob = blob_provider
+        self._ocr = ocr_provider
 
     @staticmethod
     def serialize_job(job: RemediationJob) -> RemediationJobResponse:
@@ -327,26 +325,21 @@ class TextbookRemediationService:
 
         return self.serialize_job(updated)
 
-    async def upload_image(self, user: dict[str, object], job_id: str, page: int, file: UploadFile) -> ImageUploadResponse:
+    async def upload_image(self, user: dict[str, object], job_id: str, page: int, image: ValidatedImage) -> ImageUploadResponse:
         job = await self.require_job(user, job_id)
-        data = await validate_image_upload(file)
-        name = f"{hashlib.sha256(data).hexdigest()[:12]}_{page}_img.jpg"
+        name = f"{hashlib.sha256(image.data).hexdigest()[:12]}_{page}_img{image.extension}"
 
         await self._blob.upload_file(
             get_settings().azure_storage_container,
             f"textbook-remediation/{job.job_id}/images/{name}",
-            data,
-            "image/jpeg",
+            image.data,
+            image.content_type,
         )
 
         return ImageUploadResponse(image_name=name)
 
-    async def read_region(
-        self, user: dict[str, object], job_id: str, file: UploadFile, ocr: MistralOcrProvider
-    ) -> OcrRegionResponse:
+    async def read_region(self, user: dict[str, object], job_id: str, image: ValidatedImage) -> OcrRegionResponse:
         job = await self.require_job(user, job_id)
-        data = await validate_image_upload(file)
-
         limit = get_settings().region_ocr_limit
         counted = await self._repo.increment_region_ocr_calls(job.job_id, limit)
 
@@ -357,7 +350,7 @@ class TextbookRemediationService:
                 429,
             )
 
-        markdown = await ocr.ocr_image(data, file.content_type)
+        markdown = await self._ocr.ocr_image(image.data, image.content_type)
 
         return OcrRegionResponse(markdown=markdown)
 
@@ -577,5 +570,6 @@ class TextbookRemediationService:
 def get_textbook_remediation_service(
     db: AsyncDatabase = Depends(get_db),
     blob_provider: BlobStorageProvider = Depends(get_blob_storage_provider),
+    ocr_provider: MistralOcrProvider = Depends(MistralOcrProvider),
 ) -> TextbookRemediationService:
-    return TextbookRemediationService(db, blob_provider)
+    return TextbookRemediationService(db, blob_provider, ocr_provider)

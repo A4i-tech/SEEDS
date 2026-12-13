@@ -5,7 +5,7 @@ import io
 from fastapi import UploadFile
 from PIL import Image, UnidentifiedImageError
 
-from app.models.remediation_job import IMAGE_CONTENT_TYPES
+from app.models.remediation_job import IMAGE_CONTENT_TYPES, ValidatedImage
 from app.platform.error_handling import ValidationError
 from app.services.language_registry import SUPPORTED_LANGUAGES
 
@@ -41,7 +41,7 @@ async def validate_pdf_upload(file: UploadFile) -> None:
     await file.seek(0)
 
 
-async def validate_image_upload(file: UploadFile) -> bytes:
+async def validate_image_upload(file: UploadFile) -> ValidatedImage:
     if file.content_type not in _IMAGE_TYPES:
         raise ValidationError(f"Expected an image for {file.filename}, got {file.content_type!r}")
     data = await file.read()
@@ -57,7 +57,9 @@ async def validate_image_upload(file: UploadFile) -> bytes:
     except UnidentifiedImageError:
         raise ValidationError(f"File {file.filename} is not a valid image") from None
 
-    return data
+    extension = next(ext for ext, content_type in IMAGE_CONTENT_TYPES.items() if content_type == file.content_type)
+
+    return ValidatedImage(data=data, content_type=file.content_type, extension=extension)
 
 
 async def validate_book_files(files: list[UploadFile], limit: int) -> None:

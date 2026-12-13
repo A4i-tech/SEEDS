@@ -1,8 +1,8 @@
+import { PAGE_MARKER } from './remediationPages';
+
 export interface Figure {
   alt: string;
 }
-
-import { PAGE_MARKER } from './remediationPages';
 
 export type Segment =
   | { type: 'text'; markdown: string }

@@ -24,10 +24,3 @@ class MistralOcrProvider:
             raise RuntimeError("Mistral OCR returned no pages")
 
         return "\n\n".join(page.markdown for page in result.pages)
-
-
-_provider = MistralOcrProvider()
-
-
-def get_mistral_ocr_provider() -> MistralOcrProvider:
-    return _provider

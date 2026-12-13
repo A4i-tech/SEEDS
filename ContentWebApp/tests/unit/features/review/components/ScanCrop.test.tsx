@@ -19,14 +19,13 @@ vi.mock('@features/review/utils/cropImage', () => ({
 
 vi.mock('react-image-crop', async () => {
   const React = await import('react')
-  return {
-    default: ({ children, onChange }: { children: React.ReactNode; onChange: (crop: object) => void }) => {
-      React.useEffect(() => {
-        onChange({ x: 0, y: 0, width: 10, height: 10 })
-      }, [onChange])
-      return React.createElement('div', { 'data-testid': 'react-crop' }, children)
-    },
+  const MockCrop = ({ children, onChange }: { children: React.ReactNode; onChange: (crop: object) => void }) => {
+    React.useEffect(() => {
+      onChange({ x: 0, y: 0, width: 10, height: 10 })
+    }, [onChange])
+    return React.createElement('div', { 'data-testid': 'react-crop' }, children)
   }
+  return { default: MockCrop }
 })
 
 describe('ScanCrop', () => {

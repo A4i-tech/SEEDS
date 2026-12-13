@@ -34,7 +34,7 @@ export function FigureBlock({
   imageName: string;
   figure: Figure;
   onChange: (figure: Figure) => void;
-  onRemove?: () => void;
+  onRemove: () => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -42,11 +42,9 @@ export function FigureBlock({
       <Stack gap="xs">
         <Group justify="space-between">
           <Text variant="label">{t('review.chips.figure')}</Text>
-          {onRemove && (
-            <Button variant="subtle" size="compact-sm" onClick={onRemove}>
-              {t('review.blocks.remove')}
-            </Button>
-          )}
+          <Button variant="subtle" size="compact-sm" onClick={onRemove}>
+            {t('review.blocks.remove')}
+          </Button>
         </Group>
         <FigureImage jobId={jobId} imageName={imageName} alt={figure.alt} />
         <Textarea
@@ -54,7 +52,9 @@ export function FigureBlock({
           autosize
           minRows={3}
           defaultValue={figure.alt}
-          onBlur={(e) => e.currentTarget.value !== figure.alt && onChange({ alt: e.currentTarget.value })}
+          onBlur={(e) => {
+            if (e.currentTarget.value !== figure.alt) onChange({ alt: e.currentTarget.value });
+          }}
         />
       </Stack>
     </Paper>

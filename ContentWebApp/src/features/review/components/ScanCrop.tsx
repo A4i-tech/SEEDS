@@ -1,5 +1,5 @@
 import { Alert, Button, Group, Modal, Stack, Text, Textarea } from '@mantine/core';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import ReactCrop, { type Crop } from 'react-image-crop';
@@ -9,6 +9,11 @@ import { notifyApiError } from '@shared/utils/notifyApiError';
 import { getSourcePage, readRegion, reviewKeys, uploadFigure } from '../api/review';
 import { useObjectUrl } from '../hooks/useObjectUrl';
 import { cropToJpeg } from '../utils/cropImage';
+
+interface Region {
+  image: HTMLImageElement;
+  crop: Crop;
+}
 
 export function ScanCrop({
   jobId,
@@ -29,43 +34,26 @@ export function ScanCrop({
   const [open, setOpen] = useState(false);
   const [alt, setAlt] = useState('');
   const [error, setError] = useState('');
-  const [pending, setPending] = useState(false);
 
-  const add = async () => {
-    if (!crop || !image) return;
-    if (!alt.trim()) {
-      setError(t('review.blocks.altRequired'));
-      return;
-    }
-    setPending(true);
-    try {
-      const blob = await cropToJpeg(image, crop);
-      const name = await uploadFigure(jobId, pageNum, blob);
+  const addFigure = useMutation({
+    mutationFn: async ({ image: source, crop: area }: Region) => uploadFigure(jobId, pageNum, await cropToJpeg(source, area)),
+    onSuccess: (name) => {
       onAdd(name, alt.trim());
       setOpen(false);
       setAlt('');
       setCrop(undefined);
-    } catch (err) {
-      notifyApiError(err as Error);
-    } finally {
-      setPending(false);
-    }
-  };
+    },
+    onError: notifyApiError,
+  });
 
-  const readText = async () => {
-    if (!crop || !image) return;
-    setPending(true);
-    try {
-      const blob = await cropToJpeg(image, crop);
-      const markdown = await readRegion(jobId, blob);
+  const readText = useMutation({
+    mutationFn: async ({ image: source, crop: area }: Region) => readRegion(jobId, await cropToJpeg(source, area)),
+    onSuccess: (markdown) => {
       onInsert(markdown);
       setCrop(undefined);
-    } catch (err) {
-      notifyApiError(err as Error);
-    } finally {
-      setPending(false);
-    }
-  };
+    },
+    onError: notifyApiError,
+  });
 
   const state = toApiState(page);
   if (state.status === 'error') return <Alert>{state.error.message}</Alert>;
@@ -81,7 +69,12 @@ export function ScanCrop({
         <Button variant="default" disabled={!crop} onClick={() => setOpen(true)}>
           {t('review.blocks.addAsFigure')}
         </Button>
-        <Button variant="default" disabled={!crop} loading={pending} onClick={readText}>
+        <Button
+          variant="default"
+          disabled={!crop}
+          loading={readText.isPending}
+          onClick={() => crop && image && readText.mutate({ image, crop })}
+        >
           {t('review.blocks.readText')}
         </Button>
       </Group>
@@ -91,7 +84,15 @@ export function ScanCrop({
           {error && <Text c="red" role="alert">{error}</Text>}
           <Group justify="flex-end">
             <Button variant="default" onClick={() => setOpen(false)}>{t('common.dialog.cancel')}</Button>
-            <Button loading={pending} onClick={add}>{t('review.blocks.addAsFigure')}</Button>
+            <Button
+              loading={addFigure.isPending}
+              onClick={() => {
+                if (!alt.trim()) setError(t('review.blocks.altRequired'));
+                else if (crop && image) addFigure.mutate({ image, crop });
+              }}
+            >
+              {t('review.blocks.addAsFigure')}
+            </Button>
           </Group>
         </Stack>
       </Modal>

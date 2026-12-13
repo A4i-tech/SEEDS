@@ -21,7 +21,7 @@ export function ReviewRemediateScreen() {
   const [text, setText] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const [pageIdx, setPageIdx] = useState(0);
-  const draftRef = useRef<DraftPageHandle>(null);
+  const draftRef = useRef({} as DraftPageHandle);
   const scroll = useSyncedScroll();
   const base = state.status === 'done' ? state.data.job.draft_remediated_md || state.data.corrected : '';
   const current = text ?? base;
@@ -103,8 +103,8 @@ export function ReviewRemediateScreen() {
                 pageNum={pageNum}
                 hasPageImages={state.data.job.source_page_count > 0}
                 sync={scroll.frame(0)}
-                onInsert={(markdown) => draftRef.current?.insertText(markdown)}
-                onAdd={(imageName, alt) => draftRef.current?.insertFigure(imageName, alt)}
+                onInsert={(markdown) => draftRef.current.insertText(markdown)}
+                onAdd={(imageName, alt) => draftRef.current.insertFigure(imageName, alt)}
               />
             </Grid.Col>
             <Grid.Col span={{ base: 12, md: 6 }}>
