@@ -150,6 +150,7 @@ async def login_unified(
         user = await repo.find_by_email(identifier)
         allowed_roles = (
             UserRole.TENANT,
+            UserRole.CO_ADMIN,
             UserRole.SCHOOL_ADMIN,
             UserRole.TEXTBOOK_REMEDIATION_VOLUNTEER,
         )

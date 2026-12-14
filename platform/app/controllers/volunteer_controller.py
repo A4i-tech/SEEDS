@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, status
 from app.models.requests.auth_requests import VolunteerCreateRequest
 from app.models.responses.user import UserPublicResponse
 from app.platform.auth.dependencies import require_tenant
+from app.platform.authz.tenant_scope import caller_tenant_id
 from app.services.volunteer_service import VolunteerService, get_volunteer_service
 
 router = APIRouter(prefix="/tenant", tags=["Auth"])
@@ -28,7 +29,7 @@ async def create_volunteer(
     current_user: dict[str, Any] = Depends(require_tenant),
     service: VolunteerService = Depends(get_volunteer_service),
 ) -> UserPublicResponse:
-    user = await service.register_volunteer(current_user["sub"], body)
+    user = await service.register_volunteer(caller_tenant_id(current_user), body)
 
     return UserPublicResponse.from_domain(user)
 
@@ -38,6 +39,6 @@ async def list_volunteers(
     current_user: dict[str, Any] = Depends(require_tenant),
     service: VolunteerService = Depends(get_volunteer_service),
 ) -> list[UserPublicResponse]:
-    users = await service.list_volunteers(current_user["sub"])
+    users = await service.list_volunteers(caller_tenant_id(current_user))
 
     return [UserPublicResponse.from_domain(u) for u in users]

@@ -8,7 +8,7 @@ import { useAuthStore } from '@features/auth/store/useAuthStore';
 import { useLanguages } from '@shared/hooks/useLanguages';
 import { toApiState } from '@shared/utils/apiState';
 import { getContentById, updateContent } from '../api/library';
-import { getUploadSasUrl, uploadMp3ToSasUrl } from '@features/create/api/content';
+import { uploadContentFile } from '@features/create/api/content';
 import { CONTENT_UI, contentUpdateSchema, libraryKeys } from '../types/content.types';
 import type { ContentItem, ContentUpdate } from '../types/content.types';
 import { AppBreadcrumbs } from '@shared/components/AppBreadcrumbs';
@@ -59,9 +59,7 @@ function EditForm({ item }: { item: ContentItem }) {
       };
       let reprocess = audioUploaded;
       if (file) {
-        const sasUrl = await getUploadSasUrl(`${crypto.randomUUID()}.mp3`);
-        await uploadMp3ToSasUrl(sasUrl, file);
-        patch.audio_content = [{ audio_url: sasUrl.split('?')[0] }];
+        patch.file_url = await uploadContentFile(file);
         reprocess = true;
       }
       return updateContent(item.id, patch, reprocess);
@@ -93,7 +91,7 @@ function EditForm({ item }: { item: ContentItem }) {
         <>
           <FileInput
             label={t('create.audioFile')}
-            accept=".mp3,audio/mpeg"
+            accept=".mp3,audio/mpeg,.txt,text/plain"
             {...form.getInputProps('file')}
           />
           <Checkbox label={t('library.audioUploaded')} {...form.getInputProps('audioUploaded', { type: 'checkbox' })} />

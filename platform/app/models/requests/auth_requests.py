@@ -34,6 +34,14 @@ class VolunteerCreateRequest(BaseModel):
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
+class CoAdminCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: EmailStr
+    password: str = Field(min_length=8)
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
 class TenantChangePasswordRequest(BaseModel):
     current_password: str
     new_password: str
