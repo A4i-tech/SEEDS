@@ -32,6 +32,10 @@
   var EXTRACT_CHUNK_SIZE = readPositiveInt("data-extract-chunk-size", DEFAULT_EXTRACT_CHUNK_SIZE);
   var FETCH_TIMEOUT_MS = readPositiveInt("data-fetch-timeout-ms", DEFAULT_FETCH_TIMEOUT_MS);
 
+  // data-show-widget="false" (also "0", "no", "off", "hidden") hides the language dropdown. The SDK keeps
+  // working: the language already saved for the visitor is still applied. Anything else shows it.
+  var SHOW_WIDGET = !/^(false|0|no|off|hidden)$/i.test((CURRENT_SCRIPT.getAttribute("data-show-widget") || "").trim());
+
   var registry = new Map();
   var pendingKeys = new Map();
   var extractTimer = null;
@@ -420,7 +424,7 @@
 
     LANGUAGES = await loadLanguages();
     if (Object.keys(LANGUAGES).length > 0) {
-      createWidget();
+      if (SHOW_WIDGET) createWidget();
       applyCurrentLangIfNeeded();
     }
   }

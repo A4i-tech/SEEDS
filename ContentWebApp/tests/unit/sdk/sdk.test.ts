@@ -20,7 +20,8 @@ async function makeDom({
   url = 'https://app.example.com/authn/login',
   bodyHtml = '<p>Hello World</p>',
   scriptAttrs = {},
-}: { url?: string; bodyHtml?: string; scriptAttrs?: Record<string, string> } = {}) {
+  storedLang,
+}: { url?: string; bodyHtml?: string; scriptAttrs?: Record<string, string>; storedLang?: string } = {}) {
   const dom = new JSDOM(
     `<!doctype html><html><head></head><body>${bodyHtml}</body></html>`,
     { url, runScripts: 'dangerously', pretendToBeVisual: true },
@@ -49,6 +50,7 @@ async function makeDom({
   });
   (dom.window as unknown as Record<string, unknown>).fetch = fetchMock;
 
+  if (storedLang) dom.window.localStorage.setItem('translationSdk.lang', storedLang);
   const script = dom.window.document.createElement('script');
   script.setAttribute('data-site-id', SITE_ID);
   script.setAttribute('data-api-base', API_BASE);
@@ -587,6 +589,38 @@ describe('translation SDK (public/sdk.js)', () => {
         .map((c) => JSON.parse(String((c[1] as { body: string }).body)).items.length);
       expect(Math.max(...sizes)).toBeLessThanOrEqual(2);
       expect(sizes.length).toBeGreaterThan(1);
+    });
+  });
+
+  describe('data-show-widget', () => {
+    const widgetOf = (dom: JSDOM) => dom.window.document.getElementById('translation-sdk-widget');
+
+    it('shows the dropdown by default', async () => {
+      const { dom } = await makeDom();
+      expect(widgetOf(dom)).not.toBeNull();
+    });
+
+    it.each(['true', '1', 'yes', 'anything'])('shows the dropdown for data-show-widget=%j', async (v) => {
+      const { dom } = await makeDom({ scriptAttrs: { 'data-show-widget': v } });
+      expect(widgetOf(dom)).not.toBeNull();
+    });
+
+    it.each(['false', 'FALSE', '0', 'no', 'off', 'hidden', ' false '])(
+      'hides the dropdown for data-show-widget=%j',
+      async (v) => {
+        const { dom } = await makeDom({ scriptAttrs: { 'data-show-widget': v } });
+        expect(widgetOf(dom)).toBeNull();
+      },
+    );
+
+    it('still applies the visitor\'s saved language when the dropdown is hidden', async () => {
+      const { dom, fetchMock } = await makeDom({
+        scriptAttrs: { 'data-show-widget': 'false' },
+        storedLang: 'hi',
+      });
+      await flush(50);
+      expect(widgetOf(dom)).toBeNull();
+      expect(countTranslationGets(fetchMock)).toBeGreaterThan(0);
     });
   });
 });
