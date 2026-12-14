@@ -17,7 +17,7 @@ Plugins (`superpowers`, `caveman`, `ponytail`, `frontend-design`, `render`, `mon
 `graphify-out/` and `SEEDS wiki/` are git-ignored (they're generated, not source) — **check if they exist at the repo root**. If they're missing (true on every fresh clone), rebuild both:
 
 **2a. Build the graph:**
-Run `/graphify` (full build, not `--update`) on the repo root. It will detect a large corpus (~750 files, mostly code across `platform/`, `Teacher-App/`, `teacher-webapp/`, `ContentWebApp/`, `websocket-service/`) and warn about size — proceed on the full root anyway: code files are free AST extraction, and only the ~85 doc files need LLM subagents (~4 dispatches, cheap). Skip semantic extraction on image files under `coverage/`, `public/`, `mipmap-*`, and app icons/logos — they're build artifacts and launcher icons with no semantic content, not real documentation. Output lands in `graphify-out/` at the repo root.
+Run `/graphify` (full build, not `--update`) on the repo root. It will detect a large corpus (~750 files, mostly code across `platform/`, `teacher-webapp/`, `ContentWebApp/`, `websocket-service/`) and warn about size — proceed on the full root anyway: code files are free AST extraction, and only the ~85 doc files need LLM subagents (~4 dispatches, cheap). Skip semantic extraction on image files under `coverage/`, `public/`, `mipmap-*`, and app icons/logos — they're build artifacts and launcher icons with no semantic content, not real documentation. Output lands in `graphify-out/` at the repo root.
 
 **2b. Build the wiki:**
 If `SEEDS wiki/` is missing, recreate it from scratch:
@@ -28,7 +28,7 @@ If `SEEDS wiki/` is missing, recreate it from scratch:
    Structured wiki for the SEEDS monorepo. Pages live in `wiki/`.
 
    ## Page types
-   - `service` — one page per active service (platform, Teacher-App, teacher-webapp, ContentWebApp, websocket-service). Architecture, entry points, data models, service boundaries.
+   - `service` — one page per active service (platform, teacher-webapp, ContentWebApp, websocket-service). Architecture, entry points, data models, service boundaries.
    - `concept` — cross-cutting systems spanning services (auth, data model, pipelines, infra). Create when a pattern shows up in 2+ services.
    - `source` — summary of a single ingested source (PR, commit, doc). Append-only history.
    - `synthesis` — a reusable answer from `/wiki-query` worth preserving as its own page.
@@ -54,7 +54,7 @@ If `SEEDS wiki/` is missing, recreate it from scratch:
    - `wiki/index.md` — table of contents by page type.
    - `wiki/log.md` — append-only changelog: `## [YYYY-MM-DD] ingest|update|lint | Brief description`.
    ```
-2. Dispatch one agent per active service (`platform`, `Teacher-App`, `teacher-webapp`, `ContentWebApp`, `websocket-service`) to read that service's code and write a `service`-type page to `SEEDS wiki/wiki/<kebab-name>.md`, using `[[Page Title]]` wikilinks for cross-cutting concepts it touches (auth, data model, call flow, audio, etc.) even if those pages don't exist yet.
+2. Dispatch one agent per active service (`platform`, `teacher-webapp`, `ContentWebApp`, `websocket-service`) to read that service's code and write a `service`-type page to `SEEDS wiki/wiki/<kebab-name>.md`, using `[[Page Title]]` wikilinks for cross-cutting concepts it touches (auth, data model, call flow, audio, etc.) even if those pages don't exist yet.
 3. From the wikilinks the service pages actually used, identify recurring cross-cutting concepts (as of the last rebuild: **Authentication**, **Data Model**, **Conference/Call Flow**, **Audio Streaming**, **Subodha LMS Sync** — re-derive this list from what the service pages reference, it may have changed) and dispatch one agent per concept to write a `concept`-type page, reading the actual code (not just the service pages) to verify.
 4. After all pages exist, verify every wikilink target matches an actual page title exactly (no dead links), then write `wiki/index.md` (grouped by type, linking every page) and `wiki/log.md` (one `## [YYYY-MM-DD] rebuild | ...` entry).
 5. Run `/wiki-lint` to catch anything left over (orphans, mismatched titles, missing cross-references) and fix what it finds.

@@ -276,7 +276,6 @@ void i18n.use(initReactI18next).init({
           descriptionLabel: 'Description',
           languageLabel: 'Language',
           pullModel: 'Serve on IVR (pull model)',
-          teacherApp: 'Serve on Teacher app',
           audioUploaded: 'New audio uploaded (reprocess)',
           quizLocked: 'Questions are read-only here. Title, theme, and language can still be edited.',
           columns: { title: 'Title', theme: 'Theme', uploaded: 'Uploaded in', language: 'Languages', kind: 'Experience', actions: 'Actions' },
