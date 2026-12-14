@@ -42,9 +42,9 @@ async def teacher(mock_db):
 
 
 def _slot(day=1, from_time="09:00", to_time="09:45", subject="Maths"):
-    return TimetableSlot(
-        dayOfWeek=day, period=1, fromTime=from_time, toTime=to_time,
-        grade=5, section="A", subject=subject,
+    return TimetableSlot.model_validate(
+        {"dayOfWeek": day, "period": 1, "fromTime": from_time, "toTime": to_time,
+         "class": 5, "section": "A", "subject": subject}
     )
 
 
@@ -61,6 +61,16 @@ async def test_put_then_get_returns_slot_with_section_id(mock_db, teacher):
 
     assert body["success"] is True
     assert body["data"]["timetable"][0]["sectionId"] == SECTION_ID
+
+
+async def test_stored_grade_is_returned_as_class(mock_db, teacher):
+    await put_timetable(body=[_slot()], current_user=teacher, db=mock_db)
+
+    stored = (await mock_db["users"].find_one({"_id": ObjectId(teacher["sub"])}))["timetable"][0]
+    slot = (await get_timetable(current_user=teacher, db=mock_db))["data"]["timetable"][0]
+
+    assert stored["grade"] == 5 and "class" not in stored
+    assert slot["class"] == 5 and "grade" not in slot
 
 
 async def test_put_rejects_from_after_to(mock_db, teacher):

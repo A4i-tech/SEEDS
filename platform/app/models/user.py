@@ -52,11 +52,13 @@ class UserRole(StrEnum):
 
 
 class TimetableSlot(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
     dayOfWeek: int = Field(ge=1, le=7)
     period: int = Field(ge=1)
     fromTime: str
     toTime: str
-    grade: int
+    grade: int = Field(alias="class")
     section: str
     subject: str
 

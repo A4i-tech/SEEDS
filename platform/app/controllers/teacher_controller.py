@@ -76,7 +76,7 @@ async def get_class_profile(
 
 
 def _timetable_response(slots: list[TimetableSlot], section_ids: dict[tuple, str]) -> list[dict[str, Any]]:
-    return [{**s.model_dump(), "sectionId": section_ids.get((s.grade, s.section, s.subject))} for s in slots]
+    return [{**s.model_dump(by_alias=True), "sectionId": section_ids.get((s.grade, s.section, s.subject))} for s in slots]
 
 
 async def _section_ids(db: AsyncDatabase, teacher_id: str, school_id: str) -> dict[tuple, str]:  # type: ignore[type-arg]
@@ -131,7 +131,7 @@ async def put_timetable(
             raise HTTPException(
                 status_code=400,
                 detail=(
-                    f"Slot {n}: grade {s.grade} section {s.section} subject {s.subject} is not in your "
+                    f"Slot {n}: class {s.grade} section {s.section} subject {s.subject} is not in your "
                     "classes. Add it in your class setup or fix the slot."
                 ),
             )
