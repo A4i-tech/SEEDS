@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from app.providers.service_bus import QueueMessage
@@ -90,6 +91,7 @@ class _AzureQueueHandle:
                 try:
                     msg = QueueMessage.from_json_string(str(raw))
                     msg.message_id = raw.message_id or msg.message_id
+                    msg.retry_count = raw.delivery_count
                     self._message_map[msg.message_id] = raw
                     messages.append(msg)
                 except Exception as exc:  # noqa: BLE001
@@ -105,35 +107,24 @@ class _AzureQueueHandle:
             await asyncio.sleep(0.1)  # prevent tight loop on repeated receive errors
             return []
 
-    async def complete(self, message: QueueMessage) -> bool:
+    async def _settle(self, message: QueueMessage, action: Callable[[Any], Awaitable[Any]], label: str) -> bool:
         raw = self._message_map.pop(message.message_id, None)
         if raw is None:
             return False
         try:
-            await self._receiver.complete_message(raw)
+            await action(raw)
             return True
         except Exception as exc:  # noqa: BLE001
-            logger.error("Failed to complete message %s: %s", message.message_id, exc)
+            logger.error("Failed to %s message %s: %s", label, message.message_id, exc)
             return False
+
+    async def complete(self, message: QueueMessage) -> bool:
+        return await self._settle(message, self._receiver.complete_message, "complete")
 
     async def abandon(self, message: QueueMessage) -> bool:
-        raw = self._message_map.pop(message.message_id, None)
-        if raw is None:
-            return False
-        try:
-            await self._receiver.abandon_message(raw)
-            return True
-        except Exception as exc:  # noqa: BLE001
-            logger.error("Failed to abandon message %s: %s", message.message_id, exc)
-            return False
+        return await self._settle(message, self._receiver.abandon_message, "abandon")
 
     async def dead_letter(self, message: QueueMessage, reason: str) -> bool:
-        raw = self._message_map.pop(message.message_id, None)
-        if raw is None:
-            return False
-        try:
-            await self._receiver.dead_letter_message(raw, reason=reason)
-            return True
-        except Exception as exc:  # noqa: BLE001
-            logger.error("Failed to DLQ message %s: %s", message.message_id, exc)
-            return False
+        return await self._settle(
+            message, lambda raw: self._receiver.dead_letter_message(raw, reason=reason), "DLQ"
+        )

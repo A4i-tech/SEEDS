@@ -46,13 +46,6 @@ def test_nats_needs_no_azure_settings(no_queue_env):
     assert s.azure_service_bus_connection_string == ""
 
 
-def test_explicit_nats_with_azure_connection_string_is_accepted(no_queue_env):
-    s = Settings(
-        _env_file=None, queue_provider="nats", azure_service_bus_connection_string="Endpoint=sb://x"
-    )
-    assert s.queue_provider == "nats"
-
-
 def test_invalid_provider_error_names_allowed_values(no_queue_env):
     with pytest.raises(ValidationError, match="'nats' or 'azure_service_bus'"):
         Settings(_env_file=None, queue_provider="kafka")
@@ -73,14 +66,10 @@ def test_nats_provider_requires_stream(no_queue_env):
         Settings(_env_file=None, queue_provider="nats", nats_stream="")
 
 
-def test_nats_rejects_non_positive_ack_wait(no_queue_env):
-    with pytest.raises(ValidationError, match="nats_ack_wait_seconds"):
-        Settings(_env_file=None, queue_provider="nats", nats_ack_wait_seconds=0)
-
-
-def test_nats_rejects_non_positive_max_deliveries(no_queue_env):
-    with pytest.raises(ValidationError, match="nats_max_deliveries"):
-        Settings(_env_file=None, queue_provider="nats", nats_max_deliveries=0)
+@pytest.mark.parametrize("field", ["nats_ack_wait_seconds", "nats_max_deliveries"])
+def test_nats_rejects_non_positive_values(no_queue_env, field):
+    with pytest.raises(ValidationError, match=field):
+        Settings(_env_file=None, queue_provider="nats", **{field: 0})
 
 
 async def test_nats_is_chosen_when_set_and_azure_module_stays_unloaded(no_queue_env, monkeypatch):

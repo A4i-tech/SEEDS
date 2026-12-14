@@ -102,10 +102,11 @@ async def test_ensure_stream_adds_missing_subjects_and_max_age():
     handle._js.stream_info = AsyncMock(return_value=SimpleNamespace(config=config))
     handle._js.update_stream = AsyncMock()
     await handle._ensure_stream()
-    handle._js.update_stream.assert_awaited_once_with(config)
-    assert "sync_jobs_t.dlq" in config.subjects
-    assert config.subjects.count("call_event_t") == 1
-    assert config.max_age == DLQ_MAX_AGE_SECONDS
+    handle._js.update_stream.assert_awaited_once()
+    sent = handle._js.update_stream.await_args.args[0]
+    assert "sync_jobs_t.dlq" in sent.subjects
+    assert sent.subjects.count("call_event_t") == 1
+    assert sent.max_age == DLQ_MAX_AGE_SECONDS
 
 
 async def test_complete_acks_and_abandon_naks():
@@ -166,10 +167,25 @@ def _mock_js(consumer_info):
     return nc, js
 
 
-async def test_initialize_reuses_existing_consumer_when_ack_wait_differs():
-    nc, js = _mock_js(
+async def test_initialize_names_consumer_with_wrong_ack_wait():
+    nc, _ = _mock_js(
         SimpleNamespace(
             config=SimpleNamespace(filter_subject="call_event_t", deliver_subject=None, ack_wait=10)
+        )
+    )
+    handle = _NatsQueueHandle(_settings(), "call_event_t")
+    with (
+        patch("app.providers.nats_queue.nats.connect", new=AsyncMock(return_value=nc)),
+        patch.object(handle, "_ensure_stream", new=AsyncMock()),
+        pytest.raises(RuntimeError, match="ack_wait=10s"),
+    ):
+        await handle.initialize()
+
+
+async def test_initialize_reuses_existing_consumer():
+    nc, js = _mock_js(
+        SimpleNamespace(
+            config=SimpleNamespace(filter_subject="call_event_t", deliver_subject=None, ack_wait=30)
         )
     )
     handle = _NatsQueueHandle(_settings(), "call_event_t")
@@ -179,6 +195,7 @@ async def test_initialize_reuses_existing_consumer_when_ack_wait_differs():
     ):
         await handle.initialize()
     js.add_consumer.assert_not_awaited()
+    assert js.pull_subscribe.await_args.kwargs["durable"] == "call_event_t"
 
 
 async def test_initialize_names_consumer_with_wrong_filter_subject():

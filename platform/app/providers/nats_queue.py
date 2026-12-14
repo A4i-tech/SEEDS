@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
 import nats
@@ -63,12 +64,11 @@ class _NatsQueueHandle:
                     f"nats consumer rm {settings.nats_stream} {self.queue_name}"
                 )
             if existing.config.ack_wait != settings.nats_ack_wait_seconds:
-                logger.warning(
-                    "NATS consumer %s keeps ack_wait=%ss, not %ss. "
-                    "Delete it to apply the new setting.",
-                    self.queue_name,
-                    existing.config.ack_wait,
-                    settings.nats_ack_wait_seconds,
+                raise RuntimeError(
+                    f"NATS consumer '{self.queue_name}' on stream '{settings.nats_stream}' "
+                    f"has ack_wait={existing.config.ack_wait}s, expected "
+                    f"{settings.nats_ack_wait_seconds}s. Delete it, then restart: "
+                    f"nats consumer rm {settings.nats_stream} {self.queue_name}"
                 )
         try:
             self._sub = await self._js.pull_subscribe(
@@ -156,27 +156,22 @@ class _NatsQueueHandle:
             messages.append(msg)
         return messages
 
-    async def complete(self, message: QueueMessage) -> bool:
+    async def _settle(self, message: QueueMessage, action: Callable[[Any], Awaitable[Any]], label: str) -> bool:
         raw = self._message_map.pop(message.message_id, None)
         if raw is None:
             return False
         try:
-            await raw.ack_sync()
+            await action(raw)
             return True
         except Exception as exc:  # noqa: BLE001
-            logger.error("Failed to complete message %s: %s", message.message_id, exc)
+            logger.error("Failed to %s message %s: %s", label, message.message_id, exc)
             return False
 
+    async def complete(self, message: QueueMessage) -> bool:
+        return await self._settle(message, lambda raw: raw.ack_sync(), "complete")
+
     async def abandon(self, message: QueueMessage) -> bool:
-        raw = self._message_map.pop(message.message_id, None)
-        if raw is None:
-            return False
-        try:
-            await raw.nak()
-            return True
-        except Exception as exc:  # noqa: BLE001
-            logger.error("Failed to abandon message %s: %s", message.message_id, exc)
-            return False
+        return await self._settle(message, lambda raw: raw.nak(), "abandon")
 
     async def _publish_dlq(self, raw: Any, msg_id: str, reason: str) -> None:
         await self._js.publish(
@@ -186,13 +181,8 @@ class _NatsQueueHandle:
         )
 
     async def dead_letter(self, message: QueueMessage, reason: str) -> bool:
-        raw = self._message_map.pop(message.message_id, None)
-        if raw is None:
-            return False
-        try:
+        async def action(raw: Any) -> None:
             await self._publish_dlq(raw, message.message_id, reason)
             await raw.term()
-            return True
-        except Exception as exc:  # noqa: BLE001
-            logger.error("Failed to DLQ message %s: %s", message.message_id, exc)
-            return False
+
+        return await self._settle(message, action, "DLQ")
