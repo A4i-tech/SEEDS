@@ -13,7 +13,7 @@ on:
 jobs:
   test:
     name: test (${{ matrix.service.name }}, ${{ matrix.service.context }}, ${{ matrix.service.lang }})
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
     strategy:
       matrix:
         service:
@@ -95,7 +95,9 @@ jobs:
           directory: ${{ matrix.service.context }}
 
   image-config:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
+    env:
+      IMAGE: app-${{ github.run_id }}-${{ strategy.job-index }}
     strategy:
       matrix:
         context: [ContentWebApp, teacher-webapp]
@@ -105,17 +107,19 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Build image
-        run: docker build -t app ${{ matrix.context }}
+        run: docker build -t "$IMAGE" ${{ matrix.context }}
 
       - name: Container exits at start when config is missing
         run: |
-          if docker run --rm app; then echo "container started without config"; exit 1; fi
+          if docker run --rm "$IMAGE"; then echo "container started without config"; exit 1; fi
 
       - name: Container serves env.js from env vars
         run: |
           set -euo pipefail
           envs="-e REACT_APP_API_BASE_URL=ci-marker -e REACT_APP_STORAGE_ACCOUNT_NAME=ci-marker -e REACT_APP_GOOGLE_SITE_VERIFICATION=ci-marker"
-          CID=$(docker run -d -p 8080:8080 $envs app)
-          curl -fsS --retry 10 --retry-delay 1 --retry-all-errors localhost:8080/env.js | grep -q "REACT_APP_API_BASE_URL:'ci-marker'" || { docker logs "$CID"; exit 1; }
-          curl -sI localhost:8080/env.js | grep -qi "^cache-control: no-store"
+          CID=$(docker run -d -p 127.0.0.1::8080 $envs "$IMAGE")
+          trap 'docker rm -f "$CID" >/dev/null 2>&1 || true' EXIT
+          URL=localhost:$(docker port "$CID" 8080/tcp | head -n1 | sed 's/.*://')/env.js
+          curl -fsS --retry 10 --retry-delay 1 --retry-all-errors "$URL" | grep -q "REACT_APP_API_BASE_URL:'ci-marker'" || { docker logs "$CID"; exit 1; }
+          curl -sI "$URL" | grep -qi "^cache-control: no-store"
           ! docker exec "$CID" grep -rq ci-marker /usr/share/nginx/html
