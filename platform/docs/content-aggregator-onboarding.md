@@ -18,6 +18,10 @@ part of the deployed image: the platform `Dockerfile` copies only `app/`, so
 - From the partner: a display name, the SEEDS `tenant_id`(s) they may access, and the scopes
   they need (default `content:read`).
 - Access to the team secrets vault, to hand over the generated secret.
+- `PLATFORM_URL` set to the base URL of the target environment's platform API (for example
+  `https://<platform-host>`), for [Verify authentication](#verify-authentication).
+- On Windows, a PowerShell or cmd terminal. Do not use Git Bash: its terminal is not detected as
+  interactive, so the database-name confirmation cannot be shown (see `--yes` below).
 
 ## Environment
 
@@ -26,7 +30,7 @@ present even when the script does not use it.
 
 | Variable | Required | Value for this script |
 |---|---|---|
-| `MONGO_DB_CONNECTION_STRING` (or `DB_CONNECTION`), or `--mongo-uri` | Yes | **Real.** Must include the database name: `mongodb[+srv]://[user:password@]host[:port]/<database>`. |
+| `MONGO_DB_CONNECTION_STRING` (or `DB_CONNECTION`), or `--mongo-uri` for a local database | Yes | **Real.** Must include the database name: `mongodb[+srv]://[user:password@]host[:port]/<database>`. Set it for the current session only (see [Create the client](#create-the-client)). |
 | `PASSWORD_SALT_ROUNDS` | No (default 10) | **Real.** Use the target environment's value. bcrypt stores the cost in the hash, so a different value still verifies, but keep it equal for consistent strength. |
 | `AZURE_SERVICE_BUS_CONNECTION_STRING` | Yes, non-empty | **Placeholder is fine.** The script never connects to Service Bus. |
 | `TRANSLATION_MODEL` | Yes while `TRANSLATION_PROVIDER` is `openai` (the default) | **Placeholder is fine.** Not used by the script. If you set `TRANSLATION_PROVIDER=azure` instead, `AZURE_TRANSLATION_KEY` and `TTS_REGION` become required (placeholders are fine). |
@@ -38,13 +42,14 @@ present even when the script does not use it.
 - `Settings` reads a `.env` file from the **current directory** (`platform/.env` when you follow
   this runbook). Real environment variables override `.env` values.
 - A local `.env` written for development can therefore point the script at the wrong database.
-- To avoid this, pass `--mongo-uri` explicitly for any non-local environment.
+- To avoid this, set `MONGO_DB_CONNECTION_STRING` in the current session for any non-local
+  environment, as shown in [Create the client](#create-the-client); it overrides `.env`.
 - Before writing, the script prints the target with credentials and URI options removed, the
-  database name, and where the URI came from (`--mongo-uri`, `environment variable` or
-  `.env file`):
+  database name, and where the URI came from (`--mongo-uri` or `platform settings`, meaning the
+  environment or `.env`):
 
   ```
-  Target:   mongodb+srv://cluster0.example.mongodb.net (from --mongo-uri)
+  Target:   mongodb+srv://cluster0.example.mongodb.net (from platform settings)
   Database: seeds
   Client:   name='Partner Name' tenant_ids=['<tenant_id>'] scopes=['content:read']
   Type the database name (seeds) to create this client:
@@ -52,10 +57,13 @@ present even when the script does not use it.
 
   Check all three lines, then type the database name to continue. Anything else aborts and
   writes nothing.
-- The script refuses a URI with no database name. (The API falls back to `seeds_platform` in
-  that case; name it explicitly.)
+- The script refuses a URI with no database name, or with a `<database>.<collection>` path.
+  (The API falls back to `seeds_platform` when there is no database; name it explicitly.)
 
 ## Create the client
+
+The examples read the MongoDB URI with a hidden prompt into a session variable and delete it
+afterwards, so the password is not in the process list or in shell history.
 
 PowerShell (Windows):
 
@@ -63,26 +71,33 @@ PowerShell (Windows):
 cd platform
 $env:AZURE_SERVICE_BUS_CONNECTION_STRING = "placeholder"
 $env:TRANSLATION_MODEL = "placeholder"
+$env:MONGO_DB_CONNECTION_STRING = [System.Net.NetworkCredential]::new("", (Read-Host -AsSecureString -Prompt "MongoDB URI with database")).Password
 poetry run python -m scripts.seed_content_aggregator_client `
   --name "Partner Name" `
   --tenant-id "<tenant_id>" `
   --scope content:read `
-  --created-by "<your-email>" `
-  --mongo-uri "<mongodb-uri-with-database>"
+  --created-by "<your-email>"
+Remove-Item Env:MONGO_DB_CONNECTION_STRING
 ```
 
-bash:
+bash (Linux or macOS):
 
 ```bash
 cd platform
+read -rsp "MongoDB URI with database: " MONGO_DB_CONNECTION_STRING && echo
+export MONGO_DB_CONNECTION_STRING
 AZURE_SERVICE_BUS_CONNECTION_STRING=placeholder TRANSLATION_MODEL=placeholder \
 poetry run python -m scripts.seed_content_aggregator_client \
   --name "Partner Name" \
   --tenant-id "<tenant_id>" \
   --scope content:read \
-  --created-by "<your-email>" \
-  --mongo-uri "<mongodb-uri-with-database>"
+  --created-by "<your-email>"
+unset MONGO_DB_CONNECTION_STRING
 ```
+
+For a local database without a password you can pass `--mongo-uri "mongodb://127.0.0.1:27017/<database>"`
+instead. Do not use `--mongo-uri` for a URI that contains a password: command-line arguments are
+visible in the process list and saved in shell history.
 
 Options:
 
@@ -92,7 +107,9 @@ Options:
 - Tenant IDs are **not** checked against any registry; there is no confirmed tenant registry for
   this integration. Double-check them with the partner.
 - `--yes` skips the confirmation prompt. It is required when stdin is not interactive (for
-  example in a pipeline).
+  example in a pipeline). If the script says stdin is not interactive while you are typing in a
+  terminal (Git Bash on Windows), switch to PowerShell or cmd instead of adding `--yes`; the
+  database-name confirmation is the main guard against writing to the wrong database.
 - `--force` creates a client even if a duplicate exists (see below).
 
 Output (stdout; the prompts and warnings go to stderr):
@@ -126,16 +143,23 @@ Coordinate onboarding in the team channel.
 
 PowerShell:
 
+PowerShell (prints the status, the `Cache-Control` header and the response field names, not the
+tokens):
+
 ```powershell
 $body = @{ client_id = "<client_id>"; client_secret = "<client_secret>" } | ConvertTo-Json
-Invoke-RestMethod -Method Post -Uri "$env:PLATFORM_URL/v1/auth/token" `
-  -ContentType "application/json" -Body $body
+$response = Invoke-WebRequest -Method Post -Uri "$env:PLATFORM_URL/v1/auth/token" `
+  -ContentType "application/json" -Body $body -UseBasicParsing
+$response.StatusCode
+$response.Headers["Cache-Control"]
+($response.Content | ConvertFrom-Json).PSObject.Properties.Name
 ```
 
-bash:
+bash (`-i` prints the response headers; the body contains live tokens, so do not paste it
+anywhere):
 
 ```bash
-curl -sS -X POST "$PLATFORM_URL/v1/auth/token" \
+curl -sS -i -X POST "$PLATFORM_URL/v1/auth/token" \
   -H "Content-Type: application/json" \
   -d '{"client_id":"<client_id>","client_secret":"<client_secret>"}'
 ```
@@ -145,7 +169,7 @@ Expected: HTTP 200 with `access_token`, `refresh_token`, `token_type` (`Bearer`)
 
 | Response | Meaning |
 |---|---|
-| `401 UNAUTHORIZED` | Wrong secret, or the client was created in a different database than the API uses. |
+| `401 UNAUTHORIZED` | Wrong secret, unknown `client_id` (both return `Invalid client credentials`), or the client was created in a different database than the API uses. |
 | `403 TENANT_NOT_ALLOWED` | The client is revoked. |
 | `429 RATE_LIMITED` | More than 10 token requests for this `client_id` in 60 seconds (see below). |
 
@@ -187,11 +211,11 @@ After this:
 
 | Message | Likely cause |
 |---|---|
-| `Cannot identify the target database` | The URI has no `/<database>` path, no host, or a scheme other than `mongodb` / `mongodb+srv`. |
-| `Invalid MongoDB URI (...)` | The URI cannot be parsed, usually unescaped special characters in the username or password. Percent-encode them. The details are withheld because they can contain parts of the URI. |
+| `Cannot identify the target database` | The URI cannot be parsed or names no database: no `/<database>` path, a `/<database>.<collection>` path, no host, a scheme other than `mongodb` / `mongodb+srv`, or an unescaped `@`, `/` or `:` in the username or password. Percent-encode those characters (for example with Python's `urllib.parse.quote_plus`). For `mongodb+srv`, a failed DNS lookup of the cluster name also gives this message. The URI is never echoed. |
+| `Invalid MongoDB URI (...)` | The driver rejected the connection settings (`ConfigurationError`) when connecting. The details are withheld because they can contain parts of the URI; check the URI options. |
 | `MongoDB error (ServerSelectionTimeoutError)` after about 30 seconds | Host unreachable: VPN, IP allowlist, firewall, or a wrong host name. |
 | `MongoDB error (OperationFailure): Authentication failed` | Wrong username, password or `authSource`. |
-| `ValidationError ... azure_service_bus_connection_string` or `TRANSLATION_MODEL is empty` | Required settings are missing; see [Environment](#environment). |
+| `Invalid platform settings (ValidationError): azure_service_bus_connection_string: Field required`, or `Invalid platform settings (ValidationError): settings: Value error, TRANSLATION_MODEL is empty. …` | Required settings are missing; see [Environment](#environment). |
 
 Nothing is written when any of these errors occur.
 

@@ -1,10 +1,5 @@
 """Create a content aggregator integration client and print its credentials once.
 
-Usage (from platform/):
-    poetry run python -m scripts.seed_content_aggregator_client --name "Partner" \
-        --tenant-id <tenant_id> [--tenant-id ...] [--scope content:read ...] \
-        --created-by <operator> [--mongo-uri URI] [--force] [--yes]
-
 See docs/content-aggregator-onboarding.md.
 """
 
@@ -12,7 +7,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import os
 import re
 import sys
 
@@ -20,6 +14,7 @@ from pydantic import ValidationError
 from pymongo import AsyncMongoClient
 from pymongo.asynchronous.database import AsyncDatabase
 from pymongo.errors import ConfigurationError, PyMongoError
+from pymongo.uri_parser import parse_uri
 
 from app.models.content_aggregator import IntegrationClientStatus
 from app.models.requests.content_aggregator_requests import ContentAggregatorRegisterRequest
@@ -46,31 +41,26 @@ def normalize(request: ContentAggregatorRegisterRequest) -> ContentAggregatorReg
     )
 
 
-_USERINFO = re.compile(r"[^:@/?#\[\]]*(:[^:@/?#\[\]]*)?")
-_HOST = re.compile(r"(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*)(:\d{1,5})?")
-_DATABASE = re.compile(r"[^/\\. \"$*<>:|?#@]+")
+_UNIDENTIFIED_TARGET = (
+    "Cannot identify the target database. The MongoDB URI must look like "
+    "mongodb[+srv]://[user:password@]host[:port]/<database>, with special characters "
+    "in the username and password percent-encoded. "
+    "Note: the API falls back to 'seeds_platform' when the URI has no database; "
+    "name it explicitly here."
+)
 
 
 def describe_target(mongo_uri: str) -> tuple[str, str]:
-    scheme, separator, rest = mongo_uri.partition("://")
-    authority, _, path = rest.partition("/")
-    userinfo, _, hosts = authority.rpartition("@")
-    db_name = path.partition("?")[0]
-    if (
-        not separator
-        or scheme not in ("mongodb", "mongodb+srv")
-        or not _USERINFO.fullmatch(userinfo)
-        or not all(_HOST.fullmatch(host) for host in hosts.split(","))
-        or not _DATABASE.fullmatch(db_name)
-    ):
-        raise ValueError(
-            "Cannot identify the target database. The MongoDB URI must look like "
-            "mongodb[+srv]://[user:password@]host[:port]/<database>, with special characters "
-            "in the username and password percent-encoded. "
-            "Note: the API falls back to 'seeds_platform' when the URI has no database; "
-            "name it explicitly here."
-        )
-    return f"{scheme}://{hosts}", db_name
+    try:
+        parsed = parse_uri(mongo_uri)
+    except (ConfigurationError, ValueError):
+        raise ValueError(_UNIDENTIFIED_TARGET) from None
+    if not parsed["database"] or parsed["collection"]:
+        raise ValueError(_UNIDENTIFIED_TARGET)
+    hosts = parsed["fqdn"] or ",".join(
+        f"[{host}]:{port}" if ":" in host else f"{host}:{port}" for host, port in parsed["nodelist"]
+    )
+    return f"{mongo_uri.partition('://')[0]}://{hosts}", parsed["database"]
 
 
 async def seed_client(
@@ -80,7 +70,6 @@ async def seed_client(
     created_by: str,
     force: bool = False,
 ) -> tuple[str, str]:
-    request = normalize(request)
     existing = await db[IntegrationClientRepository.COLLECTION].find_one(
         {
             "name": {"$regex": f"^\\s*{re.escape(request.name)}\\s*$", "$options": "i"},
@@ -137,7 +126,7 @@ def main(argv: list[str] | None = None) -> None:
         "--created-by", required=True, help="Operator identity recorded on the client."
     )
     parser.add_argument(
-        "--mongo-uri", help="Default: MONGO_DB_CONNECTION_STRING or DB_CONNECTION (env or .env)."
+        "--mongo-uri", help="Local use. Default: MONGO_DB_CONNECTION_STRING from platform settings."
     )
     parser.add_argument(
         "--force", action="store_true", help="Create even if an active duplicate exists."
@@ -165,12 +154,8 @@ def main(argv: list[str] | None = None) -> None:
             for error in exc.errors()
         )
         sys.exit(f"Invalid platform settings (ValidationError): {problems}")
-    if args.mongo_uri:
-        mongo_uri, source = args.mongo_uri, "--mongo-uri"
-    else:
-        mongo_uri = settings.effective_mongo_connection_string
-        env_values = (os.environ.get("MONGO_DB_CONNECTION_STRING"), os.environ.get("DB_CONNECTION"))
-        source = "environment variable" if mongo_uri in env_values else ".env file"
+    mongo_uri = args.mongo_uri or settings.effective_mongo_connection_string
+    source = "--mongo-uri" if args.mongo_uri else "platform settings"
     if not mongo_uri:
         sys.exit("No MongoDB URI: pass --mongo-uri or set MONGO_DB_CONNECTION_STRING.")
     try:

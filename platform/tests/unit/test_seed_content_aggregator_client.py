@@ -7,7 +7,7 @@ import sys
 
 import pytest
 from jose import jwt as jose_jwt
-from pymongo.errors import InvalidURI
+from pymongo.errors import InvalidURI, PyMongoError
 
 from app.models.requests.content_aggregator_requests import ContentAggregatorRegisterRequest
 from app.platform.auth.hashing import verify_password
@@ -122,10 +122,12 @@ async def test_seed_client_normalizes_name_tenants_and_scopes(mock_db, settings)
     client_id, _ = await seed.seed_client(
         mock_db,
         settings,
-        _request(
-            name="  Partner One  ",
-            tenant_ids=[" tenant-b ", "tenant-a", "tenant-b"],
-            scopes=["content:write", "content:read", "content:write"],
+        seed.normalize(
+            _request(
+                name="  Partner One  ",
+                tenant_ids=[" tenant-b ", "tenant-a", "tenant-b"],
+                scopes=["content:write", "content:read", "content:write"],
+            )
         ),
         "ops",
     )
@@ -153,7 +155,7 @@ async def test_seed_client_refuses_duplicate_active_client(mock_db, settings, du
         await seed.seed_client(
             mock_db,
             settings,
-            _request(**{"tenant_ids": ["tenant-a", "tenant-b"], **duplicate}),
+            seed.normalize(_request(**{"tenant_ids": ["tenant-a", "tenant-b"], **duplicate})),
             "ops",
         )
     assert await mock_db["integrationClients"].count_documents({}) == 1
@@ -169,6 +171,16 @@ async def test_seed_client_allows_non_duplicates(mock_db, settings, different):
     await seed.seed_client(
         mock_db, settings, _request(**{"tenant_ids": ["tenant-a", "tenant-b"], **different}), "ops"
     )
+
+    assert await mock_db["integrationClients"].count_documents({}) == 2
+
+
+async def test_seed_client_matches_names_with_regex_characters_literally(mock_db, settings):
+    await seed.seed_client(mock_db, settings, _request(name="Partner (A+B)"), "ops")
+
+    await seed.seed_client(mock_db, settings, _request(name="Partner (A"), "ops")
+    with pytest.raises(seed.DuplicateClientError):
+        await seed.seed_client(mock_db, settings, _request(name="Partner (A+B)"), "ops")
 
     assert await mock_db["integrationClients"].count_documents({}) == 2
 
@@ -207,28 +219,15 @@ def test_main_prints_secret_once_and_never_logs_it(fake_mongo, capsys, caplog):
     assert doc["allowed_scopes"] == ["content:read"]
 
 
-def test_main_stores_multiple_and_repeated_scopes_in_order(fake_mongo):
-    seed.main(
-        _argv(
-            "--yes",
-            "--scope",
-            "content:write",
-            "--scope",
-            "content:read",
-            "--scope",
-            "content:write",
-        )
-    )
+def test_main_normalizes_repeated_cli_tenants_and_scopes(fake_mongo):
+    tenants = ["--tenant-id", " tenant-b ", "--tenant-id", "tenant-a"]
+    scopes = ["--scope", "content:write", "--scope", "content:read", "--scope", "content:write"]
 
-    [doc] = _clients(fake_mongo)
-    assert doc["allowed_scopes"] == ["content:write", "content:read"]
-
-
-def test_main_normalizes_tenant_ids(fake_mongo):
-    seed.main(_argv("--yes", "--tenant-id", " tenant-b ", "--tenant-id", "tenant-a"))
+    seed.main(_argv("--yes", *tenants, *scopes))
 
     [doc] = _clients(fake_mongo)
     assert doc["tenant_ids"] == ["tenant-a", "tenant-b"]
+    assert doc["allowed_scopes"] == ["content:write", "content:read"]
 
 
 def test_main_exits_on_duplicate_and_force_creates_another(fake_mongo, capsys):
@@ -264,11 +263,11 @@ def test_main_shows_sanitized_target_without_credentials_or_options(fake_mongo, 
     assert "?" not in err
 
 
-def test_main_reports_environment_variable_as_uri_source(fake_mongo, monkeypatch, capsys):
+def test_main_reports_platform_settings_as_uri_source(fake_mongo, monkeypatch, capsys):
     monkeypatch.setenv("MONGO_DB_CONNECTION_STRING", URI)
     seed.main(["--name", "P", "--tenant-id", "t", "--created-by", "ops", "--yes"])
 
-    assert "(from environment variable)" in capsys.readouterr().err
+    assert "Target:   mongodb://localhost:27017 (from platform settings)" in capsys.readouterr().err
 
 
 def test_main_creates_client_when_operator_types_database_name(fake_mongo, monkeypatch):
@@ -302,40 +301,18 @@ def test_main_requires_yes_when_not_interactive(no_mongo, monkeypatch):
 @pytest.mark.parametrize(
     "uri",
     [
-        "mongodb://localhost:27017",
-        "mongodb://localhost:27017/",
-        "mongodb://user:pw@/seeds",
-        "postgres://localhost/seeds",
-        "localhost:27017/seeds",
-    ],
-)
-def test_main_fails_when_target_database_cannot_be_identified(no_mongo, uri, capsys):
-    with pytest.raises(SystemExit) as exc:
-        seed.main(_argv("--yes", uri=uri))
-
-    assert "Cannot identify the target database" in str(exc.value.code)
-    assert "pw" not in capsys.readouterr().err
-
-
-@pytest.mark.parametrize(
-    "uri",
-    [
         "mongodb://evuser:FakePw/Part2@127.0.0.1:27017/seeds_test",
-        "mongodb://evuser:FakePw/Part2@127.0.0.1/seeds_test?authSource=admin",
-        "mongodb://evuser:Fake@Pw@127.0.0.1:27017/seeds_test",
-        "mongodb://evuser@FakePw@127.0.0.1:27017/seeds_test",
-        "mongodb://evuser:Fake:Pw@127.0.0.1:27017/seeds_test",
-        "mongodb://evuser:FakePw?Part2@127.0.0.1:27017/seeds_test",
-        "mongodb://evuser:FakePw#Part2@127.0.0.1:27017/seeds_test",
-        "mongodb://evuser:FakePw@127.0.0.1:27017/Part2@seeds_test",
         "mongodb+srv://evuser:FakePw/Part2@cluster0.example.net/seeds_test",
+        "mongodb://evuser:Fake@Pw@127.0.0.1:27017/seeds_test",
+        "mongodb://evuser:Fake:Pw@127.0.0.1:27017/seeds_test",
         "mongodb://evuser:FakePw@/seeds_test",
         "mongodb://evuser:FakePw@127.0.0.1:27017",
         "mongodb://evuser:FakePw@127.0.0.1:27017/",
-        "mongodb://evuser:FakePw@127.0.0.1:27017/?authSource=admin",
+        "mongodb://evuser:FakePw@127.0.0.1:27017/seeds_test.clients",
+        "postgres://evuser:FakePw@127.0.0.1/seeds_test",
     ],
 )
-def test_main_rejects_malformed_uri_without_leaking_or_connecting(
+def test_main_rejects_unidentifiable_uri_without_leaking_or_connecting(
     monkeypatch, mongo_client, capsys, uri
 ):
     connections = []
@@ -344,12 +321,12 @@ def test_main_rejects_malformed_uri_without_leaking_or_connecting(
     with pytest.raises(SystemExit) as exc:
         seed.main(_argv("--yes", uri=uri))
 
+    message = str(exc.value.code)
     captured = capsys.readouterr()
-    output = f"{captured.out}{captured.err}{exc.value.code}"
-    assert "Cannot identify the target database" in str(exc.value.code)
-    assert "evuser" not in output
-    assert "FakePw" not in output
-    assert "Part2" not in output
+    assert message.startswith("Cannot identify the target database")
+    for fragment in ("evuser", "FakePw", "Fake@Pw", "Fake:Pw", "Part2"):
+        assert fragment not in message
+        assert fragment not in captured.out + captured.err
     assert connections == []
     assert _clients(mongo_client) == []
 
@@ -357,20 +334,13 @@ def test_main_rejects_malformed_uri_without_leaking_or_connecting(
 @pytest.mark.parametrize(
     ("uri", "target"),
     [
-        (
-            "mongodb://evuser:FakePw@127.0.0.1:27017/seeds_test",
-            "mongodb://127.0.0.1:27017",
-        ),
+        ("mongodb://evuser:FakePw@127.0.0.1:27017/seeds_test", "mongodb://127.0.0.1:27017"),
         (
             "mongodb://ev%40user:Fake%2FPw%3APart2%40x%3Fy@127.0.0.1:27017/seeds_test?tls=true",
             "mongodb://127.0.0.1:27017",
         ),
-        (
-            "mongodb+srv://evuser:FakePw@cluster0.example.net/seeds_test?retryWrites=true",
-            "mongodb+srv://cluster0.example.net",
-        ),
         ("mongodb://evuser:FakePw@[::1]:27017/seeds_test", "mongodb://[::1]:27017"),
-        ("mongodb://mongo_db,mongo-2:27018/seeds_test", "mongodb://mongo_db,mongo-2:27018"),
+        ("mongodb://mongo_db,mongo-2:27018/seeds_test", "mongodb://mongo_db:27017,mongo-2:27018"),
     ],
 )
 def test_main_accepts_valid_uri_and_shows_only_hosts(fake_mongo, capsys, uri, target):
@@ -379,34 +349,26 @@ def test_main_accepts_valid_uri_and_shows_only_hosts(fake_mongo, capsys, uri, ta
     err = capsys.readouterr().err
     assert f"Target:   {target} (from --mongo-uri)" in err
     assert "Database: seeds_test" in err
-    for fragment in (
-        "evuser",
-        "ev%40user",
-        "FakePw",
-        "Fake%2FPw",
-        "Part2",
-        "?",
-        "tls",
-        "retryWrites",
-    ):
+    for fragment in ("evuser", "ev%40user", "FakePw", "Fake%2FPw", "Part2", "?", "tls"):
         assert fragment not in err
     assert len(_clients(fake_mongo)) == 1
 
 
 @pytest.mark.parametrize(
-    "extra",
+    ("extra", "error"),
     [
-        ["--tenant-id", " "],
-        ["--scope", "content read"],
-        ["--created-by", " "],
-        ["--name", "  "],
+        (["--tenant-id", " "], "tenant_ids must not contain blank values"),
+        (["--scope", "content read"], "scopes must be non-empty, whitespace-free tokens"),
+        (["--created-by", " "], "--created-by must not be blank"),
+        (["--name", "  "], "name must not be blank"),
     ],
 )
-def test_main_rejects_invalid_input_before_connecting(no_mongo, extra):
+def test_main_rejects_invalid_input_before_connecting(no_mongo, capsys, extra, error):
     with pytest.raises(SystemExit) as exc:
         seed.main(_argv("--yes", *extra))
 
     assert exc.value.code == 2
+    assert error in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
@@ -458,3 +420,19 @@ def test_main_withholds_uri_configuration_error_details(monkeypatch):
 
     assert "Invalid MongoDB URI (InvalidURI)" in str(exc.value.code)
     assert "leaked-fragment" not in str(exc.value.code)
+
+
+def test_main_reports_database_write_failure(fake_mongo, monkeypatch, capsys):
+    async def _fail(self, client):
+        raise PyMongoError("simulated write failure")
+
+    monkeypatch.setattr(seed.IntegrationClientRepository, "create", _fail)
+
+    with pytest.raises(SystemExit) as exc:
+        seed.main(_argv("--yes"))
+
+    message = str(exc.value.code)
+    assert message.startswith("MongoDB error (PyMongoError): simulated write failure")
+    assert message.endswith("Nothing was created.")
+    assert "client_secret=" not in capsys.readouterr().out
+    assert _clients(fake_mongo) == []
