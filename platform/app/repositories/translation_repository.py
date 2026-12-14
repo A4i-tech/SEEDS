@@ -54,6 +54,10 @@ class TranslationRepository(BaseRepository):
     async def find_by_route(self, site_id: str, route: str) -> list[dict[str, Any]]:
         return await self._col.find({"site_id": site_id, "route": route}).to_list(length=None)
 
+    async def find_keys_for_route(self, site_id: str, route: str) -> set[str]:
+        cursor = self._col.find({"site_id": site_id, "route": route}, {"key": 1})
+        return {d["key"] async for d in cursor}
+
     async def find_by_keys(self, site_id: str, keys: list[str]) -> list[dict[str, Any]]:
         return await self._col.find({"site_id": site_id, "key": {"$in": keys}}).to_list(length=None)
 
