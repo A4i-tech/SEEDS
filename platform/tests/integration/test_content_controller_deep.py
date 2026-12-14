@@ -463,3 +463,40 @@ async def _seed_owned_content(mock_db, tenant):
         }
     )
     return content_id
+
+
+class TestSasUrlTenant:
+    @pytest.mark.asyncio
+    async def test_sas_url_signs_only_blobs_of_the_callers_tenant(self, client, mock_db, monkeypatch):
+        monkeypatch.setenv("AZURE_STORAGE_ACCOUNT_NAME", "acct")
+        owner = await _seed_tenant(mock_db)
+        other = await _seed_tenant(mock_db, email="other@cdep.com")
+        url = "https://acct.blob.core.windows.net/output-container/c1/1.0.wav"
+        await mock_db["contentsV3"].insert_one(
+            {"tenant_id": ObjectId(owner["_id"]), "audio_content": [{"audio_url": url}]}
+        )
+        await mock_db["contentsV3"].insert_one(
+            {
+                "tenant_id": ObjectId(other["_id"]),
+                "audio_content": [{"audio_url": url.replace("acct.blob.core.windows.net", "evil.example.com")}],
+            }
+        )
+        provider = MagicMock(get_sas_url_from_blob_url=AsyncMock(return_value="https://signed"))
+        with patch("app.controllers.content_controller.get_blob_storage_provider", return_value=provider):
+            mine = await client.get("/content/sasUrl", params={"url": url}, headers=_auth(owner))
+            theirs = await client.get("/content/sasUrl", params={"url": url}, headers=_auth(other))
+            unparsable = await client.get(
+                "/content/sasUrl", params={"url": "https://acct.blob.core.windows.net/x"}, headers=_auth(owner)
+            )
+        assert (mine.status_code, theirs.status_code, unparsable.status_code) == (200, 404, 404)
+        assert mine.json()["url"] == "https://signed"
+
+    @pytest.mark.asyncio
+    async def test_create_content_with_a_missing_upload_returns_404(self, client, mock_db):
+        tenant = await _seed_tenant(mock_db)
+        provider = _files_provider(error=FileNotFoundError("gone"))
+        with patch("app.services.content_service.get_blob_storage_provider", return_value=provider):
+            resp = await client.post(
+                "/content", json={"type": "story", "language": "english", "file_url": _TXT_URL}, headers=_auth(tenant)
+            )
+        assert resp.status_code == 404

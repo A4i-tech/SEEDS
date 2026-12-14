@@ -191,11 +191,11 @@ describe("apiService", () => {
   });
 
   describe("Audio Control", () => {
-    test("plays audio with default URL", async () => {
+    test("plays the given audio URL", async () => {
       const mockResponse = { data: {} };
       axiosInstance.put.mockResolvedValueOnce(mockResponse);
 
-      await apiService.playAudio(confId);
+      await apiService.playAudio(confId, "https://store.example/bucket/a.wav");
 
       expect(axiosInstance.put).toHaveBeenCalledWith(
         expect.stringContaining(`/conference/playaudio/${confId}`)
