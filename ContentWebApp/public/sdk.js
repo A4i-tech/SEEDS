@@ -9,6 +9,7 @@
   var LANG_STORAGE_KEY = "translationSdk.lang";
   var EXTRACT_DEBOUNCE_MS = 800;
   var EXTRACT_CHUNK_SIZE = 500;
+  var MAX_TEXT_LENGTH = 5000;
   var FETCH_TIMEOUT_MS = 8000;
   var SKIP_TAGS = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TITLE: 1 };
   var ATTR_NAMES = ["placeholder", "aria-label", "title", "alt", "aria-placeholder", "value"];
@@ -65,9 +66,17 @@
     return !/^[\d\s.,%$₹-]+$/.test(trimmed);
   }
 
+  function isDisplayed(el) {
+    for (var e = el; e; e = e.parentElement) {
+      if (window.getComputedStyle(e).display === "none") return false;
+    }
+    return true;
+  }
+
   function isSkippableElement(el) {
     if (!el) return false;
     if (SKIP_TAGS[el.tagName]) return true;
+    if (!isDisplayed(el)) return true;
     if (el.closest("[data-no-translate]")) return true;
     if (el.closest("#translation-sdk-widget")) return true;
     return false;
@@ -152,7 +161,11 @@
     var route = currentRoute();
     var items = [];
     pendingKeys.forEach(function (text, key) {
-      items.push({ key: key, text: text, route: route });
+      if (text.length > MAX_TEXT_LENGTH) {
+        console.warn("translation-sdk: skipped text over limit", key, text.length);
+      } else {
+        items.push({ key: key, text: text, route: route });
+      }
     });
     pendingKeys.clear();
 
@@ -302,6 +315,10 @@
           }
           node.__translationOriginal = undefined;
           changedTextNodes.push(node);
+        } else if (m.type === "attributes") {
+          var shown = isDisplayed(m.target);
+          if (shown && !m.target.__translationWalked) newRoots.push(m.target);
+          m.target.__translationWalked = shown;
         }
       });
 
@@ -318,6 +335,8 @@
       subtree: true,
       characterData: true,
       characterDataOldValue: true,
+      attributes: true,
+      attributeFilter: ["style", "class", "hidden", "aria-hidden"],
     });
   }
 
