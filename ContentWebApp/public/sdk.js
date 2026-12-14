@@ -7,16 +7,30 @@
   var LANGUAGES = {};
   var DEFAULT_LANG = "en";
   var LANG_STORAGE_KEY = "translationSdk.lang";
-  var EXTRACT_DEBOUNCE_MS = 800;
-  var EXTRACT_CHUNK_SIZE = 500;
+  var DEFAULT_EXTRACT_DEBOUNCE_MS = 800;
+  var DEFAULT_EXTRACT_CHUNK_SIZE = 500;
+  var DEFAULT_FETCH_TIMEOUT_MS = 20000;
   var MAX_TEXT_LENGTH = 5000;
-  var FETCH_TIMEOUT_MS = 8000;
   var SKIP_TAGS = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TITLE: 1 };
   var ATTR_NAMES = ["placeholder", "aria-label", "title", "alt", "aria-placeholder", "value"];
 
   var CURRENT_SCRIPT = document.currentScript;
   var SITE_ID = CURRENT_SCRIPT.getAttribute("data-site-id");
   var API_BASE = CURRENT_SCRIPT.getAttribute("data-api-base");
+
+  // Tunables the embedding site can override on the script tag, e.g.
+  // <script src=".../sdk.js" data-fetch-timeout-ms="30000" data-extract-chunk-size="250" ...>
+  // Only a plain whole number of milliseconds/items is accepted. Anything else (missing, "20s", "1e3",
+  // "10foo", "2.5", negative or zero) falls back to the default, so a typo cannot silently become a tiny value.
+  function readPositiveInt(attr, fallback) {
+    var raw = (CURRENT_SCRIPT.getAttribute(attr) || "").trim();
+    if (!/^\d+$/.test(raw)) return fallback;
+    var n = parseInt(raw, 10);
+    return n > 0 ? n : fallback;
+  }
+  var EXTRACT_DEBOUNCE_MS = readPositiveInt("data-extract-debounce-ms", DEFAULT_EXTRACT_DEBOUNCE_MS);
+  var EXTRACT_CHUNK_SIZE = readPositiveInt("data-extract-chunk-size", DEFAULT_EXTRACT_CHUNK_SIZE);
+  var FETCH_TIMEOUT_MS = readPositiveInt("data-fetch-timeout-ms", DEFAULT_FETCH_TIMEOUT_MS);
 
   var registry = new Map();
   var pendingKeys = new Map();
