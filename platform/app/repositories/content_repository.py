@@ -88,16 +88,13 @@ class ContentRepository(BaseRepository):
         language: str | None = None,
         theme: str | None = None,
         exp_name: str | None = None,
-        only_teacher_app: bool = False,
         after_creation_time: int | None = None,
         limit: int = 16,
     ) -> list[dict]:
         """Paginated content list — content-type items only (not quizzes)."""
         q = self._tenant_query(tenant_id, school_id)
 
-        if only_teacher_app:
-            q["is_teacher_app"] = True
-        elif language and theme and exp_name and exp_name.lower() != "quiz":
+        if language and theme and exp_name and exp_name.lower() != "quiz":
             q.update({
                 "is_pull_model": True,
                 "language": language,

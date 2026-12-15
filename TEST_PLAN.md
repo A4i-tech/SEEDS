@@ -18,7 +18,6 @@ The SEEDS platform consists of the following major components:
 
 ### Supporting Services
 
-- **Teacher Android App** - Mobile application for teachers
 - **Content Management** - Content processing and delivery system
 
 ## 📊 Testing Strategy Framework
