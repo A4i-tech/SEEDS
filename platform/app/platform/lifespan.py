@@ -176,6 +176,22 @@ def _make_consumer_tasks(conference_manager: Any) -> list[asyncio.Task]:  # type
     return tasks
 
 
+INDEX_RETRY_ATTEMPTS = 5
+
+
+async def _ensure_indexes_with_retry(repo: Any) -> None:
+    for attempt in range(1, INDEX_RETRY_ATTEMPTS + 1):
+        try:
+            await repo.ensure_indexes(get_database())
+            return
+        except Exception:  # noqa: BLE001
+            if attempt == INDEX_RETRY_ATTEMPTS:
+                raise
+            delay = 2**attempt
+            logger.warning("ensure_indexes failed for %s, retrying in %ss", repo.__name__, delay, exc_info=True)
+            await asyncio.sleep(delay)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """FastAPI lifespan context manager."""
@@ -224,19 +240,22 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     )
     from app.repositories.website_repository import WebsiteRepository  # noqa: PLC0415
 
-    await WebsiteRepository.ensure_indexes(get_database())
-    await TranslationRepository.ensure_indexes(get_database())
-    await TranslationVersionRepository.ensure_indexes(get_database())
-    await TranslationAuditRepository.ensure_indexes(get_database())
-    await TranslationRuleRepository.ensure_indexes(get_database())
-    await ContentAggregatorSyncJobRepository.ensure_indexes(get_database())
-    await ContentJobRepository.ensure_indexes(get_database())
-    await DeviceIntegrationRepository.ensure_indexes(get_database())
-    await DevicePushRepository.ensure_indexes(get_database())
-    await TextbookRemediationRepository.ensure_indexes(get_database())
-    await IntegrationClientRepository.ensure_indexes(get_database())
-    await UserRefreshTokenRepository.ensure_indexes(get_database())
-    await IntegrationTokenRepository.ensure_indexes(get_database())
+    for repo in (
+        WebsiteRepository,
+        TranslationRepository,
+        TranslationVersionRepository,
+        TranslationAuditRepository,
+        TranslationRuleRepository,
+        ContentAggregatorSyncJobRepository,
+        ContentJobRepository,
+        DeviceIntegrationRepository,
+        DevicePushRepository,
+        TextbookRemediationRepository,
+        IntegrationClientRepository,
+        UserRefreshTokenRepository,
+        IntegrationTokenRepository,
+    ):
+        await _ensure_indexes_with_retry(repo)
 
     # Init conference manager (available in all modes)
     try:
