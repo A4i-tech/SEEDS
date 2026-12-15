@@ -8,7 +8,7 @@ on:
 jobs:
 
   detect-changes:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
     if: github.ref == 'refs/heads/a4i/staging'
     outputs:
       contentwebapp: ${{ steps.filter.outputs.contentwebapp }}
@@ -54,17 +54,6 @@ jobs:
     uses: ./.github/workflows/deploy-main.yml
     secrets: inherit  # nosemgrep: yaml.github-actions.security.secrets-inherit.secrets-inherit -- reusable workflow needs full secret set
 
-  run-android-tests:
-    if: github.ref == 'refs/heads/a4i/staging' || github.ref == 'refs/heads/a4i/main'
-    uses: ./.github/workflows/android-tests.yml
-    secrets: inherit  # nosemgrep: yaml.github-actions.security.secrets-inherit.secrets-inherit -- reusable workflow needs full secret set
-
-  deploy-android:
-    needs: run-android-tests
-    if: github.ref == 'refs/heads/a4i/staging' || github.ref == 'refs/heads/a4i/main'
-    uses: ./.github/workflows/android-deploy.yml
-    secrets: inherit  # nosemgrep: yaml.github-actions.security.secrets-inherit.secrets-inherit -- reusable workflow needs full secret set
-
   run-coverage-summary:
     needs: ci-workflow
     if: github.ref == 'refs/heads/a4i/main'
@@ -72,7 +61,7 @@ jobs:
     secrets: inherit  # nosemgrep: yaml.github-actions.security.secrets-inherit.secrets-inherit -- reusable workflow needs full secret set
 
   notify-teams:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
     if: always()
     needs:
       - ci-workflow
@@ -80,8 +69,6 @@ jobs:
       - contentwebapp-e2e-workflow
       - teacherwebapp-e2e-workflow
       - deploy-main-workflow
-      - run-android-tests
-      - deploy-android
       - run-coverage-summary
     steps:
       - name: Checkout Code
@@ -99,8 +86,7 @@ jobs:
             "build-staging-images-workflow": "Backend Staging",
             "contentwebapp-e2e-workflow": "E2E",
             "teacherwebapp-e2e-workflow": "Teacher WebApp E2E",
-            "deploy-main-workflow": "Backend",
-            "deploy-android": "Android"
+            "deploy-main-workflow": "Backend"
           }'
 
           COLUMNS_JSON=$(jq -n -c \
