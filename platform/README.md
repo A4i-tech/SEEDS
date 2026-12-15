@@ -16,7 +16,7 @@ platform/
 │   ├── services/                # Business logic
 │   │   └── fsm/                 # IVR finite state machine engine
 │   ├── controllers/             # HTTP handlers grouped by function (not origin service)
-│   ├── consumers/               # Async background consumers (audio, IVR queues, content jobs)
+│   ├── consumers/               # Async background consumers (IVR queues, content jobs)
 │   └── providers/               # External clients (Vonage, Azure Service Bus, Blob, WebSocket)
 │       └── vonage_actions/      # NCCO action builders
 ├── migrations/                  # MongoDB migration scripts (with verify + rollback pairs)
