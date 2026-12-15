@@ -12,6 +12,11 @@ class TeacherLoginRequest(BaseModel):
     password: str
 
 
+class JourneyLoginRequest(BaseModel):
+    identifier: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    secret: str
+
+
 class TeacherRegisterRequest(BaseModel):
     phone_number: str
     password: str

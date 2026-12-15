@@ -64,6 +64,12 @@ class Settings(BaseSettings):
     tts_subscription_key: str = Field(default="", repr=False)
     tts_region: str = ""
 
+    tts_provider: str = "azure"
+    tts_base_url: str = ""
+    tts_api_key: str = Field(default="", repr=False)
+    tts_model: str = ""
+    tts_voice: str = ""
+
     azure_blob_sas_enabled: bool = True
     azure_storage_account_name: str = ""
     azure_storage_account_key: str = Field(default="", repr=False)
@@ -85,9 +91,14 @@ class Settings(BaseSettings):
     audio_capture_channels: int = 1
     audio_capture_sample_width_bytes: int = 2
 
-    azure_service_bus_connection_string: str = Field(min_length=1, repr=False)
+    queue_provider: str = "azure_service_bus"
+    nats_url: str = "nats://localhost:4222"
+    nats_stream: str = "SEEDS"
+    nats_ack_wait_seconds: int = Field(default=60, gt=0)
+    nats_max_deliveries: int = Field(default=3, gt=0)
+
+    azure_service_bus_connection_string: str = Field(default="", repr=False)
     azure_service_bus_queue_name: str = ""
-    azure_service_bus_max_retries: int = 3
 
     applicationinsights_connection_string: str = Field(default="", repr=False)
 
@@ -186,6 +197,43 @@ class Settings(BaseSettings):
     subodha_jobs_collection_name: str = "subodhaSyncJobs"
     subodha_asset_container: str = "subodha"
 
+    @field_validator("tts_provider", mode="before")
+    @classmethod
+    def _check_tts_provider(cls, v: object) -> str:
+        value = str(v).strip().lower()
+        if value not in ("azure", "openai"):
+            raise ValueError(f"TTS_PROVIDER={v!r} is not supported. Set TTS_PROVIDER to 'azure' or 'openai'.")
+        return value
+
+    @model_validator(mode="after")
+    def _check_tts_config(self) -> Settings:
+        if self.tts_provider == "openai":
+            fields = (
+                ("TTS_MODEL", self.tts_model),
+                ("TTS_VOICE", self.tts_voice),
+                ("TTS_API_KEY (or OPENAI_API_KEY)", self.tts_api_key or self.openai_api_key),
+            )
+            missing = [n for n, val in fields if not val]
+            if missing:
+                raise ValueError(
+                    f"TTS_PROVIDER=openai requires {' and '.join(missing)}. "
+                    "Set them, or set TTS_PROVIDER=azure."
+                )
+        elif not self.speech_key or not self.speech_region:
+            raise ValueError(
+                "TTS_PROVIDER=azure requires AZURE_SPEECH_KEY and AZURE_SPEECH_REGION "
+                "(or legacy TTS_SUBSCRIPTION_KEY and TTS_REGION). Set them, or set TTS_PROVIDER=openai."
+            )
+        return self
+
+    @property
+    def speech_key(self) -> str:
+        return self.azure_speech_key or self.tts_subscription_key
+
+    @property
+    def speech_region(self) -> str:
+        return self.azure_speech_region or self.tts_region
+
     @field_validator("translation_provider")
     @classmethod
     def _check_translation_provider(cls, value: str) -> str:
@@ -195,6 +243,33 @@ class Settings(BaseSettings):
                 f"TRANSLATION_PROVIDER '{value}' is not supported. Set it to 'azure' or 'openai'."
             )
         return value
+
+    @field_validator("queue_provider")
+    @classmethod
+    def _check_queue_provider(cls, value: str) -> str:
+        value = value.strip().lower()
+        if value not in ("nats", "azure_service_bus"):
+            raise ValueError(
+                f"QUEUE_PROVIDER '{value}' is not supported. Set it to 'nats' or 'azure_service_bus'."
+            )
+        return value
+
+    @model_validator(mode="after")
+    def _check_queue_settings(self) -> Settings:
+        if self.queue_provider == "azure_service_bus" and not self.azure_service_bus_connection_string:
+            raise ValueError(
+                "AZURE_SERVICE_BUS_CONNECTION_STRING is empty. Set it when QUEUE_PROVIDER "
+                "is 'azure_service_bus', or set QUEUE_PROVIDER to 'nats'."
+            )
+        if self.queue_provider == "nats" and not self.nats_url.strip():
+            raise ValueError(
+                "NATS_URL is empty. Set it to a NATS server URL when QUEUE_PROVIDER is 'nats'."
+            )
+        if self.queue_provider == "nats" and not self.nats_stream.strip():
+            raise ValueError(
+                "NATS_STREAM is empty. Set it to a stream name when QUEUE_PROVIDER is 'nats'."
+            )
+        return self
 
     @model_validator(mode="after")
     def _check_translation_settings(self) -> Settings:
