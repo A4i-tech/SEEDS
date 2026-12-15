@@ -735,3 +735,96 @@ def test_extract_request_logs_each_skipped_item(caplog):
         )
 
     assert caplog.records[0].getMessage() == "extract skipped oversized item site=site1 route=/a key=t2 length=5001"
+
+
+
+
+async def test_runtime_serving_applies_a_rule_regardless_of_how_many_rules_the_site_has(
+    monkeypatch, mock_db, translation_service, fake_provider
+):
+    from app.repositories import translation_rule_repository
+
+    monkeypatch.setattr(translation_rule_repository, "MAX_RULES", 3)
+    await mock_db["translation_rules"].insert_many(
+        [
+            {"site_id": "site1", "kind": "override", "text": f"Filler {i}", "lang": "hi", "translation": f"f{i}"}
+            for i in range(10)
+        ]
+    )
+    await _add_rule(translation_service, "override", "Exercise Reading", "hi", "अभ्यास पठन")
+    await _extract(translation_service, ("e", "Exercise Reading"))
+
+    served = await translation_service.runtime_translate("site1", "/h", "hi")
+    assert served == {"e": "अभ्यास पठन"}
+    assert fake_provider.calls == []
+
+    capped = await translation_service._rules("site1")
+    assert "Exercise Reading" not in {t for _, t in capped.override_literals}
+
+
+async def test_runtime_serving_still_applies_exclusions_and_wildcard_rules_past_the_find_by_site_cap(
+    monkeypatch, mock_db, translation_service, fake_provider
+):
+    from app.repositories import translation_rule_repository
+
+    monkeypatch.setattr(translation_rule_repository, "MAX_RULES", 3)
+    await mock_db["translation_rules"].insert_many(
+        [
+            {"site_id": "site1", "kind": "override", "text": f"Filler {i}", "lang": "hi", "translation": f"f{i}"}
+            for i in range(10)
+        ]
+    )
+    await _add_rule(translation_service, "exclusion", "me@example.org")
+    await _add_rule(translation_service, "override", "Grade ?", "hi", "कक्षा")
+    await _extract(translation_service, ("m", "me@example.org"), ("g", "Grade 5"))
+
+    served = await translation_service.runtime_translate("site1", "/h", "hi")
+
+    assert served == {"m": "me@example.org", "g": "कक्षा"}
+    assert fake_provider.calls == []
+
+
+async def test_find_for_texts_returns_only_matching_literals_plus_exclusions_and_wildcards(
+    mock_db, translation_service
+):
+    from app.repositories.translation_rule_repository import TranslationRuleRepository
+
+    await _add_rule(translation_service, "override", "A", "hi", "a")
+    await _add_rule(translation_service, "override", "B", "hi", "b")
+    await _add_rule(translation_service, "override", "Grade ?", "hi", "g")
+    await _add_rule(translation_service, "exclusion", "X")
+    await mock_db["translation_rules"].insert_one(
+        {"site_id": "site2", "kind": "override", "text": "A", "lang": "hi", "translation": "other-site"}
+    )
+
+    rules = await TranslationRuleRepository(mock_db).find_for_texts("site1", ["A"])
+
+    assert sorted((r["kind"], r["text"]) for r in rules) == [
+        ("exclusion", "X"),
+        ("override", "A"),
+        ("override", "Grade ?"),
+    ]
+
+
+async def test_loading_all_rules_warns_with_the_count_when_the_load_cap_is_reached(
+    monkeypatch, caplog, mock_db, translation_service
+):
+    monkeypatch.setattr("app.repositories.translation_rule_repository.MAX_RULES", 2)
+    caplog.set_level("WARNING", logger="app.repositories.translation_rule_repository")
+    rules = mock_db["translation_rules"]
+    repo = translation_service._rule_repo
+
+    await rules.insert_one({"site_id": "site1", "kind": "override", "text": "T0", "lang": "hi", "translation": "x"})
+    await repo.find_by_site("site1")
+    assert not [r for r in caplog.records if "MAX_RULES" in r.getMessage()]
+
+    await rules.insert_many(
+        [{"site_id": "site1", "kind": "override", "text": f"T{i}", "lang": "hi", "translation": "x"} for i in (1, 2, 3)]
+    )
+    await repo.find_by_site("site1")
+    warned = [r for r in caplog.records if "MAX_RULES" in r.getMessage()]
+    assert len(warned) == 1
+    assert warned[0].rule_count == 2
+    assert warned[0].max_rules == 2
+    assert warned[0].site_id == "site1"
+    assert "2 rules for site site1" in warned[0].getMessage()
