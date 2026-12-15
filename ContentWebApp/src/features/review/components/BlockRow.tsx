@@ -10,20 +10,21 @@ interface BlockRowProps {
   index: number;
   total: number;
   label: string;
-  onMove: (from: number, to: number, focus?: ReorderAction[]) => void;
+  onMove: (from: number, to: number, focus: ReorderAction[]) => void;
   onDelete: () => void;
+  onFocus: () => void;
   onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
   setButtonRef: (id: string, action: ReorderAction) => (el: HTMLButtonElement | null) => void;
   children: ReactNode;
 }
 
-export function BlockRow({ id, index, total, label, onMove, onDelete, onKeyDown, setButtonRef, children }: BlockRowProps) {
+export function BlockRow({ id, index, total, label, onMove, onDelete, onFocus, onKeyDown, setButtonRef, children }: BlockRowProps) {
   const { t } = useTranslation();
   const { rowProps, handle } = useSortableRow(id, t('review.blocks.dragLabel', { label }));
   const isFirst = index === 0;
   const isLast = index === total - 1;
   return (
-    <Stack gap="sm" className={classes.item} data-block-id={id} onKeyDown={onKeyDown} {...rowProps}>
+    <Stack gap="sm" className={classes.item} onFocusCapture={onFocus} onKeyDown={onKeyDown} {...rowProps}>
       <Group gap="xs" wrap="wrap" align="center">
         {handle}
         <Button

@@ -86,7 +86,7 @@ export function MarkdownEditor({
   const { kind, inTable } = useEditorState({
     editor,
     selector: ({ editor: current }) => ({
-      kind: [current.state.doc.firstChild.type.name, current.state.doc.firstChild.attrs.level].join(''),
+      kind: [current.state.doc.child(0).type.name, current.state.doc.child(0).attrs.level].join(''),
       inTable: current.isActive('table'),
     }),
   });

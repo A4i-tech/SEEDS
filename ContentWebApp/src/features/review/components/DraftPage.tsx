@@ -83,11 +83,6 @@ export const DraftPage = forwardRef<DraftPageHandle, DraftPageProps>(function Dr
     insertFigure,
   }));
 
-  const handleFocusCapture = (event: React.FocusEvent<HTMLDivElement>) => {
-    const element = (event.target as HTMLElement).closest<HTMLElement>('[data-block-id]');
-    if (element) lastFocusedId.current = element.dataset.blockId;
-  };
-
   const labels = { figure: t('review.chips.figure'), raw: t('review.chips.math'), text: t('review.blocks.textLabel') };
 
   const renderSegment = (block: Block) => {
@@ -118,7 +113,7 @@ export const DraftPage = forwardRef<DraftPageHandle, DraftPageProps>(function Dr
   };
 
   return (
-    <Stack gap="md" onFocusCapture={handleFocusCapture}>
+    <Stack gap="md">
       {markerPages.map((markerPage) => (
         <Text key={markerPage} variant="label">{t('review.blocks.pageLabel', { page: markerPage })}</Text>
       ))}
@@ -133,6 +128,9 @@ export const DraftPage = forwardRef<DraftPageHandle, DraftPageProps>(function Dr
               label={labels[block.segment.type]}
               onMove={reorder.move}
               onDelete={() => removeBlock(block.id)}
+              onFocus={() => {
+                lastFocusedId.current = block.id;
+              }}
               onKeyDown={(event) => reorder.handleKeyDown(event, index)}
               setButtonRef={reorder.setButtonRef}
             >
