@@ -21,7 +21,6 @@ type EditValues = {
   description: string;
   language: string;
   is_pull_model: boolean;
-  is_teacher_app: boolean;
   audioUploaded: boolean;
   file: File | null;
 };
@@ -41,7 +40,6 @@ function EditForm({ item }: { item: ContentItem }) {
       description: item.description,
       language: item.language,
       is_pull_model: item.is_pull_model,
-      is_teacher_app: item.is_teacher_app,
       audioUploaded: false,
       file: null,
     },
@@ -86,7 +84,6 @@ function EditForm({ item }: { item: ContentItem }) {
       <Select label={t('library.languageLabel')} data={options} {...form.getInputProps('language')} />
       {languagesState.status === 'error' && <Alert>{languagesState.error.message}</Alert>}
       <Checkbox label={t('library.pullModel')} {...form.getInputProps('is_pull_model', { type: 'checkbox' })} />
-      <Checkbox label={t('library.teacherApp')} {...form.getInputProps('is_teacher_app', { type: 'checkbox' })} />
       {ui.hasAudioUpload && (
         <>
           <FileInput

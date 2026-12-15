@@ -240,7 +240,6 @@ async def list_content(
     theme: str | None = None,
     exp_name: str | None = Query(None),
     ids: list[str] | None = Query(None),
-    only_teacher_app: bool | None = Query(None),
     limit: int = Query(20, ge=1, le=200),
     cursor: str | None = None,
     user: dict[str, Any] = Depends(_require_content_read),
@@ -269,7 +268,6 @@ async def list_content(
         language=language,
         theme=theme,
         exp_name=exp_name,
-        only_teacher_app=bool(only_teacher_app),
         cursor=cursor,
         limit=limit,
     )

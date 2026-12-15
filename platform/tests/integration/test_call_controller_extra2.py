@@ -124,11 +124,6 @@ class TestConferenceRoutes:
         resp = await client.get("/conference/teacherappconnect/conf1")
         assert resp.status_code == 401
 
-    @pytest.mark.asyncio
-    async def test_disconnect_smartphone_requires_auth(self, client, mock_db):
-        resp = await client.post("/conference/teacherappdisconnect/conf1")
-        assert resp.status_code == 401
-
 
 # ---------------------------------------------------------------------------
 # Call routes

@@ -88,7 +88,6 @@ class ContentService:
         language: str | None,
         theme: str | None,
         exp_name: str | None,
-        only_teacher_app: bool,
         cursor: str | None,
         limit: int,
     ) -> list[AudioContent | QuizContent]:
@@ -111,14 +110,14 @@ class ContentService:
         contents = (
             await self._content_repo.list_paginated(
                 tenant_id, school_id, language, theme, exp_name,
-                only_teacher_app, after_ct, fetch_limit,
+                after_ct, fetch_limit,
             )
             if fetch_content else []
         )
         quizzes = (
             await self._quiz_repo.list_paginated(
                 tenant_id, school_id, language, theme, exp_name,
-                only_teacher_app, after_ct, fetch_limit,
+                after_ct, fetch_limit,
             )
             if fetch_quizzes else []
         )
@@ -181,7 +180,7 @@ class ContentService:
         school_id: str | None,
         is_audio_uploaded: bool,
     ) -> AudioContent | QuizContent | None:
-        allowed = {"title", "theme", "description", "type", "language", "is_pull_model", "is_teacher_app"}
+        allowed = {"title", "theme", "description", "type", "language", "is_pull_model"}
         body_dict = body.model_dump(exclude_unset=True)
         updates: dict[str, Any] = {k: v for k, v in body_dict.items() if k in allowed}
 
