@@ -34,6 +34,7 @@ from app.platform.auth.dependencies import (
     require_role,
     require_tenant,
 )
+from app.platform.authz.tenant_scope import caller_tenant_id
 from app.services.school_service import SchoolService, get_school_service
 
 logger = logging.getLogger(__name__)
@@ -54,7 +55,7 @@ async def create_school(
     school = await service.create_school(
         name=body.name,
         email=body.email,
-        tenant_id=current_user["sub"],
+        tenant_id=caller_tenant_id(current_user),
         plain_password=body.password,
     )
     return SchoolResponse.from_domain(school)
@@ -69,12 +70,7 @@ async def list_schools(
     current_user: dict[str, Any] = Depends(get_current_user),
     service: SchoolService = Depends(get_school_service),
 ) -> list[SchoolResponse]:
-    if current_user.get("role") == "tenant":
-        tenant_id: str = current_user.get("sub", "")
-    else:
-        tenant_id = current_user.get("tenant_id", "")
-
-    schools = await service.list_schools_by_tenant(tenant_id)
+    schools = await service.list_schools_by_tenant(caller_tenant_id(current_user))
     return [SchoolResponse.from_domain(s) for s in schools]
 
 
@@ -157,7 +153,7 @@ async def get_school(
     current_user: dict[str, Any] = Depends(require_tenant),
     service: SchoolService = Depends(get_school_service),
 ) -> SchoolResponse:
-    school = await service.get_school(school_id, current_user["sub"])
+    school = await service.get_school(school_id, caller_tenant_id(current_user))
     return SchoolResponse.from_domain(school)
 
 
@@ -172,8 +168,7 @@ async def update_school(
     current_user: dict[str, Any] = Depends(require_tenant),
     service: SchoolService = Depends(get_school_service),
 ) -> SchoolResponse:
-    tenant_id: str = current_user["sub"]
-    school = await service.update_school(school_id, body, tenant_id)
+    school = await service.update_school(school_id, body, caller_tenant_id(current_user))
     return SchoolResponse.from_domain(school)
 
 
@@ -187,5 +182,5 @@ async def delete_school(
     current_user: dict[str, Any] = Depends(require_tenant),
     service: SchoolService = Depends(get_school_service),
 ) -> MessageResponse:
-    await service.delete_school(school_id, current_user["sub"])
+    await service.delete_school(school_id, caller_tenant_id(current_user))
     return MessageResponse(message="School deleted successfully")

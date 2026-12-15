@@ -2,15 +2,15 @@ import { z } from 'zod';
 
 export const adminRoles = ['tenant', 'school_admin'] as const;
 export const volunteerRole = 'textbook_remediation_volunteer' as const;
-export const roleSchema = z.enum([...adminRoles, 'content_creator', volunteerRole]);
+export const tenantAdminRoles = ['tenant', 'co_admin'] as const;
+export const roleSchema = z.enum([...tenantAdminRoles, 'school_admin', 'content_creator', volunteerRole]);
 export type Role = z.infer<typeof roleSchema>;
 
-const claimsSchema = z.object({
-  sub: z.string(),
-  role: z.string(),
-  school_id: z.string().default(''),
-  tenant_id: z.string().default(''),
-});
+export function isTenantAdmin(role: Role): boolean {
+  return tenantAdminRoles.some((tenantAdminRole) => tenantAdminRole === role);
+}
+
+const claimsSchema = z.object({ role: z.string(), school_id: z.string().default('') });
 
 export function decodeJwtPayload(token: string) {
   return claimsSchema.parse(JSON.parse(atob(token.split('.')[1])));

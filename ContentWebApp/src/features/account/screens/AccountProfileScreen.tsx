@@ -7,6 +7,7 @@ import { useSignOut } from '@features/auth/hooks/useSignOut';
 import { useRole } from '@features/auth/store/useAuthStore';
 import { LoadError } from '@shared/components/LoadError';
 import { toApiState } from '@shared/utils/apiState';
+import { isTenantAdmin } from '@shared/utils/jwt';
 import { zodValidate } from '@shared/utils/schema';
 import { useChangePassword, useMe } from '../hooks/useAccount';
 import { PageTitle } from '@shared/components/PageTitle';
@@ -65,7 +66,7 @@ export function AccountProfileScreen() {
           </Group>
         </Paper>
       )}
-      {sessionRole === 'tenant' && (
+      {isTenantAdmin(sessionRole) && (
         <Paper p="lg" radius="lg">
           <form onSubmit={form.onSubmit((values) => changePassword(values, { onSuccess: () => form.reset() }))}>
             <Stack gap="md">

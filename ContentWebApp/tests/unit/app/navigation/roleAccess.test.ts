@@ -7,6 +7,11 @@ import { useAuthStore } from '@features/auth/store/useAuthStore';
 describe('canAccess', () => {
   it.each([
     ['tenant', '/localize', true],
+    ['co_admin', '/localize', true],
+    ['co_admin', '/analytics', true],
+    ['co_admin', '/registration', true],
+    ['co_admin', '/jobs', true],
+    ['co_admin', '/library', true],
     ['school_admin', '/localize/add', false],
     ['content_creator', '/localize', false],
     ['tenant', '/analytics', true],
@@ -44,6 +49,8 @@ describe('router role redirect', () => {
     ['content_creator', '/create', '/create'],
     ['school_admin', '/analytics', '/analytics'],
     ['tenant', '/localize', '/localize'],
+    ['co_admin', '/localize', '/localize'],
+    ['co_admin', '/registration', '/registration'],
     ['textbook_remediation_volunteer', '/library', '/jobs'],
     ['textbook_remediation_volunteer', '/home', '/jobs'],
     ['textbook_remediation_volunteer', '/review', '/review'],

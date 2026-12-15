@@ -23,6 +23,10 @@ logger = logging.getLogger(__name__)
 _BYPASS_ROLES: frozenset[str] = frozenset()
 
 
+def caller_tenant_id(user: dict[str, Any]) -> str:
+    return user["sub"] if user["role"] == "tenant" else user["tenant_id"]
+
+
 def assert_same_tenant(
     current_user: dict[str, Any],
     resource_tenant_id: str,

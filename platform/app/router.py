@@ -14,17 +14,20 @@ from app.controllers import (
     auth_controller,
     call_controller,
     class_controller,
+    co_admin_controller,
     # Calls (split from call_controller)
     conference_controller,
     # Content
     content_aggregator_auth_controller,
     content_aggregator_controller,
     content_controller,
+    device_push_controller,
     glossary_controller,
     ivr_controller,
     # Other
     ivr_structure_controller,
     ivr_webhook_controller,
+    journey_auth_controller,
     language_controller,
     # Onboarding
     onboarding_controller,
@@ -55,9 +58,11 @@ api_router = APIRouter()
 
 # Auth
 api_router.include_router(auth_controller.router)
+api_router.include_router(journey_auth_controller.router)
 api_router.include_router(teacher_auth_controller.router)
 api_router.include_router(tenant_auth_controller.router)
 api_router.include_router(volunteer_controller.router)
+api_router.include_router(co_admin_controller.router)
 api_router.include_router(school_admin_auth_controller.router)
 api_router.include_router(token_controller.router)
 
@@ -74,6 +79,7 @@ api_router.include_router(class_controller.router)
 api_router.include_router(content_controller.router)
 api_router.include_router(audit_controller.router)
 api_router.include_router(content_aggregator_controller.router)
+api_router.include_router(device_push_controller.router)
 api_router.include_router(textbook_remediation_controller.router)
 api_router.include_router(textbook_book_controller.router)
 api_router.include_router(translation_controller.router)
