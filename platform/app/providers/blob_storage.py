@@ -41,6 +41,10 @@ from app.platform.settings import get_settings
 
 logger = logging.getLogger(__name__)
 
+INPUT_CONTAINER = "input-container"
+OUTPUT_CONTAINER = "output-container"
+UPLOAD_EXTENSIONS = (".mp3", ".txt")
+
 
 class BlobStorageProvider:
     """Async-capable wrapper around Azure Blob Service Client.
@@ -145,6 +149,25 @@ class BlobStorageProvider:
     async def blob_size(self, container: str, blob_name: str) -> int:
         blob_client = self._client.get_container_client(container).get_blob_client(blob_name)
         return (await blob_client.get_blob_properties()).size
+
+    def own_blob(self, blob_url: str, container: str) -> tuple[str, str]:
+        parsed = urlparse(blob_url)
+        blob_container, blob_path = _parse_blob_url(blob_url)
+        if (
+            parsed.netloc != urlparse(self._client.url).netloc
+            or parsed.query
+            or blob_container != container
+            or ".." in blob_path.split("/")
+        ):
+            raise ValueError(f"File must be in the {container} container of the platform storage account.")
+        return blob_container, blob_path
+
+    async def check_upload(self, blob_url: str) -> None:
+        container, blob_path = self.own_blob(blob_url, INPUT_CONTAINER)
+        if not blob_path.lower().endswith(UPLOAD_EXTENSIONS):
+            raise ValueError("Only .mp3 and .txt files are allowed.")
+        if await self.blob_size(container, blob_path) > get_settings().max_upload_file_bytes:
+            raise ValueError(f"File must be {get_settings().max_upload_file_bytes} bytes or smaller.")
 
     async def download_chunks_from_url(self, blob_url: str) -> AsyncIterator[bytes]:
         container, blob_path = _parse_blob_url(blob_url)

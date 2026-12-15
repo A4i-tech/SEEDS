@@ -46,6 +46,7 @@ class UserRole(StrEnum):
     TEACHER = "teacher"
     STUDENT = "student"
     TENANT = "tenant"
+    CO_ADMIN = "co_admin"
     SCHOOL_ADMIN = "school_admin"
     CONTENT_CREATOR = "content_creator"
     TEXTBOOK_REMEDIATION_VOLUNTEER = "textbook_remediation_volunteer"

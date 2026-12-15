@@ -31,6 +31,7 @@ describe('LibraryDetailScreen', () => {
       theme: { english: 'Nature', local: '', audio_url: '' },
       description: '',
       is_processed: true,
+      file_url: '',
       audio_content: [{ audio_url: '', description: '', duration_seconds: 0 }],
     } as ContentItem)
     renderWithProviders(<LibraryDetailScreen />)

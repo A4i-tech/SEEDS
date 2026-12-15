@@ -464,4 +464,47 @@ describe('translation SDK (public/sdk.js)', () => {
     expect(long.length).toBeGreaterThan(2000);
     expect(extractedTexts(fetchMock)).toContain(long);
   });
+
+  it('text inside a display:none ancestor is not extracted', async () => {
+    const { fetchMock } = await makeDom({
+      bodyHtml: '<div style="display:none"><p>Hidden phrase</p></div><p>Shown phrase</p>',
+    });
+    await flush(900);
+
+    expect(extractedTexts(fetchMock)).toContain('Shown phrase');
+    expect(extractedTexts(fetchMock)).not.toContain('Hidden phrase');
+  });
+
+  it('text over 5000 characters is never sent and is warned with its key', async () => {
+    const { dom, fetchMock } = await makeDom({ bodyHtml: '<p>Short phrase</p>' });
+    const warn = vi.fn();
+    (dom.window as unknown as { console: { warn: unknown } }).console.warn = warn;
+    const long = 'x'.repeat(5001);
+    dom.window.document.body.insertAdjacentHTML(
+      'beforeend',
+      `<p>${long}</p><p>${'y'.repeat(5000)}</p>`,
+    );
+    await flush(900);
+
+    const sent = extractedTexts(fetchMock);
+    expect(sent).toContain('y'.repeat(5000));
+    expect(sent).not.toContain(long);
+    expect(warn).toHaveBeenCalledWith(expect.any(String), sdkHash(dom, long), 5001);
+  });
+
+  it('text hidden at load is extracted once when it is shown', async () => {
+    const { dom, fetchMock } = await makeDom({
+      bodyHtml: '<div id="box" style="display:none"><p>Accordion body</p></div><p>Shown phrase</p>',
+    });
+    await flush(900);
+    expect(extractedTexts(fetchMock)).not.toContain('Accordion body');
+
+    const box = dom.window.document.getElementById('box') as HTMLElement;
+    box.style.display = 'block';
+    await flush(900);
+    box.className = 'open';
+    await flush(900);
+
+    expect(extractedTexts(fetchMock).filter((t) => t === 'Accordion body')).toHaveLength(1);
+  });
 });
