@@ -20,6 +20,7 @@ jobs:
           - name: platform
             context: platform
             lang: python
+            coverage_threshold: "80"
 
           - name: content-webapp
             context: ContentWebApp
@@ -77,6 +78,7 @@ jobs:
           NATS_TEST_URL: nats://localhost:4222
         with:
           directory: ${{ matrix.service.context }}
+          coverage_threshold: ${{ matrix.service.coverage_threshold }}
 
       - name: Test (Node.js)
         if: matrix.service.lang == 'node'
