@@ -15,7 +15,7 @@ from app.models.requests.user_requests import TeacherUpdateRequest
 from app.models.responses.login import MessageResponse
 from app.models.responses.user import UserPublicResponse
 from app.models.user import TimetableSlot
-from app.platform.auth.dependencies import get_db, require_role, require_teacher
+from app.platform.auth.dependencies import get_db, require_role, require_school_teacher
 from app.platform.auth.hashing import hash_password
 from app.platform.settings import get_settings
 from app.repositories.classroom_repository import ClassroomRepository
@@ -45,11 +45,11 @@ async def list_teachers_by_school(
 
 @router.get("/class-profile", summary="Class profile for the calling teacher", status_code=status.HTTP_200_OK)
 async def get_class_profile(
-    current_user: dict[str, Any] = Depends(require_teacher),
+    current_user: dict[str, Any] = Depends(require_school_teacher),
     db: AsyncDatabase = Depends(get_db),  # type: ignore[type-arg]
 ) -> dict[str, Any]:
     teacher_id = current_user["sub"]
-    school_id = current_user.get("school_id", "")
+    school_id = current_user["school_id"]
     classes = await ClassroomRepository(db).find_by_teacher_in_school(teacher_id, school_id)
     return {
         "success": True,
@@ -86,11 +86,11 @@ async def _section_ids(db: AsyncDatabase, teacher_id: str, school_id: str) -> di
 
 @router.get("/timetable", summary="Timetable of the calling teacher", status_code=status.HTTP_200_OK)
 async def get_timetable(
-    current_user: dict[str, Any] = Depends(require_teacher),
+    current_user: dict[str, Any] = Depends(require_school_teacher),
     db: AsyncDatabase = Depends(get_db),  # type: ignore[type-arg]
 ) -> dict[str, Any]:
     teacher_id = current_user["sub"]
-    school_id = current_user.get("school_id", "")
+    school_id = current_user["school_id"]
     user = await UserRepository(db).find_by_id(teacher_id)
     return {
         "success": True,
@@ -105,11 +105,11 @@ async def get_timetable(
 @router.put("/timetable", summary="Replace the timetable of the calling teacher", status_code=status.HTTP_200_OK)
 async def put_timetable(
     body: list[TimetableSlot],
-    current_user: dict[str, Any] = Depends(require_teacher),
+    current_user: dict[str, Any] = Depends(require_school_teacher),
     db: AsyncDatabase = Depends(get_db),  # type: ignore[type-arg]
 ) -> dict[str, Any]:
     teacher_id = current_user["sub"]
-    school_id = current_user.get("school_id", "")
+    school_id = current_user["school_id"]
     for s in body:
         if not (_TIME_RE.match(s.fromTime) and _TIME_RE.match(s.toTime)):
             raise HTTPException(status_code=400, detail="Time must use HH:mm in 24-hour format. Fix the slot times.")
@@ -157,7 +157,7 @@ async def put_timetable(
 @router.get("/schedule/now", summary="Whether the calling teacher is in class now", status_code=status.HTTP_200_OK)
 async def get_schedule_now(
     now: str | None = None,
-    current_user: dict[str, Any] = Depends(require_teacher),
+    current_user: dict[str, Any] = Depends(require_school_teacher),
     db: AsyncDatabase = Depends(get_db),  # type: ignore[type-arg]
 ) -> dict[str, Any]:
     if now is None:
@@ -178,7 +178,7 @@ async def get_schedule_now(
         if current.tzinfo is None:
             current = current.replace(tzinfo=ZoneInfo("Asia/Kolkata"))
     teacher_id = current_user["sub"]
-    school_id = current_user.get("school_id", "")
+    school_id = current_user["school_id"]
     user = await UserRepository(db).find_by_id(teacher_id)
     day, hhmm = current.isoweekday(), current.strftime("%H:%M")
     slot = next((s for s in user.timetable if s.dayOfWeek == day and s.fromTime <= hhmm < s.toTime), None)

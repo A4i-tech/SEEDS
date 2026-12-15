@@ -86,3 +86,42 @@ async def test_class_profile_excludes_classes_of_other_schools(mock_db):
     body = await get_class_profile(current_user=user, db=mock_db)
 
     assert [c["class"] for c in body["data"]["classes"]] == [8]
+
+
+async def test_require_school_teacher_rejects_teacher_without_school():
+    from app.platform.auth.dependencies import require_school_teacher
+    from app.platform.error_handling import ForbiddenError
+
+    with pytest.raises(ForbiddenError):
+        await require_school_teacher({"sub": "t-1", "role": "teacher", "school_id": ""})
+    user = {"sub": "t-1", "role": "teacher", "school_id": "school-1"}
+    assert await require_school_teacher(user) is user
+
+
+async def test_query_token_ignored_unless_event_stream(monkeypatch):
+    from unittest.mock import MagicMock
+
+    from starlette.requests import Request
+
+    from app.platform.auth.dependencies import get_current_user
+    from app.platform.error_handling import UnauthorizedError
+
+    monkeypatch.setattr("app.platform.auth.dependencies.get_counter", lambda _name: MagicMock())
+
+    def req(accept: str) -> Request:
+        return Request({"type": "http", "query_string": b"token=abc", "headers": [(b"accept", accept.encode())]})
+
+    with pytest.raises(UnauthorizedError, match="Missing"):
+        await get_current_user(req("application/json"), None)
+    with pytest.raises(UnauthorizedError) as exc:
+        await get_current_user(req("text/event-stream"), None)
+    assert "Missing" not in str(exc.value)
+
+
+def test_timetable_period_capped_at_twelve():
+    from pydantic import ValidationError
+
+    from app.models.user import TimetableSlot
+
+    with pytest.raises(ValidationError):
+        TimetableSlot.model_validate({"dayOfWeek": 1, "period": 13, "fromTime": "09:00", "toTime": "09:40", "class": 8, "section": "A", "subject": "Maths"})

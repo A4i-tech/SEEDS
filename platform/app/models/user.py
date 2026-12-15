@@ -56,7 +56,7 @@ class TimetableSlot(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     dayOfWeek: int = Field(ge=1, le=7)
-    period: int = Field(ge=1)
+    period: int = Field(ge=1, le=12)
     fromTime: str
     toTime: str
     grade: int = Field(alias="class")
