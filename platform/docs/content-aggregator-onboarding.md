@@ -31,8 +31,9 @@ present even when the script does not use it.
 | Variable | Required | Value for this script |
 |---|---|---|
 | `MONGO_DB_CONNECTION_STRING` (or `DB_CONNECTION`), or `--mongo-uri` for a local database | Yes | **Real.** Must include the database name: `mongodb[+srv]://[user:password@]host[:port]/<database>`. Set it for the current session only (see [Create the client](#create-the-client)). |
-| `PASSWORD_SALT_ROUNDS` | No (default 10) | **Real.** Use the target environment's value. bcrypt stores the cost in the hash, so a different value still verifies, but keep it equal for consistent strength. |
-| `AZURE_SERVICE_BUS_CONNECTION_STRING` | Yes, non-empty | **Placeholder is fine.** The script never connects to Service Bus. |
+| `PASSWORD_SALT_ROUNDS` | No (default 10) | **Set it to `12` in the shell that runs this script** (the examples do). The script reads it only when it hashes the new client secret. Do not change the deployed API's value for this; it also controls user-password hashing. Clients created at a lower cost keep working (bcrypt reads the cost from each hash) but do not meet the spec's cost ≥ 12 until rotated. |
+| `AZURE_SERVICE_BUS_CONNECTION_STRING` | Yes while `QUEUE_PROVIDER` is `azure_service_bus` (the default) | **Placeholder is fine.** The script never connects to the queue. With `QUEUE_PROVIDER=nats` it is not needed (`NATS_URL` and `NATS_STREAM` have defaults). |
+| `AZURE_SPEECH_KEY`, `AZURE_SPEECH_REGION` | Yes while `TTS_PROVIDER` is `azure` (the default) | **Placeholders are fine.** The script never calls the speech service. The legacy names `TTS_SUBSCRIPTION_KEY` and `TTS_REGION` are also accepted. With `TTS_PROVIDER=openai`, `TTS_MODEL`, `TTS_VOICE` and `TTS_API_KEY` (or `OPENAI_API_KEY`) are required instead. |
 | `TRANSLATION_MODEL` | Yes while `TRANSLATION_PROVIDER` is `openai` (the default) | **Placeholder is fine.** Not used by the script. If you set `TRANSLATION_PROVIDER=azure` instead, `AZURE_TRANSLATION_KEY` and `TTS_REGION` become required (placeholders are fine). |
 
 `SECRET_KEY` is not needed to create a client; tokens are signed by the running API.
@@ -71,13 +72,16 @@ PowerShell (Windows):
 cd platform
 $env:AZURE_SERVICE_BUS_CONNECTION_STRING = "placeholder"
 $env:TRANSLATION_MODEL = "placeholder"
+$env:AZURE_SPEECH_KEY = "placeholder"
+$env:AZURE_SPEECH_REGION = "placeholder"
+$env:PASSWORD_SALT_ROUNDS = "12"
 $env:MONGO_DB_CONNECTION_STRING = [System.Net.NetworkCredential]::new("", (Read-Host -AsSecureString -Prompt "MongoDB URI with database")).Password
 poetry run python -m scripts.seed_content_aggregator_client `
   --name "Partner Name" `
   --tenant-id "<tenant_id>" `
   --scope content:read `
   --created-by "<your-email>"
-Remove-Item Env:MONGO_DB_CONNECTION_STRING
+Remove-Item Env:MONGO_DB_CONNECTION_STRING, Env:PASSWORD_SALT_ROUNDS, Env:AZURE_SERVICE_BUS_CONNECTION_STRING, Env:TRANSLATION_MODEL, Env:AZURE_SPEECH_KEY, Env:AZURE_SPEECH_REGION
 ```
 
 bash (Linux or macOS):
@@ -87,6 +91,7 @@ cd platform
 read -rsp "MongoDB URI with database: " MONGO_DB_CONNECTION_STRING && echo
 export MONGO_DB_CONNECTION_STRING
 AZURE_SERVICE_BUS_CONNECTION_STRING=placeholder TRANSLATION_MODEL=placeholder \
+AZURE_SPEECH_KEY=placeholder AZURE_SPEECH_REGION=placeholder PASSWORD_SALT_ROUNDS=12 \
 poetry run python -m scripts.seed_content_aggregator_client \
   --name "Partner Name" \
   --tenant-id "<tenant_id>" \
@@ -215,7 +220,7 @@ After this:
 | `Invalid MongoDB URI (...)` | The driver rejected the connection settings (`ConfigurationError`) when connecting. The details are withheld because they can contain parts of the URI; check the URI options. |
 | `MongoDB error (ServerSelectionTimeoutError)` after about 30 seconds | Host unreachable: VPN, IP allowlist, firewall, or a wrong host name. |
 | `MongoDB error (OperationFailure): Authentication failed` | Wrong username, password or `authSource`. |
-| `Invalid platform settings (ValidationError): azure_service_bus_connection_string: Field required`, or `Invalid platform settings (ValidationError): settings: Value error, TRANSLATION_MODEL is empty. …` | Required settings are missing; see [Environment](#environment). |
+| `Invalid platform settings (ValidationError): settings: Value error, AZURE_SERVICE_BUS_CONNECTION_STRING is empty. …`, `… TTS_PROVIDER=azure requires AZURE_SPEECH_KEY and AZURE_SPEECH_REGION …`, or `… TRANSLATION_MODEL is empty. …` | Required settings are missing; see [Environment](#environment). |
 
 Nothing is written when any of these errors occur.
 
@@ -226,8 +231,21 @@ will be updated when it is merged.
 
 ## NFR values
 
-| Value | Status |
-|---|---|
-| Token rate limit 10 / 60 s per `client_id`, per process | Verified in code (`app/platform/auth/rate_limit.py`) |
-| Access token 15 min, refresh token 30 days | Verified in code (`app/platform/settings.py` defaults) |
-| API rate limits, maximum webhook count, webhook retry attempts (spec NFR-01 to NFR-11) | **Unverified.** The Docmost specification ("SEEDS 2.0 – Content Aggregators – Integration Technical Specification") has not been checked against these values. |
+Source: Docmost "SEEDS 2.0 × Content Aggregators – Integration Technical Specification",
+v1.0 (2026-04-22), §2 and §11. Values relevant to onboarding and token use, compared with the
+merged code on `a4i/staging` and, for webhooks, with unmerged PR #291:
+
+| Requirement | Spec | Implementation | Status |
+|---|---|---|---|
+| Token rate limit (NFR-08, §2.4) | 10 requests/min per `client_id` | Merged: 10 per rolling 60 s per `client_id`, held in memory per API process | Matches per API process. The image runs one uvicorn process per container, so with several replicas the effective limit is 10 × replicas. |
+| Token lifetimes (NFR-07) | Access 15 min; refresh 30 days, rotated on every use; replay revokes all of the client's refresh tokens | Merged: same defaults; rotation and reuse revocation implemented | Matches |
+| Token response headers (§2.4) | `Cache-Control: no-store`, `Pragma: no-cache` | Merged: both sent | Matches |
+| Refresh token storage (§2.4) | SHA-256 hash; unique `token_id`; TTL index on `expires_at` | Merged: same | Matches |
+| Secret hashing (§2.2, §2.4) | bcrypt cost ≥ 12 | Merged: `PASSWORD_SALT_ROUNDS` default 10 | **Differs.** Platform default is 10. Workaround: run this script with `PASSWORD_SALT_ROUNDS=12`. Existing lower-cost clients need rotation. Code enforcement is a follow-up. |
+| HTTPS only (NFR-08) | HTTP rejected on auth endpoints | Merged: not enforced by the application | Depends on the deployment (TLS termination); not verified here |
+| Webhooks per client (§2.2, §6.9) | Max 5; `409 WEBHOOK_LIMIT_REACHED` | PR #291 (not merged): 5 | Count matches. The limit error is 403 in PR #291; the spec says 409. Not merged. |
+| Webhook delivery (NFR-10, NFR-11) | `X-SEEDS-Signature: sha256=<hex>`; 10 s timeout; 5 retries at 30 s → 5 min → 30 min → 2 h → 24 h; then auto-disable | PR #291 (not merged): same header, 10 s timeout and retry schedule; disables the webhook after the last retry; disabled webhooks get no deliveries | Matches, not merged. The spec's bcrypt secret storage isn't workable for HMAC; PR #291 encrypts the secret instead. "Never logged" not verified. |
+
+NFR-01 to NFR-06 and NFR-09 cover the content API and language validation. They are outside
+onboarding and were not reviewed here. `GET /v1/languages` is already shipped (#465); the content
+API is not.

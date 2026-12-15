@@ -374,7 +374,10 @@ def test_main_rejects_invalid_input_before_connecting(no_mongo, capsys, extra, e
 @pytest.mark.parametrize(
     ("env", "expected"),
     [
-        ({"AZURE_SERVICE_BUS_CONNECTION_STRING": None}, "azure_service_bus_connection_string"),
+        (
+            {"AZURE_SERVICE_BUS_CONNECTION_STRING": None},
+            "AZURE_SERVICE_BUS_CONNECTION_STRING is empty",
+        ),
         ({"TRANSLATION_PROVIDER": "openai", "TRANSLATION_MODEL": ""}, "TRANSLATION_MODEL is empty"),
     ],
 )
