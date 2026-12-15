@@ -10,6 +10,7 @@ import { CONTENT_UI, libraryKeys } from '../types/content.types';
 import type { AudioContentItem, ContentItem } from '../types/content.types';
 import { useLibraryAccess } from '../hooks/useLibraryAccess';
 import { AudioPreview, QuizPreview } from '../components/ContentPreview';
+import { PushPanel } from '@features/push/components/PushPanel';
 import { notifyApiError } from '@shared/utils/notifyApiError';
 import { AppBreadcrumbs } from '@shared/components/AppBreadcrumbs';
 import { PageTitle } from '@shared/components/PageTitle';
@@ -87,6 +88,11 @@ function DetailView({ item }: { item: ContentItem }) {
             </Text>
           </Stack>
             </Paper>
+            {ui.preview !== 'quiz' && canModifyContent(item.school_id) && (
+              <Paper p="lg" radius="md">
+                <PushPanel item={item as AudioContentItem} />
+              </Paper>
+            )}
             <Paper p="lg" radius="md">
             <Stack gap="xs">
               <Text variant="label">{t('library.metadata')}</Text>

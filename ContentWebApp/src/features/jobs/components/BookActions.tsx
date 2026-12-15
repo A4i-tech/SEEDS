@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { openConfirmDialog } from '@shared/components/ConfirmDialog';
 import { RowActions } from '@shared/components/RowActions';
 import { useRole } from '@features/auth/store/useAuthStore';
+import { isTenantAdmin } from '@shared/utils/jwt';
 import { useDeleteBook } from '../hooks/useJobs';
 import type { BookTableRow } from '../utils/bookRows';
 import { BookDownloads } from './BookDownloads';
@@ -26,7 +27,7 @@ export function BookActions({ row }: { row: BookTableRow }) {
   return (
     <Stack gap="xs">
       <BookDownloads book={book} total={chapters.length} ready={row.verified === chapters.length} />
-      {role === 'tenant' && (
+      {isTenantAdmin(role) && (
         <>
           <RowActions>
             <Anchor component="button" type="button" variant="rowAction" onClick={open}>
