@@ -94,7 +94,7 @@ async def get_current_user(
     auth_failures = get_counter("auth.failures")
 
     # EventSource (SSE) cannot send headers — accept token from query param as fallback
-    if not token:
+    if not token and "text/event-stream" in request.headers.get("accept", ""):
         token = request.query_params.get("token")
 
     if not token:
@@ -157,6 +157,14 @@ def require_role(*roles: str):
 
 # Convenience aliases kept for backward compatibility with existing Depends() callsites.
 require_teacher = require_role("teacher")
+
+
+async def require_school_teacher(user: dict[str, Any] = Depends(require_teacher)) -> dict[str, Any]:
+    if not user.get("school_id"):
+        raise ForbiddenError("This teacher account has no school.")
+    return user
+
+
 require_tenant = require_role("tenant", "co_admin")
 require_tenant_owner = require_role("tenant")
 require_translation_reviewer = require_tenant
