@@ -635,7 +635,9 @@ async def _build_page(markdown, decisions, blocks=None):
         await ParsePageAgent().run(ctx)
     else:
         page.metadata["blocks"] = blocks
-    page.metadata["decisions"] = [{"id": i, "action": a, "reason": r} for i, a, r in decisions]
+    page.metadata["decisions"] = [
+        {"id": i, "action": a, "reason": r, "label_of": rest[0] if rest else ""} for i, a, r, *rest in decisions
+    ]
     await BuildPageAgent().run(ctx)
     return page.metadata
 
@@ -772,3 +774,50 @@ def test_v2_yaml_builds_a_pipeline_with_all_steps_registered():
         "detach_content",
     ]
     assert [type(step) for step in runner.steps] == [get_step_class(name) for name in names]
+
+
+async def test_build_page_label_is_moved_into_the_figure_block_text():
+    metadata = await _build_page(
+        '<image id="a"/>\n\nFig. 5.3: A 15-cm scale\n\nBody text',
+        [("b1", "keep", ""), ("b2", "keep", "", "b1"), ("b3", "keep", "")],
+    )
+    blocks = metadata["remediation"]["blocks"]
+    assert [(b["type"], b["text"]) for b in blocks] == [("figure", "Fig. 5.3: A 15-cm scale"), ("paragraph", "Body text")]
+
+
+async def test_build_page_label_above_the_figure_is_moved_too():
+    metadata = await _build_page(
+        'Fig. 5.3: A 15-cm scale\n\n<image id="a"/>',
+        [("b1", "keep", "", "b2"), ("b2", "keep", "")],
+    )
+    blocks = metadata["remediation"]["blocks"]
+    assert [(b["type"], b["text"], b["image_id"]) for b in blocks] == [("figure", "Fig. 5.3: A 15-cm scale", "a")]
+
+
+async def test_build_page_two_labels_join_in_source_order():
+    metadata = await _build_page(
+        '<image id="a"/>\n\nFig. 1\n\nA ruler',
+        [("b1", "keep", ""), ("b2", "keep", "", "b1"), ("b3", "keep", "", "b1")],
+    )
+    assert metadata["remediation"]["blocks"][0]["text"] == "Fig. 1\nA ruler"
+
+
+async def test_build_page_raises_when_label_of_is_not_a_figure_on_the_page():
+    with pytest.raises(RuntimeError, match=r"Page 4.*b2.*b1"):
+        await _build_page("First\n\nSecond", [("b1", "keep", ""), ("b2", "keep", "", "b1")])
+    with pytest.raises(RuntimeError, match=r"Page 4.*b2.*b9"):
+        await _build_page('<image id="a"/>\n\nSecond', [("b1", "keep", ""), ("b2", "keep", "", "b9")])
+
+
+async def test_build_page_raises_when_a_labelling_block_is_dropped():
+    with pytest.raises(RuntimeError, match=r"Page 4.*b2"):
+        await _build_page('<image id="a"/>\n\nFig. 1', [("b1", "keep", ""), ("b2", "drop", "caption", "b1")])
+
+
+async def test_build_page_flagged_label_flags_the_figure_block():
+    metadata = await _build_page(
+        '<image id="a"/>\n\nFig. 1 Rulr',
+        [("b1", "keep", ""), ("b2", "flag", "Rulr may be a letter error", "b1")],
+    )
+    figure = metadata["remediation"]["blocks"][0]
+    assert (figure["review_needed"], figure["review_reason"]) == (True, "Rulr may be a letter error")

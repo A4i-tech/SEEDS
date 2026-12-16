@@ -28,6 +28,19 @@ class BuildPageAgent(BaseModel, Step):
                 raise RuntimeError(f"Page {page}: decisions name unknown block ids {unknown}")
             if missing := [block["id"] for block in blocks if block["id"] not in decisions_by_id]:
                 raise RuntimeError(f"Page {page}: blocks {missing} have no decision")
+            figure_ids = {block["id"] for block in blocks if block["type"] == "figure"}
+            labels = {}
+            label_flags = {}
+            for block in blocks:
+                decision = decisions_by_id[block["id"]]
+                if target := decision["label_of"]:
+                    if target not in figure_ids:
+                        raise RuntimeError(f"Page {page}: block {block['id']} labels {target!r}, which is not a figure block")
+                    if decision["action"] == "drop":
+                        raise RuntimeError(f"Page {page}: block {block['id']} labels figure {target!r} but is dropped")
+                    labels.setdefault(target, []).append(block["text"])
+                    if decision["action"] == "flag":
+                        label_flags.setdefault(target, []).append(decision["reason"])
             kept = []
             removed = []
             position = 0
@@ -35,6 +48,10 @@ class BuildPageAgent(BaseModel, Step):
                 decision = decisions_by_id[block["id"]]
                 if decision["action"] not in ("keep", "drop", "flag"):
                     raise RuntimeError(f"Page {page}: block {block['id']} has unknown action {decision['action']!r}")
+                if decision["label_of"]:
+                    continue
+                if block["id"] in labels:
+                    block = {**block, "text": "\n".join(labels[block["id"]])}
                 strings = [
                     " ".join(string.split())
                     for string in [block["text"], *block["items"], *block["header"], *(c for row in block["rows"] for c in row)]
@@ -49,13 +66,8 @@ class BuildPageAgent(BaseModel, Step):
                     if found < 0:
                         raise RuntimeError(f"Page {page}: block {block['id']} text is not in the OCR text: {string!r}")
                     position = found + len(string)
-                kept.append(
-                    {
-                        **block,
-                        "review_needed": decision["action"] == "flag",
-                        "review_reason": decision["reason"] if decision["action"] == "flag" else "",
-                    }
-                )
+                reasons = [*([decision["reason"]] if decision["action"] == "flag" else []), *label_flags.get(block["id"], [])]
+                kept.append({**block, "review_needed": bool(reasons), "review_reason": "; ".join(reasons)})
             markers = Counter(MARKER.findall(text))
             figures = Counter(block["image_id"] for block in kept if block["type"] == "figure")
             if markers != figures:

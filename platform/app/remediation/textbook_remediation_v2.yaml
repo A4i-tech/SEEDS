@@ -106,10 +106,17 @@ steps:
         - keep: the block is subject matter of the book. Headings, paragraphs, lists,
           tables, figures, exercises, examples, and captions are subject matter.
         - drop: the block is print that is not subject matter: page numbers, running
-          headers and footers, print-run and file marks, QR codes, short links, and
-          registration marks.
+          headers and footers, print-run and file marks, short links, and
+          registration marks. Never drop a figure block. Keep it, or flag it when you
+          cannot tell what it shows.
         - flag: the block is subject matter, but its text looks wrong or unreadable when
           you compare it with the page image. Never correct it.
+
+        A block that is only a figure's printed label or caption gets label_of set to the id
+        of that figure's block, and is kept. For every other block, label_of is an empty
+        string. The label may sit above or below its figure. With several figures on the
+        page, pick the figure the label belongs to by its position on the page image, and
+        flag the label when you are not sure.
 
         Decide every block id exactly once, and no other id. When you are not sure a block
         is non-subject print, keep it. Give a short reason for every drop and every flag.
@@ -127,7 +134,8 @@ steps:
               type: string
               enum: [keep, drop, flag]
             reason: {type: string}
-          required: [id, action, reason]
+            label_of: {type: string}
+          required: [id, action, reason, label_of]
 
   - agent: build_page
     description: "Build each page from its kept and flagged blocks and stop the job on a broken check"
