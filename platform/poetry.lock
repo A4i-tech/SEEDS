@@ -7463,6 +7463,18 @@ files = [
 typing-extensions = ">=4.15.0"
 
 [[package]]
+name = "tzdata"
+version = "2026.6"
+description = "Provider of IANA time zone data"
+optional = false
+python-versions = ">=2"
+groups = ["main"]
+files = [
+    {file = "tzdata-2026.6-py2.py3-none-any.whl", hash = "sha256:0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec"},
+    {file = "tzdata-2026.6.tar.gz", hash = "sha256:85d2cd9c09f81f0bb29db27759fc83af4f1e620efb814f8c5bf8b4cc4feece6d"},
+]
+
+[[package]]
 name = "uncalled-for"
 version = "0.4.0"
 description = "Async dependency injection for Python functions"
@@ -8184,4 +8196,4 @@ langfuse = ["langfuse"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<4.0"
-content-hash = "6aa6466fd48493c2b722bb488c7e0183713282faaaa6bf40755b6139dd55e4c2"
+content-hash = "44e1612c5246a910a1da7ffc29c64b15ca9525ac1bd61445f60af4a38fe69103"

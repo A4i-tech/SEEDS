@@ -55,6 +55,7 @@ async def upsert_class(
     school_id = current_user.get("school_id", "")
     repo = service._class_repo
 
+    new_fields = body.model_dump(include={"grade", "section", "subject", "board", "medium", "room"}, exclude_none=True)
     if body.id:
         existing = await repo.find_by_id(body.id)
         if existing is None:
@@ -70,6 +71,7 @@ async def upsert_class(
             updates["leaders"] = body.leaders
         if body.content_ids is not None:
             updates["content_ids"] = body.content_ids
+        updates.update(new_fields)
         classroom = await repo.update(body.id, updates)
         if classroom is None:
             raise NotFoundError("Classroom", body.id)
@@ -82,6 +84,7 @@ async def upsert_class(
                 students=body.students,
                 leaders=body.leaders,
                 content_ids=body.content_ids,
+                **new_fields,
             )
         )
 
