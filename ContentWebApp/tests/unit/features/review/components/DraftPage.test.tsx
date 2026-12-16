@@ -65,9 +65,14 @@ describe('DraftPage math blocks', () => {
     })
   })
 
-  it('keeps display math in the text editor', () => {
-    renderWithProviders(<DraftPage jobId="job-1" page={1} markdown={'$$a = b$$'} ariaLabel="Draft" onChange={vi.fn()} />)
-    expect(screen.getByLabelText('Edit math as text')).toBeTruthy()
+  it('draws display math and opens the formula editor on click', async () => {
+    const { container } = renderWithProviders(
+      <DraftPage jobId="job-1" page={1} markdown={'$$a = b$$'} ariaLabel="Draft" onChange={vi.fn()} />,
+    )
+    expect(container.querySelector('.katex-display')).toBeTruthy()
+    expect(screen.queryByLabelText('Edit math as text')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /Edit formula/ }))
+    expect(((await screen.findByLabelText('Formula (LaTeX)')) as HTMLTextAreaElement).value).toBe('a = b')
   })
 })
 
@@ -102,13 +107,22 @@ describe('DraftPage reorder', () => {
     expect(onChange).toHaveBeenCalledWith('<!-- page 1 -->\n\nTwo\n\nOne')
   })
 
-  it('edits one block and keeps the others', () => {
+  it('edits one formula block and keeps the others and the $$ delimiters', async () => {
     const onChange = vi.fn()
     renderWithProviders(<DraftPage jobId="job-1" page={1} markdown={'$$a = b$$\n\nKeep me'} ariaLabel="Draft" onChange={onChange} />)
-    const raw = screen.getByLabelText('Edit math as text')
-    fireEvent.change(raw, { target: { value: '$$c = d$$' } })
-    fireEvent.blur(raw)
+    fireEvent.click(screen.getByRole('button', { name: /Edit formula/ }))
+    fireEvent.change(await screen.findByLabelText('Formula (LaTeX)'), { target: { value: 'c = d' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(onChange).toHaveBeenCalledWith('$$c = d$$\n\nKeep me')
+  })
+
+  it('changes nothing when the formula editor is cancelled', async () => {
+    const onChange = vi.fn()
+    renderWithProviders(<DraftPage jobId="job-1" page={1} markdown={'$$a = b$$'} ariaLabel="Draft" onChange={onChange} />)
+    fireEvent.click(screen.getByRole('button', { name: /Edit formula/ }))
+    fireEvent.change(await screen.findByLabelText('Formula (LaTeX)'), { target: { value: 'c = d' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(onChange).not.toHaveBeenCalled()
   })
 
   it('announces the new position after a move', () => {

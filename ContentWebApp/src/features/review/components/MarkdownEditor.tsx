@@ -8,9 +8,10 @@ import { Badge, Menu, Stack } from '@mantine/core';
 import { RichTextEditor } from '@mantine/tiptap';
 import { IconDots, IconPilcrow, IconTable } from '@tabler/icons-react';
 import katex from 'katex';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TOKEN, TOKEN_AT_START, describeRaw, maskRaw, tokenFor, unmaskRaw } from '../utils/rawTokens';
+import { FormulaEditor } from './FormulaEditor';
 import classes from './MarkdownEditor.module.css';
 
 const MORE_ACTIONS: { key: string; run: (chain: ChainedCommands) => ChainedCommands }[] = [
@@ -26,14 +27,14 @@ const MORE_ACTIONS: { key: string; run: (chain: ChainedCommands) => ChainedComma
   { key: 'unlink', run: (chain) => chain.unsetLink() },
 ];
 
-function rawChip(label: (raw: string) => string, tokens: string[]) {
+function rawChip(label: (raw: string) => string, tokens: string[], editLabel: string, edit: (index: number) => void) {
   return Node.create({
     name: 'raw',
     group: 'inline',
     inline: true,
     atom: true,
     addAttributes() {
-      return { index: { default: 0 } };
+      return { index: { default: 0 }, version: { default: 0 } };
     },
     parseHTML() {
       return [{ tag: 'span[data-raw]' }];
@@ -45,7 +46,14 @@ function rawChip(label: (raw: string) => string, tokens: string[]) {
       const chip = document.createElement('span');
       chip.dataset.raw = String(index);
       chip.className = `${classes.chip} ${classes.formula}`;
+      chip.setAttribute('role', 'button');
+      chip.tabIndex = 0;
+      chip.setAttribute('aria-label', `${editLabel}: ${raw.slice(1, -1)}`);
       chip.innerHTML = katex.renderToString(raw.slice(1, -1), { throwOnError: false });
+      chip.addEventListener('click', () => edit(index));
+      chip.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') edit(index);
+      });
       return chip;
     },
     markdownTokenizer: {
@@ -73,6 +81,7 @@ export function MarkdownEditor({
 }) {
   const { t } = useTranslation();
   const { text, tokens } = useMemo(() => maskRaw(value), []);
+  const [editing, setEditing] = useState(-1);
   const editor = useEditor({
     extensions: [
       StarterKit.configure({ underline: false, link: false }),
@@ -82,13 +91,23 @@ export function MarkdownEditor({
       rawChip((raw) => {
         const { kind, page } = describeRaw(raw);
         return kind === 'char' ? raw : t(`review.chips.${kind}`, { page });
-      }, tokens),
+      }, tokens, t('review.formula.edit'), setEditing),
     ],
     content: text,
     contentType: 'markdown',
     onUpdate: ({ editor: current }) => onChange(unmaskRaw(current.getMarkdown(), tokens)),
     editorProps: { attributes: { 'aria-label': ariaLabel } },
   });
+
+  const saveFormula = (latex: string) => {
+    tokens[editing] = `$${latex}$`;
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'raw' && node.attrs.index === editing) {
+        editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, version: node.attrs.version + 1 }));
+      }
+    });
+    setEditing(-1);
+  };
 
   const { kind, inTable } = useEditorState({
     editor,
@@ -129,6 +148,9 @@ export function MarkdownEditor({
       }}
     >
       <Stack gap="xs" align="flex-start">
+        {editing >= 0 && (
+          <FormulaEditor latex={tokens[editing].slice(1, -1)} displayMode={false} onSave={saveFormula} onClose={() => setEditing(-1)} />
+        )}
         <Badge variant="light" size="sm">{t(`review.blockType.${kind}`)}</Badge>
         <RichTextEditor.Toolbar>
           <RichTextEditor.ControlsGroup>

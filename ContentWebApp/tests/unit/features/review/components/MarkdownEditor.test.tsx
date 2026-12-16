@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { renderWithProviders } from '../../../test-utils/renderWithProviders'
 import { MarkdownEditor } from '@features/review/components/MarkdownEditor'
@@ -7,6 +7,14 @@ import { MarkdownEditor } from '@features/review/components/MarkdownEditor'
 const SOURCE = '<!-- page 2 -->\n\nhello world AB > DE $x$\n\n![fig](images/a.jpg "t")'
 
 describe('MarkdownEditor', () => {
+  beforeEach(() => {
+    Object.defineProperty(document, 'fonts', {
+      value: { addEventListener: vi.fn(), removeEventListener: vi.fn() },
+      configurable: true,
+    })
+  })
+
+
   it('shows a formula in a chip drawn with KaTeX, not as a Math label', async () => {
     const { container } = renderWithProviders(
       <MarkdownEditor value={'a $60^\\circ$ and $30^\\circ$'} onChange={vi.fn()} ariaLabel="Edit" />,
@@ -14,6 +22,34 @@ describe('MarkdownEditor', () => {
     await waitFor(() => expect(container.querySelectorAll('[data-raw] .katex').length).toBe(2))
     expect(screen.queryByText('Math')).toBeNull()
     expect(container.querySelector('[data-raw] annotation')?.textContent).toBe('60^\\circ')
+  })
+
+  it('opens the formula editor from a chip and saves the change into the markdown', async () => {
+    const onChange = vi.fn()
+    renderWithProviders(<MarkdownEditor value={'angle $60^\\circ$ here'} onChange={onChange} ariaLabel="Edit" />)
+    fireEvent.click(await screen.findByRole('button', { name: /Edit formula/ }))
+    const field = (await screen.findByLabelText('Formula (LaTeX)')) as HTMLTextAreaElement
+    expect(field.value).toBe('60^\\circ')
+    fireEvent.change(field, { target: { value: '45^\\circ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(onChange).toHaveBeenCalled())
+    expect(onChange.mock.calls.at(-1)?.[0]).toContain('$45^\\circ$')
+    expect(onChange.mock.calls.at(-1)?.[0]).not.toContain('60')
+  })
+
+  it('changes nothing when the formula editor is cancelled', async () => {
+    const onChange = vi.fn()
+    renderWithProviders(<MarkdownEditor value={'a $x$ b'} onChange={onChange} ariaLabel="Edit" />)
+    fireEvent.click(await screen.findByRole('button', { name: /Edit formula/ }))
+    fireEvent.change(await screen.findByLabelText('Formula (LaTeX)'), { target: { value: 'y' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('shows a formula that KaTeX cannot parse without crashing', async () => {
+    renderWithProviders(<MarkdownEditor value={'a $\\frac{1$ b'} onChange={vi.fn()} ariaLabel="Edit" />)
+    fireEvent.click(await screen.findByRole('button', { name: /Edit formula/ }))
+    expect(await screen.findByLabelText('Formula (LaTeX)')).toBeTruthy()
   })
 
   it('keeps the Math label for MathML, which has no LaTeX to draw', async () => {

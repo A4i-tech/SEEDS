@@ -432,7 +432,7 @@ void i18n.use(initReactI18next).init({
           nextFlagged: 'Next flagged page',
           language: 'Language: {{language}}',
           verifiedSaved: 'Verified and saved to Library',
-          rawBlock: 'Edit math as text',
+          formula: { edit: 'Edit formula', latex: 'Formula (LaTeX)', save: 'Save' },
           pagesNeedCheck: '{{count}} pages need a check',
           scanTitle: 'Original scan',
           scanAlt: 'Original scan, page {{page}}',
