@@ -18,6 +18,7 @@ from app.models.responses.dashboard import TenantDashboardResponse
 from app.models.responses.login import MessageResponse
 from app.models.responses.user import TenantNameResponse, UserPublicResponse
 from app.platform.auth.dependencies import RefreshCookie, clear_refresh_cookie, require_tenant
+from app.platform.authz.tenant_scope import caller_tenant_id
 from app.repositories.ivr_repository import IVRRepository
 from app.services.auth_service import AuthService, TenantCreate, get_auth_service
 
@@ -98,7 +99,7 @@ async def tenant_analytics(
 
     start = datetime.fromisoformat(start_date)
     end = datetime.fromisoformat(end_date)
-    tenant_id: str = current_user.get("sub", "")
+    tenant_id = caller_tenant_id(current_user)
 
     data = await IVRRepository(service._db).find_logs_by_tenant_date_range(tenant_id, start, end)
     return AnalyticsResponse(
@@ -121,4 +122,4 @@ async def tenant_dashboard(
     current_user: dict[str, Any] = Depends(require_tenant),
     service: AuthService = Depends(get_auth_service),
 ) -> TenantDashboardResponse:
-    return await service.get_tenant_dashboard(current_user.get("sub", ""))
+    return await service.get_tenant_dashboard(caller_tenant_id(current_user))

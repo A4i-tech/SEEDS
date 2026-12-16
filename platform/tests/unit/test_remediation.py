@@ -125,7 +125,7 @@ async def test_run_translation_uploads_translated_artifacts(monkeypatch, tmp_pat
 
     translated = "translated heading and body"
 
-    async def fake_run_pipeline(pipeline_path, resource, workspace, params, on_progress=None, timeout=None):
+    async def fake_run_pipeline(pipeline_path, resource, workspace, params, on_progress=None, timeout=None, *, job_id):
         return {"metadata": {"translated_text": translated}}
 
     def fake_compile(markdown, out_dir, out_docx, out_tex, resource_root=None):
@@ -226,6 +226,7 @@ def test_render_remediation_flags_unknown_figure_marker(tmp_path):
                     "page": 1,
                     "remediation": {
                         "blocks": [
+                            {"type": "paragraph", "text": "text"},
                             {"type": "figure", "image_id": "img-unknown", "text": ""},
                         ],
                         "removed_artifacts": [],
@@ -325,7 +326,7 @@ async def test_run_translation_maps_source_language_name_to_code(monkeypatch, tm
 
     captured_params = {}
 
-    async def fake_run_pipeline(pipeline_path, resource, workspace, params, on_progress=None, timeout=None):
+    async def fake_run_pipeline(pipeline_path, resource, workspace, params, on_progress=None, timeout=None, *, job_id):
         captured_params["params"] = params
         return {"metadata": {"translated_text": "x"}}
 
@@ -351,7 +352,7 @@ async def test_run_translation_maps_source_language_name_to_code(monkeypatch, tm
 async def test_run_translation_raises_clear_error_when_no_text(monkeypatch, tmp_path):
     import app.remediation.translate as translate_mod
 
-    async def fake_run_pipeline(pipeline_path, resource, workspace, params, on_progress=None, timeout=None):
+    async def fake_run_pipeline(pipeline_path, resource, workspace, params, on_progress=None, timeout=None, *, job_id):
         return {"metadata": {"translated_text": None}}
 
     monkeypatch.setattr(translate_mod, "run_pipeline", fake_run_pipeline)

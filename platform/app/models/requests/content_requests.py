@@ -17,9 +17,9 @@ class ContentCreateRequest(BaseModel):
     title: TitleText | None = None
     theme: TitleText | None = None
     audio_content: list[Any] | None = None
+    file_url: str = ""
     description: str | None = None
     is_pull_model: bool = False
-    is_teacher_app: bool = False
 
     @field_validator("type")
     @classmethod
@@ -40,8 +40,8 @@ class ContentUpdateRequest(BaseModel):
     type: str | None = None
     language: str | None = None
     audio_content: list[Any] | None = None
+    file_url: str = ""
     is_pull_model: bool = False
-    is_teacher_app: bool = False
 
     @field_validator("type")
     @classmethod
@@ -70,7 +70,6 @@ class QuizCreateRequest(BaseModel):
     theme: TitleText | None = None
     description: str | None = None
     is_pull_model: bool = False
-    is_teacher_app: bool = False
     positive_marks: float | None = None
     negative_marks: float | None = None
     questions: list[Any] | None = None
@@ -85,9 +84,9 @@ class ContentCreate(BaseModel):
     title: TitleText | None = None
     theme: TitleText | None = None
     audio_content: list[Any] = Field(default_factory=list)
+    file_url: str = ""
     description: str = ""
     is_pull_model: bool = False
-    is_teacher_app: bool = False
     is_deleted: bool = False
     is_processed: bool = False
     creation_time: int = -1
@@ -103,7 +102,6 @@ class QuizCreate(BaseModel):
     title: TitleText | None = None
     theme: TitleText | None = None
     is_pull_model: bool = False
-    is_teacher_app: bool = False
     positive_marks: float = 1.0
     negative_marks: float = 0.0
     questions: list[Any] = Field(default_factory=list)

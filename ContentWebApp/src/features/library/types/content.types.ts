@@ -33,7 +33,6 @@ const contentBaseResponseSchema = z.object({
   title: titleTextResponseSchema,
   theme: titleTextResponseSchema,
   is_pull_model: z.boolean().default(false),
-  is_teacher_app: z.boolean().default(false),
   is_deleted: z.boolean().default(false),
   description: text,
   created_by: text,
@@ -45,6 +44,7 @@ const contentBaseResponseSchema = z.object({
 const audioContentSchema = contentBaseResponseSchema.extend({
   type: z.enum(experiences),
   audio_content: z.array(audioTrackResponseSchema).default([]),
+  file_url: text,
   is_processed: z.boolean().default(false),
   primary_audio_url: text,
   version: text,
@@ -91,7 +91,6 @@ export type AudioContentItem = Exclude<ContentItem, { type: 'quiz' }>;
   theme: titleTextSchema.optional(),
   description: z.string().optional(),
   is_pull_model: z.boolean().optional(),
-  is_teacher_app: z.boolean().optional(),
   positive_marks: z.number().optional(),
   negative_marks: z.number().optional(),
   questions: z.array(quizQuestionSchema).optional(),
@@ -106,8 +105,8 @@ export type QuizCreate = z.infer<typeof quizCreateSchema>;
   theme: titleTextSchema.optional(),
   description: z.string().optional(),
   audio_content: z.array(audioTrackSchema).optional(),
+  file_url: z.string().optional(),
   is_pull_model: z.boolean().optional(),
-  is_teacher_app: z.boolean().optional(),
 });
 
 export type ContentCreate = z.infer<typeof contentCreateSchema>;
@@ -120,8 +119,8 @@ export const contentUpdateSchema = z.object({
   type: z.string().optional(),
   language: z.string().optional(),
   audio_content: z.array(audioTrackSchema).optional(),
+  file_url: z.string().optional(),
   is_pull_model: z.boolean().optional(),
-  is_teacher_app: z.boolean().optional(),
 });
 
 export type ContentUpdate = z.infer<typeof contentUpdateSchema>;
