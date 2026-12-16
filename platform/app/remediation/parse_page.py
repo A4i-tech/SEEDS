@@ -10,7 +10,8 @@ ENGINE_NAME = "parse_page"
 
 HEADING = re.compile(r"(#{1,6})\s+(.+)")
 MARKER = re.compile(r'<image id="([^"]+)"\s*/>')
-LIST_LINE = re.compile(r"(?:[-*+•]|\(?\w{1,3}[.)])\s+\S")
+LIST_LINE = re.compile(r"(?:[-*+•]|\d+[.)])\s+\S")
+SEPARATOR_CELL = re.compile(r":?-+:?")
 
 
 class ParsePageAgent(BaseModel, Step):
@@ -18,30 +19,39 @@ class ParsePageAgent(BaseModel, Step):
         for item in ctx.items:
             if item.metadata.get("kind") in ("image", "page_image"):
                 continue
+            groups = []
+            fresh = True
+            for line in map(str.strip, (await item.content.decode(ctx)).splitlines()):
+                if not line:
+                    fresh = True
+                elif HEADING.fullmatch(line) or MARKER.fullmatch(line):
+                    groups.append([line])
+                    fresh = True
+                else:
+                    if fresh:
+                        groups.append([])
+                    groups[-1].append(line)
+                    fresh = False
             blocks = []
-            for chunk in re.split(r"\n\s*\n", await item.content.decode(ctx)):
-                chunk = chunk.strip()
-                if not chunk:
-                    continue
-                lines = [line.strip() for line in chunk.splitlines()]
+            for lines in groups:
                 block = {
                     "id": f"b{len(blocks) + 1}",
                     "type": "paragraph",
                     "level": 0,
-                    "text": chunk,
+                    "text": "\n".join(lines),
                     "items": [],
                     "header": [],
                     "rows": [],
                     "image_id": "",
                 }
-                if HEADING.fullmatch(chunk):
-                    level, text = HEADING.fullmatch(chunk).groups()
-                    block.update(type="heading", level=len(level), text=text)
-                elif MARKER.fullmatch(chunk):
-                    block.update(type="figure", text="", image_id=MARKER.fullmatch(chunk).group(1))
+                if heading := HEADING.fullmatch(lines[0]):
+                    block.update(type="heading", level=len(heading[1]), text=heading[2])
+                elif marker := MARKER.fullmatch(lines[0]):
+                    block.update(type="figure", text="", image_id=marker[1])
                 elif all(line.startswith("|") for line in lines):
                     cells = [[cell.strip() for cell in line.strip("|").split("|")] for line in lines]
-                    block.update(type="table", text="", header=cells[0], rows=cells[2:])
+                    separator = [row for row in cells[1:2] if all(SEPARATOR_CELL.fullmatch(cell) for cell in row)]
+                    block.update(type="table", text="", header=cells[0], rows=cells[1 + len(separator) :])
                 elif all(LIST_LINE.match(line) for line in lines):
                     block.update(type="list", text="", items=lines)
                 blocks.append(block)

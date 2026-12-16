@@ -516,6 +516,53 @@ async def test_parse_page_empty_text_gives_no_blocks():
     assert await _parse_page_blocks("") == []
 
 
+async def test_parse_page_heading_with_text_directly_under_it_splits_in_two():
+    blocks = await _parse_page_blocks("# Title\nBody text here")
+
+    assert [(block["type"], block["level"], block["text"]) for block in blocks] == [
+        ("heading", 1, "Title"),
+        ("paragraph", 0, "Body text here"),
+    ]
+
+
+async def test_parse_page_consecutive_markers_are_separate_figure_blocks():
+    blocks = await _parse_page_blocks('<image id="a"/>\n<image id="b"/>')
+
+    assert [(block["type"], block["image_id"]) for block in blocks] == [("figure", "a"), ("figure", "b")]
+
+
+async def test_parse_page_figure_only_page_has_only_figure_blocks():
+    blocks = await _parse_page_blocks('<image id="only"/>')
+
+    assert [(block["id"], block["type"], block["image_id"], block["text"]) for block in blocks] == [
+        ("b1", "figure", "only", "")
+    ]
+
+
+async def test_parse_page_table_without_separator_keeps_first_data_row():
+    blocks = await _parse_page_blocks("| a | b |\n| 1 | 2 |\n| 3 | 4 |")
+
+    assert blocks[0]["header"] == ["a", "b"]
+    assert blocks[0]["rows"] == [["1", "2"], ["3", "4"]]
+
+
+async def test_parse_page_one_line_table_has_header_and_no_rows():
+    blocks = await _parse_page_blocks("| a | b |")
+
+    assert (blocks[0]["type"], blocks[0]["header"], blocks[0]["rows"]) == ("table", ["a", "b"], [])
+
+
+async def test_parse_page_ragged_table_keeps_each_row_as_printed():
+    blocks = await _parse_page_blocks("| a | b | c |\n|---|---|---|\n| 1 | 2 |\n| 3 | 4 | 5 | 6 |")
+
+    assert blocks[0]["rows"] == [["1", "2"], ["3", "4", "5", "6"]]
+
+
+async def test_parse_page_numbered_captions_and_abbreviations_stay_paragraphs():
+    blocks = await _parse_page_blocks("Fig. 1.2 Plant cell\nDr. Rao\nNo. 5")
+
+    assert [block["type"] for block in blocks] == ["paragraph"]
+    assert blocks[0]["text"] == "Fig. 1.2 Plant cell\nDr. Rao\nNo. 5"
 
 
 def test_repair_image_markup_restores_syntax_and_original_paths():
