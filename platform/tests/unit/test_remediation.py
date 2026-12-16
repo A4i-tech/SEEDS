@@ -769,6 +769,7 @@ def test_v2_yaml_builds_a_pipeline_with_all_steps_registered():
         "extract",
         "extract",
         "build_page",
+        "extract",
         "transform",
         "lineage",
         "detach_content",

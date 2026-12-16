@@ -140,6 +140,56 @@ steps:
   - agent: build_page
     description: "Build each page from its kept and flagged blocks and stop the job on a broken check"
 
+  - agent: extract
+    description: "Write alt text for every figure for a reader with no sight"
+    config:
+      foreach: '.metadata.book.language as $language | ([.items[] | select(.metadata.remediation != null) | .metadata.remediation.blocks[] | select(.type == "figure") | {key: .image_id, value: .text}] | from_entries) as $labels | .items[] | select(.metadata.kind == "image") | . + {language: $language, label: $labels[.id]}'
+      input: "[.id]"
+      context: '"Book language: " + .language + "\n\nPrinted label of the figure: " + .label'
+      path: ".metadata.accessibility"
+      model: ${.config.verify_model}
+      concurrency: ${.config.page_concurrency}
+      retries: 3
+      prompt: |
+        You are given the image of one figure from a school textbook, the language of the
+        book, and the figure's printed label. Write the alt text for a reader who has no
+        sight and has never seen. That reader cannot use colour, shade, brightness, light,
+        shadow, depth, perspective, texture, or how something looks.
+
+        Say what the figure is and what it teaches. Then describe how it is arranged, its
+        parts with every printed label copied exactly as printed, how the parts relate, and
+        the main point. Use:
+        - position and arrangement: above, below, left of, right of, inside, touching,
+          overlapping, in the middle;
+        - size as a number or a ratio, when the figure gives one or it can be read from it;
+        - orientation, count, order, and the direction of any movement;
+        - shape by its geometry: a circle, a rectangle with one rounded end, a line that
+          rises to the right;
+        - every value, axis label, unit, and heading in a chart, graph, or table;
+        - the order of the steps in a sequence.
+
+        Never write a colour, a shade, brightness, light, shadow, depth, perspective,
+        texture, or words such as looks like, appears, or beautiful. When a colour marks a
+        meaning, such as a line in a key, write the meaning and not the colour. Describe a
+        face or a body by its pose and gesture, never by a feeling. For a code, a logo, or a
+        seal, say what it is and what it stands for, and copy any words printed in it.
+
+        Write only what the image shows. Never name an object, a place, a substance, or a
+        person that the image does not show. When you cannot tell what the figure shows, or
+        part of it is unreadable, set review_needed with a short review_reason, and describe
+        only what you can tell. The printed label tells you what the figure is. Do not
+        repeat it in alt_text. Write alt_text in the language of the book.
+      schema:
+        type: object
+        properties:
+          alt_text: {type: string}
+          review_needed: {type: boolean}
+          review_reason: {type: string}
+        required: [alt_text, review_needed, review_reason]
+      assertions:
+        - expr: '.review_needed or (.alt_text | length) > 0'
+          feedback: "alt_text is empty. Describe the figure, or set review_needed."
+
   - agent: transform
     description: "Remove the page copies so they are not rendered as pages"
     config:
