@@ -438,8 +438,8 @@ async def test_page_image_adds_one_item_per_page_linked_to_its_page_item():
     result = await PageImageAgent().run(ctx)
 
     assert result.status == StepStatus.SUCCESS
-    assert len(result.items) == 6
-    page_images = result.items[3:]
+    assert len(ctx.items) == 6
+    page_images = ctx.items[3:]
     assert [item.metadata["kind"] for item in page_images] == ["page_image"] * 3
     assert [(item.metadata["page"], item.metadata["page_item_id"]) for item in page_images] == [
         (page.metadata["page"], str(page.id)) for page in pages

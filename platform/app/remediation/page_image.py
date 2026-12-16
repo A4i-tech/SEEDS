@@ -17,7 +17,8 @@ class PageImageAgent(Step):
             )
             for page in ctx.items
         ]
-        return StepResult(status=StepStatus.SUCCESS, items=[*ctx.items, *page_images])
+        ctx.items = [*ctx.items, *page_images]
+        return StepResult(status=StepStatus.SUCCESS, items=ctx.items)
 
 
 register_step(ENGINE_NAME, PageImageAgent)
