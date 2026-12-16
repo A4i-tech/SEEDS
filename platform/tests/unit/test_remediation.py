@@ -698,22 +698,53 @@ async def test_build_page_raises_when_a_figure_marker_is_missing():
         await _build_page('Before\n\n<image id="abc"/>', [("b1", "keep", ""), ("b2", "drop", "figure")])
 
 
-async def test_build_page_raises_when_text_is_not_in_the_source_or_out_of_order():
-    block = {"id": "b1", "type": "paragraph", "level": 0, "text": "Reworded", "items": [], "header": [], "rows": [], "image_id": ""}
+_PARAGRAPH = {"id": "b1", "type": "paragraph", "level": 0, "text": "", "items": [], "header": [], "rows": [], "image_id": ""}
+
+
+async def test_build_page_raises_when_text_is_not_in_the_source():
+    block = {**_PARAGRAPH, "text": "Reworded"}
     with pytest.raises(RuntimeError, match=r"Page 4.*not in the OCR text"):
         await _build_page("Original", [("b1", "keep", "")], blocks=[block])
-    first = {**block, "id": "b1", "text": "Second"}
-    second = {**block, "id": "b2", "text": "First"}
+
+
+async def test_build_page_raises_when_kept_order_differs_from_source_order():
+    first = {**_PARAGRAPH, "id": "b1", "text": "Second"}
+    second = {**_PARAGRAPH, "id": "b2", "text": "First"}
     with pytest.raises(RuntimeError, match=r"Page 4.*out of source order"):
         await _build_page("First\n\nSecond", [("b1", "keep", ""), ("b2", "keep", "")], blocks=[first, second])
 
 
-async def test_build_page_tamil_text_survives_render_remediation_unchanged(tmp_path):
-    tamil = "தாவரங்கள் உணவைத் தயாரிக்கின்றன.\nஒளிச்சேர்க்கை 5 cm ஆழத்தில் நடைபெறுகிறது."
-    metadata = await _build_page(tamil, [("b1", "keep", "")])
-    ctx = {"items": [{"id": "page-1", "content": tamil, "encoding": "utf-8", "metadata": {"kind": "page", **metadata}}]}
+async def test_build_page_raises_on_unknown_action():
+    with pytest.raises(RuntimeError, match=r"Page 4.*b1.*'Drop'"):
+        await _build_page("Page 12", [("b1", "Drop", "page number")])
+
+
+async def test_build_page_figure_only_page_keeps_markers_in_order():
+    metadata = await _build_page('<image id="a"/>\n<image id="b"/>', [("b1", "keep", ""), ("b2", "keep", "")])
+
+    assert [block["image_id"] for block in metadata["remediation"]["blocks"]] == ["a", "b"]
+
+
+async def test_build_page_empty_page_gives_no_blocks():
+    metadata = await _build_page("", [])
+
+    assert metadata["remediation"]["blocks"] == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "தாவரங்கள் உணவைத் தயாரிக்கின்றன.\nஒளிச்சேர்க்கை க\u200dஷ க\u200cஷ 5 cm ஆழத்தில் நடைபெறுகிறது.",
+        "पौधे भोजन बनाते हैं।\nक्\u200dष और क\u200cष 5 cm गहराई पर।",
+        "গাছ খাবার তৈরি করে।\nর\u200dয এবং র\u200cয ৫ cm গভীরে।",
+    ],
+    ids=["tamil", "hindi", "bengali"],
+)
+async def test_build_page_indic_text_survives_render_remediation_unchanged(tmp_path, text):
+    metadata = await _build_page(text, [("b1", "keep", "")])
+    ctx = {"items": [{"id": "page-1", "content": text, "encoding": "utf-8", "metadata": {"kind": "page", **metadata}}]}
 
     render_remediation(ctx, tmp_path / "artifacts")
 
     md = (tmp_path / "artifacts" / "raw.corrected.remediated.md").read_text(encoding="utf-8")
-    assert tamil in md
+    assert text in md

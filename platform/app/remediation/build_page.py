@@ -17,21 +17,24 @@ class BuildPageAgent(BaseModel, Step):
             if item.metadata.get("kind") in ("image", "page_image"):
                 continue
             page = item.metadata["page"]
-            source = " ".join((await item.content.decode(ctx)).split())
+            text = await item.content.decode(ctx)
+            source = " ".join(text.split())
             blocks = item.metadata["blocks"]
             ids = [decision["id"] for decision in item.metadata["decisions"]]
-            action = {decision["id"]: decision for decision in item.metadata["decisions"]}
-            if repeated := sorted({i for i in ids if ids.count(i) > 1}):
+            decisions_by_id = {decision["id"]: decision for decision in item.metadata["decisions"]}
+            if repeated := sorted({i for i, count in Counter(ids).items() if count > 1}):
                 raise RuntimeError(f"Page {page}: decisions repeat block ids {repeated}")
             if unknown := sorted(set(ids) - {block["id"] for block in blocks}):
                 raise RuntimeError(f"Page {page}: decisions name unknown block ids {unknown}")
-            if missing := [block["id"] for block in blocks if block["id"] not in action]:
+            if missing := [block["id"] for block in blocks if block["id"] not in decisions_by_id]:
                 raise RuntimeError(f"Page {page}: blocks {missing} have no decision")
             kept = []
             removed = []
             position = 0
             for block in blocks:
-                decision = action[block["id"]]
+                decision = decisions_by_id[block["id"]]
+                if decision["action"] not in ("keep", "drop", "flag"):
+                    raise RuntimeError(f"Page {page}: block {block['id']} has unknown action {decision['action']!r}")
                 strings = [
                     " ".join(string.split())
                     for string in [block["text"], *block["items"], *block["header"], *(c for row in block["rows"] for c in row)]
@@ -53,7 +56,7 @@ class BuildPageAgent(BaseModel, Step):
                         "review_reason": decision["reason"] if decision["action"] == "flag" else "",
                     }
                 )
-            markers = Counter(MARKER.findall(await item.content.decode(ctx)))
+            markers = Counter(MARKER.findall(text))
             figures = Counter(block["image_id"] for block in kept if block["type"] == "figure")
             if markers != figures:
                 raise RuntimeError(
