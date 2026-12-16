@@ -475,7 +475,74 @@ async def test_parse_page_list_items_keep_printed_numbers():
     blocks = await _parse_page_blocks("1. पहला\n2. दूसरा\n12. बारहवाँ")
 
     assert blocks[0]["type"] == "list"
-    assert blocks[0]["items"] == ["1. पहला", "2. दूसरा", "12. बारहवाँ"]
+    assert blocks[0]["items"] == ["पहला", "दूसरा", "बारहवाँ"]
+    assert blocks[0]["markers"] == ["1.", "2.", "12."]
+
+
+async def test_parse_page_list_splits_the_marker_from_the_item_text():
+    blocks = await _parse_page_blocks("- one\n- two")
+
+    assert (blocks[0]["markers"], blocks[0]["items"]) == (["-", "-"], ["one", "two"])
+
+
+async def test_parse_page_depth_comes_from_indentation():
+    blocks = await _parse_page_blocks("1. Read\n   1. (i) first\n   2. (ii) second\n2. Which")
+
+    assert blocks[0]["depths"] == [0, 1, 1, 0]
+    assert blocks[0]["items"] == ["Read", "(i) first", "(ii) second", "Which"]
+
+
+async def test_parse_page_bullet_shape_does_not_change_depth():
+    blocks = await _parse_page_blocks("- one\n• two\n* three")
+
+    assert blocks[0]["depths"] == [0, 0, 0]
+    assert blocks[0]["markers"] == ["-", "•", "*"]
+
+
+async def test_parse_page_a_shallower_indent_closes_the_level():
+    blocks = await _parse_page_blocks("- a\n    - b\n        - c\n  - d\n- e")
+
+    assert blocks[0]["depths"] == [0, 1, 2, 1, 0]
+
+
+async def test_parse_page_a_block_that_is_not_a_list_has_no_markers():
+    blocks = await _parse_page_blocks("Plain text")
+
+    assert (blocks[0]["markers"], blocks[0]["depths"]) == ([], [])
+
+
+def _list_markdown(tmp_path, **fields):
+    block = {"id": "b1", "type": "list", "level": 0, "text": "", "items": [], "header": [], "rows": [], "image_id": "", **fields}
+    page = {"id": "page-1", "content": "x", "encoding": "utf-8", "metadata": {"kind": "page", "page": 1, "remediation": {"blocks": [block], "removed_artifacts": []}}}
+
+    render_remediation({"items": [page]}, tmp_path / "artifacts")
+
+    return (tmp_path / "artifacts" / "raw.corrected.remediated.md").read_text(encoding="utf-8")
+
+
+def test_render_list_writes_one_marker_per_item(tmp_path):
+    md = _list_markdown(tmp_path, items=["one", "two"], markers=["-", "-"], depths=[0, 0])
+
+    assert "- one\n- two" in md
+    assert "- - " not in md
+
+
+def test_render_list_ordered_items_use_their_numbers_and_unordered_use_a_dash(tmp_path):
+    md = _list_markdown(tmp_path, items=["Read", "first", "bullet"], markers=["4.", "1)", "•"], depths=[0, 0, 0])
+
+    assert "4. Read\n1) first\n- bullet" in md
+
+
+def test_render_list_indents_four_spaces_per_depth(tmp_path):
+    md = _list_markdown(tmp_path, items=["Read", "first", "Which"], markers=["1.", "1.", "2."], depths=[0, 1, 0])
+
+    assert "1. Read\n    1. first\n2. Which" in md
+
+
+def test_render_list_without_markers_renders_as_before(tmp_path):
+    md = _list_markdown(tmp_path, items=["one", "two"])
+
+    assert "- one\n- two" in md
 
 
 async def test_parse_page_marker_becomes_figure_block_in_place():
@@ -621,7 +688,7 @@ def test_render_remediation_keeps_a_question_stem_above_its_options(tmp_path):
     assert "Which of 2 and 3 is prime?\n\n- 2\n- 3" in md
 
 
-async def _build_page(markdown, decisions, blocks=None):
+async def _build_page(markdown, decisions, blocks=None, recovered=()):
     from omni_ingest.core.model import ByteContent, KnowledgeItem, ResolvedResource
     from omni_ingest.core.pipeline import IngestionContext
 
@@ -635,6 +702,7 @@ async def _build_page(markdown, decisions, blocks=None):
         await ParsePageAgent().run(ctx)
     else:
         page.metadata["blocks"] = blocks
+    page.metadata["recovered_figures"] = list(recovered)
     page.metadata["decisions"] = [
         {"id": i, "action": a, "reason": r, "label_of": rest[0] if rest else ""} for i, a, r, *rest in decisions
     ]
@@ -654,6 +722,8 @@ async def test_build_page_keep_copies_block_unchanged():
         "header": [],
         "rows": [],
         "image_id": "",
+        "markers": [],
+        "depths": [],
         "review_needed": False,
         "review_reason": "",
     }
@@ -771,6 +841,9 @@ def test_v2_yaml_builds_a_pipeline_with_all_steps_registered():
         "page_image",
         "ocr",
         "transform",
+        "recover_figures",
+        "extract",
+        "drop_text_figures",
         "parse_page",
         "extract",
         "extract",
@@ -959,3 +1032,285 @@ def test_v2_alt_text_step_selects_only_figures_without_decoded_alt_text():
         ],
     }
     assert [row["id"] for row in jq.compile(foreach).input_value(doc).all()] == ["drawing"]
+
+
+def _alt_text_assertions():
+    import yaml
+
+    steps = yaml.safe_load((Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation_v2.yaml").read_text())["steps"]
+    return next(s for s in steps if s.get("description", "").startswith("Write alt text"))["config"]["assertions"]
+
+
+def _alt_text_is_accepted(alt_text):
+    import jq
+
+    output = {"alt_text": alt_text, "review_needed": False, "review_reason": ""}
+    return all(jq.compile(a["expr"]).input_value(output).first() for a in _alt_text_assertions())
+
+
+@pytest.mark.parametrize(
+    "alt_text",
+    [
+        "A tape that looks like a disk.",
+        "The hand appears to rest on a table.",
+        "A bar that resembles a ruler.",
+        "A shape similar to a circle.",
+        "A disk approximately three times the width of the tape.",
+        "A rod about 2 times as long as the tape.",
+        "A rod ABOUT 2 TIMES as long as the tape.",
+    ],
+)
+def test_v2_alt_text_assertion_rejects_looks_like_wording(alt_text):
+    assert not _alt_text_is_accepted(alt_text)
+
+
+def test_v2_alt_text_assertion_accepts_a_plain_description():
+    assert _alt_text_is_accepted("A hand with five fingers spread flat on the edge of a table. The thumb is on the left.")
+    assert _alt_text_is_accepted("A scale marked from 0 to 15 cm. Each division is 1 cm.")
+
+
+_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+
+
+def _figure_markdown(tmp_path, label, alt, kind="figure"):
+    import base64
+
+    image = tmp_path / "img-1.bin"
+    image.write_bytes(base64.b64decode(_PNG))
+    block = {"id": "b1", "type": "figure", "level": 0, "text": label, "items": [], "header": [], "rows": [], "image_id": "img-1"}
+    page = {
+        "id": "page-1",
+        "content": "x",
+        "encoding": "utf-8",
+        "metadata": {"kind": "page", "page": 1, "remediation": {"blocks": [block], "removed_artifacts": []}},
+    }
+    figure = {
+        "id": "img-1",
+        "metadata": {"kind": "image", "page": 1, "content_path": str(image), "accessibility": {"kind": kind, "alt_text": alt}},
+    }
+
+    render_remediation({"items": [page, figure]}, tmp_path / "artifacts")
+
+    return (tmp_path / "artifacts" / "raw.corrected.remediated.md").read_text(encoding="utf-8")
+
+
+def test_render_figure_with_label_is_one_markdown_block_with_caption_and_alt(tmp_path):
+    md = _figure_markdown(tmp_path, "Fig. 5.1: Use of handspan", "A hand on a table edge")
+    import re
+
+    assert re.search(r'^!\[Fig\. 5\.1: Use of handspan\]\(images/[^)]+\)\{alt="A hand on a table edge"\}$', md, re.MULTILINE)
+
+
+def test_render_figure_label_is_not_repeated_as_a_paragraph(tmp_path):
+    md = _figure_markdown(tmp_path, "Fig. 5.1: Use of handspan", "A hand on a table edge")
+    assert md.count("Fig. 5.1: Use of handspan") == 1
+
+
+def test_render_figure_without_label_keeps_the_alt_text_form(tmp_path):
+    md = _figure_markdown(tmp_path, "", "A hand on a table edge")
+    assert "![A hand on a table edge](images/" in md
+    assert "{alt=" not in md
+
+
+def test_render_figure_with_a_quote_in_alt_escapes_it(tmp_path):
+    md = _figure_markdown(tmp_path, "Fig. 1", 'The word "scale" is printed')
+    assert '{alt="The word \\"scale\\" is printed"}' in md
+
+
+def test_render_figure_label_is_kept_as_text_when_the_figure_is_not_emitted(tmp_path):
+    md = _figure_markdown(tmp_path, "Fig. 1: A seal", "ignored", kind="decorative")
+    assert "Fig. 1: A seal" in md
+    assert "images/" not in md
+
+
+def _pdf_with_images(boxes, width=600, height=800):
+    import io
+
+    import pypdfium2 as pdfium
+    from PIL import Image
+
+    doc = pdfium.PdfDocument.new()
+    page = doc.new_page(width, height)
+    for shade, (left, top, right, bottom) in enumerate(boxes):
+        image = pdfium.PdfImage.new(doc)
+        image.set_bitmap(pdfium.PdfBitmap.from_pil(Image.new("RGBA", (40, 40), (shade * 60, 10, 10, 255))))
+        image.set_matrix(pdfium.PdfMatrix().scale(right - left, bottom - top).translate(left, height - bottom))
+        page.insert_obj(image)
+    page.gen_content()
+    out = io.BytesIO()
+    doc.save(out)
+    return out.getvalue()
+
+
+async def _recover_figures(boxes, ocr_figure_boxes=()):
+    import uuid
+
+    from omni_ingest.core.model import ByteContent, KnowledgeItem, ResolvedResource
+    from omni_ingest.core.pipeline import IngestionContext
+
+    from app.remediation.recover_figures import RecoverFiguresAgent
+
+    page = KnowledgeItem(content=ByteContent.from_bytes(b"Body text", content_type="text/markdown"), metadata={"page": 1})
+    copy = KnowledgeItem(
+        content=ByteContent.from_bytes(_pdf_with_images(boxes), content_type="application/pdf"),
+        metadata={"kind": "page_image", "page": 1, "page_item_id": str(page.id)},
+    )
+    ocr_figures = [
+        KnowledgeItem(
+            id=uuid.uuid4(),
+            content=ByteContent.from_bytes(b"png", content_type="image/png"),
+            metadata={"kind": "image", "page": 1, "parent_id": str(page.id), "bbox": list(box), "page_dimensions": {"width": 1200, "height": 1600, "dpi": 144}},
+        )
+        for box in ocr_figure_boxes
+    ]
+    ctx = IngestionContext(resource=ResolvedResource(uri="", content=ByteContent()), items=[page, copy, *ocr_figures])
+    await RecoverFiguresAgent().run(ctx)
+    recovered = [item for item in ctx.items if item.metadata.get("source") == "pdf"]
+    return page, ctx, recovered
+
+
+async def test_recover_figures_adds_images_the_ocr_missed_and_their_markers():
+    page, ctx, recovered = await _recover_figures([(100, 100, 300, 250), (500, 50, 515, 700)])
+
+    assert [item.metadata["kind"] for item in recovered] == ["image", "image"]
+    assert [item.metadata["page"] for item in recovered] == [1, 1]
+    assert page.metadata["recovered_figures"] == [str(item.id) for item in recovered]
+    text = await page.content.decode(ctx)
+    assert text == "Body text\n\n" + "\n\n".join(f'<image id="{item.id}"/>' for item in recovered)
+
+
+async def test_recover_figures_skips_an_image_the_ocr_already_returned():
+    page, ctx, recovered = await _recover_figures([(100, 100, 300, 250), (500, 50, 515, 700)], ocr_figure_boxes=[(200, 200, 600, 500)])
+
+    assert len(recovered) == 1
+    assert [round(v) for v in recovered[0].metadata["bbox"]] == [500, 50, 515, 700]
+
+
+async def test_recover_figures_leaves_a_page_with_no_images_unchanged():
+    page, ctx, recovered = await _recover_figures([])
+
+    assert recovered == []
+    assert page.metadata["recovered_figures"] == []
+    assert await page.content.decode(ctx) == "Body text"
+
+
+async def test_build_page_flags_a_recovered_figure():
+    metadata = await _build_page('Body\n\n<image id="a"/>', [("b1", "keep", ""), ("b2", "keep", "")], recovered=["a"])
+    figure = metadata["remediation"]["blocks"][1]
+    assert (figure["review_needed"], figure["review_reason"]) == (True, "figure recovered from the PDF, check its place")
+
+
+async def _drop_text_figures(page_text, figures, crop_text):
+    import uuid
+
+    from omni_ingest.core.model import ByteContent, KnowledgeItem, ResolvedResource
+    from omni_ingest.core.pipeline import IngestionContext
+
+    from app.remediation.drop_text_figures import DropTextFiguresAgent
+
+    page = KnowledgeItem(content=ByteContent.from_bytes(page_text.encode(), content_type="text/markdown"), metadata={"page": 1, "recovered_figures": []})
+    items = [page]
+    for name, bbox, source, kind in figures:
+        metadata = {"kind": "image", "page": 1, "parent_id": str(page.id), "bbox": bbox, "name": name, "figure_kind": {"kind": kind}}
+        if source == "pdf":
+            metadata["source"] = "pdf"
+        else:
+            metadata["page_dimensions"] = {"width": 1200, "height": 1600, "dpi": 144}
+        items.append(KnowledgeItem(id=uuid.uuid4(), content=ByteContent.from_bytes(name.encode(), content_type="image/png"), metadata=metadata))
+    page.content = ByteContent.from_bytes(
+        (page_text + "".join(f'\n\n<image id="{item.id}"/>' for item in items[1:])).encode(), content_type="text/markdown"
+    )
+    ctx = IngestionContext(resource=ResolvedResource(uri="", content=ByteContent()), items=items)
+
+    def factory(engine, params):
+        async def ocr(contents):
+            async for content in contents:
+                yield content, ByteContent.from_bytes(crop_text.get(content.data.decode(), "").encode(), content_type="text/markdown")
+
+        return ocr
+
+    ctx.ocr_factory = factory
+    await DropTextFiguresAgent(engine="fake").run(ctx)
+    kept = [item.metadata["name"] for item in ctx.items if item.metadata.get("kind") == "image"]
+    return page, ctx, kept
+
+
+async def test_drop_text_figures_keeps_the_smaller_of_two_overlapping_figures():
+    page, ctx, kept = await _drop_text_figures(
+        "Body text",
+        [("box", [0, 0, 300, 300], "pdf", "picture"), ("qr", [200, 200, 300, 300], "ocr", "picture")],
+        {},
+    )
+
+    assert kept == ["qr"]
+    assert [r["reason"] for r in page.metadata["dropped_figures"]] == ["contained a smaller figure"]
+    assert (await page.content.decode(ctx)).count("<image id=") == 1
+
+
+async def test_drop_text_figures_drops_a_figure_that_only_repeats_the_page_text():
+    words = "Units of length begin with a lowercase letter"
+    page, ctx, kept = await _drop_text_figures(words + " except at the start.", [("banner", [0, 0, 100, 50], "pdf", "text_only")], {"banner": words})
+
+    assert kept == []
+    assert [r["reason"] for r in page.metadata["dropped_figures"]] == ["only repeats the page text"]
+    assert "<image id=" not in await page.content.decode(ctx)
+    assert (await page.content.decode(ctx)).startswith(words)
+
+
+async def test_drop_text_figures_keeps_a_figure_whose_words_are_not_in_the_page_text():
+    page, ctx, kept = await _drop_text_figures("Plants make food.", [("box", [0, 0, 100, 50], "pdf", "text_only")], {"box": "Root Stem Leaf Flower"})
+
+    assert kept == ["box"]
+    assert page.metadata["dropped_figures"] == []
+
+
+async def test_drop_text_figures_keeps_a_picture_whose_labels_are_all_in_the_page_text():
+    page, ctx, kept = await _drop_text_figures(
+        "Deepa Anish Hardeep Padma Tasneem",
+        [("children", [0, 0, 100, 50], "pdf", "picture")],
+        {"children": "Deepa Anish Hardeep Padma Tasneem"},
+    )
+
+    assert kept == ["children"]
+    assert page.metadata["dropped_figures"] == []
+
+
+async def test_drop_text_figures_drops_a_one_word_banner_that_is_a_heading_in_the_page_text():
+    page, ctx, kept = await _drop_text_figures("Keywords", [("banner", [0, 0, 100, 50], "pdf", "text_only")], {"banner": "Keywords"})
+
+    assert kept == []
+
+
+async def test_drop_text_figures_keeps_a_figure_when_only_some_words_repeat():
+    page, ctx, kept = await _drop_text_figures(
+        "Units of length begin with a lowercase letter.",
+        [("mixed", [0, 0, 100, 50], "pdf", "text_only")],
+        {"mixed": "Units of length alpha beta gamma delta"},
+    )
+
+    assert kept == ["mixed"]
+
+
+def test_render_lists_a_dropped_figure_in_the_unresolved_records(tmp_path):
+    page = {
+        "id": "page-1",
+        "content": "x",
+        "encoding": "utf-8",
+        "metadata": {
+            "kind": "page",
+            "page": 3,
+            "remediation": {"blocks": [], "removed_artifacts": []},
+            "dropped_figures": [{"id": "fig-1", "reason": "only repeats the page text"}],
+        },
+    }
+
+    render_remediation({"items": [page]}, tmp_path / "artifacts")
+
+    records = [json.loads(line) for line in (tmp_path / "artifacts" / "remediated.unresolved.jsonl").read_text().splitlines()]
+    assert [(r["page"], r["type"], r["reason"]) for r in records] == [(3, "dropped_figure", "only repeats the page text")]
+
+
+def test_render_list_escapes_item_text_that_starts_like_a_list_marker(tmp_path):
+    md = _list_markdown(tmp_path, items=["(i) first", "ii) second", "A. third", "plain"], markers=["1.", "1.", "-", "-"], depths=[0, 0, 0, 0])
+
+    assert "1. \\(i) first\n1. ii\\) second\n- A\\. third\n- plain" in md

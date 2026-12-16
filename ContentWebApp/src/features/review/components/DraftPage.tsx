@@ -76,7 +76,7 @@ export const DraftPage = forwardRef<DraftPageHandle, DraftPageProps>(function Dr
   };
 
   const insertFigure = (imageName: string, alt: string) =>
-    insertSegment({ type: 'figure', imageName, figure: { alt } });
+    insertSegment({ type: 'figure', imageName, figure: { alt, label: '' } });
 
   useImperativeHandle(ref, () => ({
     insertText: (text) => insertSegment({ type: 'text', markdown: text }),

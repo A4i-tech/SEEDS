@@ -441,6 +441,7 @@ void i18n.use(initReactI18next).init({
           showOcr: 'Show OCR text',
           noPageImages: 'Page images are not available for this job. Showing the full PDF.',
           figureAlt: 'Alt text',
+          figureLabel: 'Figure label',
           blocks: {
             moved: 'Moved block, position {{position}} of {{total}}',
             dragLabel: 'Drag {{label}}',

@@ -1,4 +1,4 @@
-import { Button, Group, Image, Paper, Stack, Text, Textarea } from '@mantine/core';
+import { Button, Group, Image, Paper, Stack, Text, Textarea, TextInput } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -47,13 +47,20 @@ export function FigureBlock({
           </Button>
         </Group>
         <FigureImage jobId={jobId} imageName={imageName} alt={figure.alt} />
+        <TextInput
+          label={t('review.figureLabel')}
+          defaultValue={figure.label}
+          onBlur={(e) => {
+            if (e.currentTarget.value !== figure.label) onChange({ ...figure, label: e.currentTarget.value });
+          }}
+        />
         <Textarea
           label={t('review.figureAlt')}
           autosize
           minRows={3}
           defaultValue={figure.alt}
           onBlur={(e) => {
-            if (e.currentTarget.value !== figure.alt) onChange({ alt: e.currentTarget.value });
+            if (e.currentTarget.value !== figure.alt) onChange({ ...figure, alt: e.currentTarget.value });
           }}
         />
       </Stack>

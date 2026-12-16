@@ -54,6 +54,45 @@ steps:
       update: [items]
       value: "."
 
+  - agent: recover_figures
+    description: "Add figures that are in the PDF and that the OCR did not return, with a marker at the end of the page"
+
+  - agent: extract
+    description: "Decide for every figure whether it holds only printed words or a picture that teaches something"
+    config:
+      foreach: '.items[] | select(.metadata.kind == "image")'
+      input: "[.id]"
+      path: ".metadata.figure_kind"
+      model: ${.config.verify_model}
+      concurrency: ${.config.page_concurrency}
+      retries: 3
+      prompt: |
+        You are given one image cut from a page of a school textbook. Say whether it is text_only
+        or picture.
+
+        text_only: the image holds printed words, and everything else in it is decoration, such
+        as a background, a frame, a torn-paper edge, a bullet, or an icon or small drawing placed
+        beside the words. A heading, title, or label on a decorative banner or ribbon is
+        text_only, with or without an icon beside it.
+        picture: the image holds a drawing, photograph, diagram, chart, graph, map, table,
+        scale, or illustrated scene that shows something the words do not say, even when words
+        are printed in it or beside it.
+
+        When you are not sure, answer picture. Give a short reason.
+      schema:
+        type: object
+        properties:
+          kind:
+            type: string
+            enum: [text_only, picture]
+          reason: {type: string}
+        required: [kind, reason]
+
+  - agent: drop_text_figures
+    description: "Drop a figure that holds a smaller figure, or that holds only words the page text already has"
+    config:
+      engine: ${.config.ocr_engine}
+
   - agent: parse_page
     description: "Cut each OCR page into ordered blocks with ids, copying the OCR text"
 
@@ -172,7 +211,8 @@ steps:
         the main point. Use:
         - position and arrangement: above, below, left of, right of, inside, touching,
           overlapping, in the middle;
-        - size as a number or a ratio, when the figure gives one or it can be read from it;
+        - size as a number, a unit, or a ratio, only when a number or a scale printed in the
+          figure gives it. Never estimate a size or compare sizes by eye;
         - orientation, count, order, and the direction of any movement;
         - shape by its geometry: a circle, a rectangle with one rounded end, a line that
           rises to the right;
@@ -180,10 +220,11 @@ steps:
         - the order of the steps in a sequence.
 
         Never write a colour, a shade, brightness, light, shadow, depth, perspective,
-        texture, or words such as looks like, appears, or beautiful. When a colour marks a
+        texture, or words such as looks like, appears, resembles, similar to, approximately,
+        or beautiful. When a colour marks a
         meaning, such as a line in a key, write the meaning and not the colour. Describe a
-        face or a body by its pose and gesture, never by a feeling. For a code, a logo, or a
-        seal, say what it is and what it stands for, and copy any words printed in it.
+        face or a body by its pose and gesture, never by a feeling. For a logo or a seal, say
+        that it is one and copy any words printed in it. Never guess whom it stands for.
 
         Write only what the image shows. Never name an object, a place, a substance, or a
         person that the image does not show. When you cannot tell what the figure shows, or
@@ -200,6 +241,8 @@ steps:
       assertions:
         - expr: '.review_needed or (.alt_text | length) > 0'
           feedback: "alt_text is empty. Describe the figure, or set review_needed."
+        - expr: '.alt_text | test("looks? like|appears?|resembl|similar to|approximate|\\babout [0-9]+ times"; "i") | not'
+          feedback: "alt_text uses a word that compares looks or guesses a size: looks like, appears, resembles, similar to, approximately, about N times. Describe only what the figure shows, and give a size only when a number or scale in the figure states it."
 
   - agent: transform
     description: "Remove the page copies so they are not rendered as pages"

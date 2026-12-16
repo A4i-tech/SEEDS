@@ -10,15 +10,27 @@ describe('splitSegments', () => {
       { type: 'text', markdown: '<!-- page 2 -->' },
       { type: 'text', markdown: 'Intro' },
       { type: 'text', markdown: 'More text' },
-      { type: 'figure', imageName: 'p-1.png', figure: { alt: 'A plant' } },
+      { type: 'figure', imageName: 'p-1.png', figure: { alt: 'A plant', label: '' } },
       { type: 'text', markdown: 'Middle' },
-      { type: 'figure', imageName: 'p-2.png', figure: { alt: 'Other' } },
+      { type: 'figure', imageName: 'p-2.png', figure: { alt: 'Other', label: '' } },
     ])
   })
 
   it('reads the quoted title of an older draft as the alt text', () => {
     expect(splitSegments('![A plant](images/p-1.png "A green plant")')).toEqual([
-      { type: 'figure', imageName: 'p-1.png', figure: { alt: 'A green plant' } },
+      { type: 'figure', imageName: 'p-1.png', figure: { alt: 'A green plant', label: '' } },
+    ])
+  })
+
+  it('reads the label and the alt text of a labelled figure', () => {
+    expect(splitSegments('![Fig. 5.1: Use of handspan](images/p-1.png){alt="A hand on a table edge"}')).toEqual([
+      { type: 'figure', imageName: 'p-1.png', figure: { alt: 'A hand on a table edge', label: 'Fig. 5.1: Use of handspan' } },
+    ])
+  })
+
+  it('reads a quote inside the alt text of a labelled figure', () => {
+    expect(splitSegments('![Fig. 1](images/p-1.png){alt="The word \\"scale\\" is printed"}')).toEqual([
+      { type: 'figure', imageName: 'p-1.png', figure: { alt: 'The word "scale" is printed', label: 'Fig. 1' } },
     ])
   })
 
@@ -36,9 +48,18 @@ describe('joinSegments', () => {
     expect(joinSegments(splitSegments(page))).toBe(page)
   })
 
+  it.each([
+    '![Fig. 5.1: Use of handspan](images/p-1.png){alt="A hand on a table edge"}',
+    '![Fig. 1](images/p-1.png){alt="The word \\"scale\\" is printed"}',
+    '![Fig. 1](images/p-1.png){alt=""}',
+    '![A plant](images/p-1.png)',
+  ])('round-trips the figure %s', (figure) => {
+    expect(joinSegments(splitSegments(figure))).toBe(figure)
+  })
+
   it('rewrites only the edited figure', () => {
     const segments = splitSegments(page)
-    segments[1] = { type: 'figure', imageName: 'p-1.png', figure: { alt: 'A fern\nin a pot' } }
+    segments[1] = { type: 'figure', imageName: 'p-1.png', figure: { alt: 'A fern\nin a pot', label: '' } }
     const next = joinSegments(segments)
     expect(next).toContain('![A fern in a pot](images/p-1.png)')
     expect(next).toContain('![Other](images/p-2.png)')
@@ -46,8 +67,14 @@ describe('joinSegments', () => {
 })
 
 describe('figureMarkdown', () => {
+  it('writes the label as the caption and the alt text as an attribute', () => {
+    expect(figureMarkdown('p-1.png', { alt: 'A plant\nin a pot', label: ' Fig. 2 ' })).toBe(
+      '![Fig. 2](images/p-1.png){alt="A plant in a pot"}',
+    )
+  })
+
   it('writes the alt text on one line and no title', () => {
-    expect(figureMarkdown('p-1.png', { alt: ' A plant \n in a pot ' })).toBe('![A plant in a pot](images/p-1.png)')
+    expect(figureMarkdown('p-1.png', { alt: ' A plant \n in a pot ', label: '' })).toBe('![A plant in a pot](images/p-1.png)')
   })
 })
 

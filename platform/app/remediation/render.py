@@ -313,6 +313,11 @@ def _collect_page(
     if rem:
         corpus.pages.append((page_num, rem))
 
+    for dropped in meta.get("dropped_figures") or []:
+        corpus.unresolved_records.append(
+            {"id": dropped["id"], "page": page_num, "type": "dropped_figure", "text": "", "reason": dropped["reason"], "needs_check": False}
+        )
+
     ver = meta.get("verified") or {}
     for corr in ver.get("corrections") or []:
         corpus.findings_records.append({"page": page_num, **corr})
@@ -345,15 +350,21 @@ class _MarkdownBuilder:
         self._used_figures: set[str] = set()
         self._blocks: list[str] = []
 
-    def emit_figure(self, figure_id: str) -> None:
+    def emit_figure(self, figure_id: str, label: str) -> bool:
         fig = self._figures.get(figure_id)
         if not fig or figure_id in self._used_figures or fig.get("kind") == "decorative":
-            return
+            return False
         self._used_figures.add(figure_id)
         alt = " ".join(str(fig["alt_text"]).split())
-        self._blocks.append(f"![{alt}]({fig['src']})")
+        caption = " ".join(label.split())
+        if caption:
+            quoted = alt.replace('"', '\\"')
+            self._blocks.append(f'![{caption}]({fig["src"]}){{alt="{quoted}"}}')
+        else:
+            self._blocks.append(f"![{alt}]({fig['src']})")
+        return True
 
-    def emit_block_figure(self, page_num: int, image_id: str) -> None:
+    def emit_block_figure(self, page_num: int, image_id: str, label: str) -> None:
         figure_id = "".join(image_id.split())
         if figure_id not in self._figures or figure_id in self._used_figures:
             figure_id = next(
@@ -371,7 +382,8 @@ class _MarkdownBuilder:
                 "reason": "The page text refers to a figure that was not extracted from the PDF. Check the page image.",
                 "needs_check": True,
             })
-        self.emit_figure(figure_id)
+        if not self.emit_figure(figure_id, label) and label:
+            self.append(label)
 
     def start_page(self, page_num: int) -> None:
         self._blocks.append(f"<!-- page {page_num} -->")
@@ -407,12 +419,12 @@ class _MarkdownBuilder:
     def emit_page_figures(self, page_num: int) -> None:
         for figure_id, fig in self._figures.items():
             if fig["page"] == page_num and figure_id not in self._used_figures and fig.get("kind") != "decorative":
-                self.emit_figure(figure_id)
+                self.emit_figure(figure_id, "")
 
     def emit_remaining_figures(self) -> None:
         for figure_id in self._figures:
             if figure_id not in self._used_figures:
-                self.emit_figure(figure_id)
+                self.emit_figure(figure_id, "")
 
     def body(self, fallback: str) -> str:
         return "\n\n".join(self._blocks) + "\n" if self._blocks else fallback + "\n"
@@ -424,6 +436,14 @@ def _render_heading(builder: _MarkdownBuilder, page_num: int, block: dict[str, o
         builder.append("#" * level + " " + b_text)
 
 
+_LIST_MARKER_LOOKALIKE = re.compile(r"^(\(?)(\d+|[A-Za-z]|[ivxlcdm]+|[IVXLCDM]+)([.)])(?=\s)")
+
+
+def _escape_marker(match: re.Match[str]) -> str:
+    opening, label, closing = match.groups()
+    return f"\\({label}{closing}" if opening else f"{label}\\{closing}"
+
+
 def _render_list(builder: _MarkdownBuilder, page_num: int, block: dict[str, object], b_text: str) -> None:
     items = block.get("items") or []
     if items:
@@ -432,7 +452,13 @@ def _render_list(builder: _MarkdownBuilder, page_num: int, block: dict[str, obje
         if b_text and not repeats_items:
             builder.append(b_text)
 
-        builder.append("\n".join(f"- {str(i)}" for i in items))
+        markers = block.get("markers") or ["-"] * len(items)
+        depths = block.get("depths") or [0] * len(items)
+        lines = [
+            f"{'    ' * depth}{marker if marker[0].isdigit() else '-'} {_LIST_MARKER_LOOKALIKE.sub(_escape_marker, item)}"
+            for item, marker, depth in zip(items, markers, depths, strict=True)
+        ]
+        builder.append("\n".join(lines))
     elif b_text:
         builder.append(b_text)
 
@@ -459,9 +485,7 @@ def _render_math(builder: _MarkdownBuilder, page_num: int, block: dict[str, obje
 
 
 def _render_figure(builder: _MarkdownBuilder, page_num: int, block: dict[str, object], b_text: str) -> None:
-    builder.emit_block_figure(page_num, str(block.get("image_id") or ""))
-    if b_text:
-        builder.append(b_text)
+    builder.emit_block_figure(page_num, str(block.get("image_id") or ""), b_text)
 
 
 BLOCK_RENDERERS: dict[str, Callable[[_MarkdownBuilder, int, dict[str, object], str], None]] = {

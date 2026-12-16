@@ -66,7 +66,11 @@ class BuildPageAgent(BaseModel, Step):
                     position = found + len(string)
                 if decision["label_of"]:
                     continue
-                reasons = [*([decision["reason"]] if decision["action"] == "flag" else []), *label_flags.get(block["id"], [])]
+                reasons = [
+                    *([decision["reason"]] if decision["action"] == "flag" else []),
+                    *label_flags.get(block["id"], []),
+                    *(["figure recovered from the PDF, check its place"] if block["image_id"] in item.metadata["recovered_figures"] else []),
+                ]
                 kept.append(
                     {
                         **block,
