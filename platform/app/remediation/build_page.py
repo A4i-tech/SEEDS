@@ -38,6 +38,8 @@ class BuildPageAgent(BaseModel, Step):
                         raise RuntimeError(f"Page {page}: block {block['id']} labels {target!r}, which is not a figure block")
                     if decision["action"] == "drop":
                         raise RuntimeError(f"Page {page}: block {block['id']} labels figure {target!r} but is dropped")
+                    if block["type"] not in ("paragraph", "heading"):
+                        raise RuntimeError(f"Page {page}: block {block['id']} is a {block['type']} and cannot label figure {target!r}")
                     labels.setdefault(target, []).append(block["text"])
                     if decision["action"] == "flag":
                         label_flags.setdefault(target, []).append(decision["reason"])
@@ -48,10 +50,6 @@ class BuildPageAgent(BaseModel, Step):
                 decision = decisions_by_id[block["id"]]
                 if decision["action"] not in ("keep", "drop", "flag"):
                     raise RuntimeError(f"Page {page}: block {block['id']} has unknown action {decision['action']!r}")
-                if decision["label_of"]:
-                    continue
-                if block["id"] in labels:
-                    block = {**block, "text": "\n".join(labels[block["id"]])}
                 strings = [
                     " ".join(string.split())
                     for string in [block["text"], *block["items"], *block["header"], *(c for row in block["rows"] for c in row)]
@@ -66,8 +64,17 @@ class BuildPageAgent(BaseModel, Step):
                     if found < 0:
                         raise RuntimeError(f"Page {page}: block {block['id']} text is not in the OCR text: {string!r}")
                     position = found + len(string)
+                if decision["label_of"]:
+                    continue
                 reasons = [*([decision["reason"]] if decision["action"] == "flag" else []), *label_flags.get(block["id"], [])]
-                kept.append({**block, "review_needed": bool(reasons), "review_reason": "; ".join(reasons)})
+                kept.append(
+                    {
+                        **block,
+                        "text": "\n".join(labels[block["id"]]) if block["id"] in labels else block["text"],
+                        "review_needed": bool(reasons),
+                        "review_reason": "; ".join(reasons),
+                    }
+                )
             markers = Counter(MARKER.findall(text))
             figures = Counter(block["image_id"] for block in kept if block["type"] == "figure")
             if markers != figures:

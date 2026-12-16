@@ -822,3 +822,79 @@ async def test_build_page_flagged_label_flags_the_figure_block():
     )
     figure = metadata["remediation"]["blocks"][0]
     assert (figure["review_needed"], figure["review_reason"]) == (True, "Rulr may be a letter error")
+
+
+async def test_build_page_raises_when_a_list_is_marked_as_a_label():
+    with pytest.raises(RuntimeError, match=r"Page 4.*b2"):
+        await _build_page('<image id="a"/>\n\n1. Root\n2. Stem', [("b1", "keep", ""), ("b2", "keep", "", "b1")])
+
+
+async def test_build_page_label_split_above_and_below_the_figure_joins_in_source_order():
+    metadata = await _build_page(
+        'Fig. 1\n\n<image id="a"/>\n\nA ruler',
+        [("b1", "keep", "", "b2"), ("b2", "keep", ""), ("b3", "keep", "", "b2")],
+    )
+    assert [(b["type"], b["text"]) for b in metadata["remediation"]["blocks"]] == [("figure", "Fig. 1\nA ruler")]
+
+
+async def test_build_page_label_after_the_next_paragraph_is_accepted():
+    metadata = await _build_page(
+        '<image id="a"/>\n\nBody text\n\nFig. 2: A tape',
+        [("b1", "keep", ""), ("b2", "keep", ""), ("b3", "keep", "", "b1")],
+    )
+    assert [(b["type"], b["text"]) for b in metadata["remediation"]["blocks"]] == [
+        ("figure", "Fig. 2: A tape"),
+        ("paragraph", "Body text"),
+    ]
+
+
+def _decide_assertion():
+    import yaml
+
+    steps = yaml.safe_load((Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation_v2.yaml").read_text())["steps"]
+    return next(s for s in steps if s.get("description", "").startswith("Decide for every block"))["config"]["assertions"][0]["expr"]
+
+
+_PAGE_BLOCKS = {
+    "metadata": {
+        "blocks": [
+            {"id": "b1", "type": "figure"},
+            {"id": "b2", "type": "paragraph"},
+            {"id": "b3", "type": "list"},
+        ]
+    }
+}
+
+
+@pytest.mark.parametrize(
+    ("decisions", "valid"),
+    [
+        ([("b1", "keep", ""), ("b2", "drop", ""), ("b3", "flag", "")], True),
+        ([("b1", "keep", ""), ("b2", "keep", "b1"), ("b3", "keep", "")], True),
+        ([("b1", "drop", ""), ("b2", "keep", ""), ("b3", "keep", "")], False),
+        ([("b1", "keep", ""), ("b2", "keep", "")], False),
+        ([("b1", "keep", ""), ("b2", "keep", ""), ("b2", "keep", ""), ("b3", "keep", "")], False),
+        ([("b1", "keep", ""), ("b2", "keep", "b3"), ("b3", "keep", "")], False),
+        ([("b1", "keep", ""), ("b2", "keep", ""), ("b3", "keep", "b1")], False),
+    ],
+)
+def test_v2_decide_assertion_accepts_only_decisions_build_page_can_use(decisions, valid):
+    import jq
+
+    output = [{"id": i, "action": a, "reason": "", "label_of": label} for i, a, label in decisions]
+    assert jq.compile(_decide_assertion(), args={"item": _PAGE_BLOCKS}).input_value(output).first() is valid
+
+
+def test_md_table_keeps_a_cell_beyond_the_header_width():
+    from app.remediation import render
+
+    assert "| 3 | 4 | 5 | 6 |" in render.md_table(["a", "b", "c"], [["3", "4", "5", "6"]])
+
+
+def test_a_table_with_a_header_and_no_rows_renders_its_header(tmp_path):
+    block = {"id": "b1", "type": "table", "level": 0, "text": "", "items": [], "header": ["Root", "Stem"], "rows": [], "image_id": ""}
+    page = {"id": "page-1", "content": "x", "encoding": "utf-8", "metadata": {"kind": "page", "page": 1, "remediation": {"blocks": [block], "removed_artifacts": []}}}
+
+    render_remediation({"items": [page]}, tmp_path / "artifacts")
+
+    assert "| Root | Stem |" in (tmp_path / "artifacts" / "raw.corrected.remediated.md").read_text(encoding="utf-8")

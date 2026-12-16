@@ -136,6 +136,14 @@ steps:
             reason: {type: string}
             label_of: {type: string}
           required: [id, action, reason, label_of]
+      assertions:
+        - expr: |
+            ([$item.metadata.blocks[] | {key: .id, value: .type}] | from_entries) as $types
+            | ([$item.metadata.blocks[] | select(.type == "figure") | .id]) as $figures
+            | (map(.id) | sort) == ($types | keys | sort)
+            and all(.[]; . as $d | ($d.action != "drop" or $types[$d.id] != "figure")
+              and ($d.label_of == "" or (($figures | index($d.label_of)) != null and ($types[$d.id] | IN("paragraph", "heading")))))
+          feedback: "Decide every block id exactly once and no other id. Never drop a figure block. label_of must be empty, or the id of a figure block, and only a paragraph or heading may carry it."
 
   - agent: build_page
     description: "Build each page from its kept and flagged blocks and stop the job on a broken check"

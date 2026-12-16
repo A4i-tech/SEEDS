@@ -27,13 +27,15 @@ logger = logging.getLogger(__name__)
 def md_table(header: list[str], rows: list[list[str]]) -> str:
     if not any(str(cell or "").strip() for cell in header):
         return html_table([], rows)
+    width = max([len(header), *(len(row) for row in rows)])
+    header = list(header) + [""] * (width - len(header))
     lines = [
         "| " + " | ".join(str(c).replace("|", "\\|") for c in header) + " |",
         "| " + " | ".join("---" for _ in header) + " |",
     ]
     for row in rows:
-        padded = list(row) + [""] * (len(header) - len(row))
-        lines.append("| " + " | ".join(str(c).replace("|", "\\|") for c in padded[: len(header)]) + " |")
+        padded = list(row) + [""] * (width - len(row))
+        lines.append("| " + " | ".join(str(c).replace("|", "\\|") for c in padded) + " |")
     return "\n".join(lines)
 
 
@@ -439,7 +441,7 @@ def _render_table(builder: _MarkdownBuilder, page_num: int, block: dict[str, obj
     header = [str(c) for c in (block.get("header") or [])]
     rows = [[str(c) for c in row] for row in (block.get("rows") or [])]
     builder.add_remediation_record({"page": page_num, "rule": "table_summary", "rows": len(rows)})
-    if rows:
+    if header or rows:
         builder.append(md_table(header, rows))
     else:
         builder.append("> Table structure found, cells unreadable. Needs manual entry.")
