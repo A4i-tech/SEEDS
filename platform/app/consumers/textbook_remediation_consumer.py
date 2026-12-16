@@ -45,7 +45,7 @@ logger = logging.getLogger(__name__)
 POLL_INTERVAL_SECONDS = 10
 JOB_TIMEOUT_SECONDS = 4 * 60 * 60
 MAX_PAGE_PX = 2000
-PIPELINE_PATH = Path(__file__).resolve().parent.parent / "remediation" / "textbook_remediation.yaml"
+PIPELINE_PATH = Path(__file__).resolve().parent.parent / "remediation" / "textbook_remediation_v2.yaml"
 
 
 def _count_lines(path: Path) -> int:
