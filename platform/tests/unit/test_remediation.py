@@ -148,70 +148,6 @@ async def test_run_translation_uploads_translated_artifacts(monkeypatch, tmp_pat
     assert blob.uploaded["textbook-remediation/job-1/translated.md"].decode("utf-8").strip() == translated
 
 
-def _block_tree_assertion(expr_substring: str) -> str:
-    import yaml
-
-    yaml_path = Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation.yaml"
-    doc = yaml.safe_load(yaml_path.read_text(encoding="utf-8"))
-    block_step = next(
-        s for s in doc["steps"]
-        if s["agent"] == "safe_extract" and "block tree" in s["description"]
-    )
-    return next(a["expr"] for a in block_step["config"]["assertions"] if expr_substring in a["expr"])
-
-
-def test_control_char_assertion_passes_clean_inline_math():
-    import jq
-
-    expr = _block_tree_assertion("\\u0000")
-    good = {"blocks": [{"text": "△ABC ≅ △PQR, ∠ACP + ∠BCP = 180°"}]}
-    assert jq.compile(expr).input_value(good).first() is True
-
-
-def test_control_char_assertion_fails_on_control_bytes():
-    import jq
-
-    expr = _block_tree_assertion("\\u0000")
-    bad = {"blocks": [{"text": "180^\x02"}]}
-    assert jq.compile(expr).input_value(bad).first() is False
-
-
-def _alt_text_assertion(expr_substring: str) -> str:
-    import yaml
-
-    yaml_path = Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation.yaml"
-    doc = yaml.safe_load(yaml_path.read_text(encoding="utf-8"))
-    alt_step = next(
-        s for s in doc["steps"]
-        if s["agent"] == "safe_extract" and "alt text" in s["description"]
-    )
-    return next(a["expr"] for a in alt_step["config"]["assertions"] if expr_substring in a["expr"])
-
-
-def test_alt_text_control_char_assertion_passes_clean_unicode():
-    import jq
-
-    expr = _alt_text_assertion("\\u0000")
-    good = {
-        "alt_text": "A right triangle marked 90°",
-        "observed_result": "",
-        "visible_labels": [{"label": "A", "gloss": "vertex A", "points_at": "top-left corner"}],
-    }
-    assert jq.compile(expr).input_value(good).first() is True
-
-
-def test_alt_text_control_char_assertion_fails_on_control_bytes():
-    import jq
-
-    expr = _alt_text_assertion("\\u0000")
-    bad = {
-        "alt_text": "The angle is 90\x00B4\x00",
-        "observed_result": "",
-        "visible_labels": [],
-    }
-    assert jq.compile(expr).input_value(bad).first() is False
-
-
 def test_render_remediation_flags_unknown_figure_marker(tmp_path):
     ctx = {
         "items": [
@@ -823,7 +759,7 @@ async def test_build_page_indic_text_survives_render_remediation_unchanged(tmp_p
     assert text in md
 
 
-def test_v2_yaml_builds_a_pipeline_with_all_steps_registered():
+def test_yaml_builds_a_pipeline_with_all_steps_registered():
     from omni_ingest.core.pipeline import create_pipeline_from_config, get_step_class
 
     from app.remediation import (  # noqa: F401
@@ -834,7 +770,7 @@ def test_v2_yaml_builds_a_pipeline_with_all_steps_registered():
         parse_page,
     )
 
-    yaml_path = Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation_v2.yaml"
+    yaml_path = Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation.yaml"
     runner = create_pipeline_from_config(yaml_path)
 
     names = [
@@ -998,7 +934,7 @@ async def test_build_page_label_after_the_next_paragraph_is_accepted():
 def _decide_assertion():
     import yaml
 
-    steps = yaml.safe_load((Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation_v2.yaml").read_text())["steps"]
+    steps = yaml.safe_load((Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation.yaml").read_text())["steps"]
     return next(s for s in steps if s.get("description", "").startswith("Decide for every block"))["config"]["assertions"][0]["expr"]
 
 
@@ -1025,7 +961,7 @@ _PAGE_BLOCKS = {
         ([("b1", "keep", ""), ("b2", "keep", ""), ("b3", "keep", "b1")], False),
     ],
 )
-def test_v2_decide_assertion_accepts_only_decisions_build_page_can_use(decisions, valid):
+def test_decide_assertion_accepts_only_decisions_build_page_can_use(decisions, valid):
     import jq
 
     output = [{"id": i, "action": a, "reason": "", "label_of": label, "box_of": ""} for i, a, label in decisions]
@@ -1040,7 +976,7 @@ def test_v2_decide_assertion_accepts_only_decisions_build_page_can_use(decisions
         ([("b1", "keep", ""), ("b2", "keep", ""), ("b3", "keep", "missing")], False),
     ],
 )
-def test_v2_decide_assertion_accepts_only_known_box_ids(decisions, valid):
+def test_decide_assertion_accepts_only_known_box_ids(decisions, valid):
     import jq
 
     output = [{"id": i, "action": a, "reason": "", "label_of": "", "box_of": box} for i, a, box in decisions]
@@ -1100,11 +1036,11 @@ async def test_decode_codes_names_any_other_format_by_its_format():
     assert (await _decode_codes(zxingcpp.BarcodeFormat.DataMatrix, "LOT 42"))["alt_text"] == "DataMatrix: LOT 42"
 
 
-def test_v2_alt_text_step_selects_only_figures_without_decoded_alt_text():
+def test_alt_text_step_selects_only_figures_without_decoded_alt_text():
     import jq
     import yaml
 
-    steps = yaml.safe_load((Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation_v2.yaml").read_text())["steps"]
+    steps = yaml.safe_load((Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation.yaml").read_text())["steps"]
     foreach = next(s for s in steps if s.get("description", "").startswith("Write alt text"))["config"]["foreach"]
     doc = {
         "metadata": {"book": {"language": "English"}},
@@ -1119,7 +1055,7 @@ def test_v2_alt_text_step_selects_only_figures_without_decoded_alt_text():
 def _alt_text_assertions():
     import yaml
 
-    steps = yaml.safe_load((Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation_v2.yaml").read_text())["steps"]
+    steps = yaml.safe_load((Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation.yaml").read_text())["steps"]
     return next(s for s in steps if s.get("description", "").startswith("Write alt text"))["config"]["assertions"]
 
 
@@ -1142,11 +1078,11 @@ def _alt_text_is_accepted(alt_text):
         "A rod ABOUT 2 TIMES as long as the tape.",
     ],
 )
-def test_v2_alt_text_assertion_rejects_looks_like_wording(alt_text):
+def test_alt_text_assertion_rejects_looks_like_wording(alt_text):
     assert not _alt_text_is_accepted(alt_text)
 
 
-def test_v2_alt_text_assertion_accepts_a_plain_description():
+def test_alt_text_assertion_accepts_a_plain_description():
     assert _alt_text_is_accepted("A hand with five fingers spread flat on the edge of a table. The thumb is on the left.")
     assert _alt_text_is_accepted("A scale marked from 0 to 15 cm. Each division is 1 cm.")
 
