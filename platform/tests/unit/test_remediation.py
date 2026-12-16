@@ -447,6 +447,75 @@ async def test_page_image_adds_one_item_per_page_linked_to_its_page_item():
     assert [await item.content.read(ctx) for item in page_images] == [b"pdf1", b"pdf2", b"pdf3"]
 
 
+async def _parse_page_blocks(markdown):
+    from omni_ingest.core.model import ByteContent, KnowledgeItem, ResolvedResource
+    from omni_ingest.core.pipeline import IngestionContext
+
+    from app.remediation.parse_page import ParsePageAgent
+
+    page = KnowledgeItem(content=ByteContent.from_bytes(markdown.encode(), content_type="text/markdown"), metadata={"page": 1})
+    ctx = IngestionContext(resource=ResolvedResource(uri="", content=ByteContent()), items=[page])
+    await ParsePageAgent().run(ctx)
+    return page.metadata["blocks"]
+
+
+async def test_parse_page_heading_level_from_hashes():
+    blocks = await _parse_page_blocks("### Nutrition in Plants\n\nPlants make food.")
+
+    assert (blocks[0]["id"], blocks[0]["type"], blocks[0]["level"], blocks[0]["text"]) == (
+        "b1",
+        "heading",
+        3,
+        "Nutrition in Plants",
+    )
+    assert (blocks[1]["id"], blocks[1]["type"], blocks[1]["level"]) == ("b2", "paragraph", 0)
+
+
+async def test_parse_page_list_items_keep_printed_numbers():
+    blocks = await _parse_page_blocks("1. पहला\n2. दूसरा\n12. बारहवाँ")
+
+    assert blocks[0]["type"] == "list"
+    assert blocks[0]["items"] == ["1. पहला", "2. दूसरा", "12. बारहवाँ"]
+
+
+async def test_parse_page_marker_becomes_figure_block_in_place():
+    blocks = await _parse_page_blocks('Before\n\n<image id="abc-123"/>\n\nAfter')
+
+    assert [(block["type"], block["image_id"]) for block in blocks] == [
+        ("paragraph", ""),
+        ("figure", "abc-123"),
+        ("paragraph", ""),
+    ]
+
+
+async def test_parse_page_table_cells_are_verbatim_without_separator_row():
+    blocks = await _parse_page_blocks("| नाम | ಮೌಲ್ಯ |\n|---|---|\n| ५ cm | 10.50 |\n| x | y |")
+
+    assert blocks[0]["type"] == "table"
+    assert blocks[0]["header"] == ["नाम", "ಮೌಲ್ಯ"]
+    assert blocks[0]["rows"] == [["५ cm", "10.50"], ["x", "y"]]
+
+
+async def test_parse_page_every_block_string_is_found_in_the_source():
+    source = (
+        "# Title\n\nSome text.\n\n- one\n- two\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n"
+        '<image id="f1"/>\n\nClosing.'
+    )
+
+    blocks = await _parse_page_blocks(source)
+
+    strings = []
+    for block in blocks:
+        strings += [block["text"], *block["items"], *block["header"], *(cell for row in block["rows"] for cell in row)]
+        strings.append(block["image_id"])
+    assert all(string in source for string in strings)
+    assert [block["id"] for block in blocks] == ["b1", "b2", "b3", "b4", "b5", "b6"]
+
+
+async def test_parse_page_empty_text_gives_no_blocks():
+    assert await _parse_page_blocks("") == []
+
+
 
 
 def test_repair_image_markup_restores_syntax_and_original_paths():
