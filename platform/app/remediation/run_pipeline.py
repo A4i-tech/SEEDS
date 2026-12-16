@@ -44,6 +44,7 @@ from pydantic import TypeAdapter  # noqa: E402
 
 from app.remediation import (  # noqa: E402, F401
     build_page,
+    decode_codes,
     detach_content,
     page_image,
     parse_page,

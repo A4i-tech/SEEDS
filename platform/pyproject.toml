@@ -55,6 +55,7 @@ liblouis = [
 ]
 rapidfuzz = "^3.14.6"
 langfuse = {version = ">=3.9,<6", optional = true}
+zxing-cpp = ">=2.2"
 
 [tool.poetry.extras]
 azure = ["azure-ai-translation-text", "azure-servicebus"]

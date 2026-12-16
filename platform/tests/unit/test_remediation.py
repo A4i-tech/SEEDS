@@ -755,7 +755,13 @@ async def test_build_page_indic_text_survives_render_remediation_unchanged(tmp_p
 def test_v2_yaml_builds_a_pipeline_with_all_steps_registered():
     from omni_ingest.core.pipeline import create_pipeline_from_config, get_step_class
 
-    from app.remediation import build_page, detach_content, page_image, parse_page  # noqa: F401
+    from app.remediation import (  # noqa: F401
+        build_page,
+        decode_codes,
+        detach_content,
+        page_image,
+        parse_page,
+    )
 
     yaml_path = Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation_v2.yaml"
     runner = create_pipeline_from_config(yaml_path)
@@ -769,6 +775,7 @@ def test_v2_yaml_builds_a_pipeline_with_all_steps_registered():
         "extract",
         "extract",
         "build_page",
+        "decode_codes",
         "extract",
         "transform",
         "lineage",
@@ -898,3 +905,57 @@ def test_a_table_with_a_header_and_no_rows_renders_its_header(tmp_path):
     render_remediation({"items": [page]}, tmp_path / "artifacts")
 
     assert "| Root | Stem |" in (tmp_path / "artifacts" / "raw.corrected.remediated.md").read_text(encoding="utf-8")
+
+
+async def _decode_codes(fmt, text):
+    import io
+
+    import numpy
+    import zxingcpp
+    from omni_ingest.core.model import ByteContent, KnowledgeItem, ResolvedResource
+    from omni_ingest.core.pipeline import IngestionContext
+    from PIL import Image
+
+    from app.remediation.decode_codes import DecodeCodesAgent
+
+    png = io.BytesIO()
+    Image.fromarray(numpy.array(zxingcpp.write_barcode_to_image(zxingcpp.create_barcode(text, fmt)))).save(png, format="PNG")
+    figure = KnowledgeItem(content=ByteContent.from_bytes(png.getvalue(), content_type="image/png"), metadata={"kind": "image"})
+    ctx = IngestionContext(resource=ResolvedResource(uri="", content=ByteContent()), items=[figure])
+    await DecodeCodesAgent().run(ctx)
+    return figure.metadata["accessibility"]
+
+
+async def test_decode_codes_replaces_a_qr_figure_alt_text_with_its_url():
+    import zxingcpp
+
+    access = await _decode_codes(zxingcpp.BarcodeFormat.QRCode, "https://example.org/a?id=1")
+    assert access == {"alt_text": "QR code: https://example.org/a?id=1", "review_needed": False, "review_reason": ""}
+
+
+async def test_decode_codes_labels_an_ean13_that_starts_with_978_as_an_isbn():
+    import zxingcpp
+
+    assert (await _decode_codes(zxingcpp.BarcodeFormat.EAN13, "9780786838653"))["alt_text"] == "ISBN: 9780786838653"
+
+
+async def test_decode_codes_names_any_other_format_by_its_format():
+    import zxingcpp
+
+    assert (await _decode_codes(zxingcpp.BarcodeFormat.DataMatrix, "LOT 42"))["alt_text"] == "DataMatrix: LOT 42"
+
+
+def test_v2_alt_text_step_selects_only_figures_without_decoded_alt_text():
+    import jq
+    import yaml
+
+    steps = yaml.safe_load((Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation_v2.yaml").read_text())["steps"]
+    foreach = next(s for s in steps if s.get("description", "").startswith("Write alt text"))["config"]["foreach"]
+    doc = {
+        "metadata": {"book": {"language": "English"}},
+        "items": [
+            {"id": "code", "metadata": {"kind": "image", "accessibility": {"alt_text": "QR code: x"}}},
+            {"id": "drawing", "metadata": {"kind": "image"}},
+        ],
+    }
+    assert [row["id"] for row in jq.compile(foreach).input_value(doc).all()] == ["drawing"]
