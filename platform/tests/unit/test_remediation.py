@@ -417,6 +417,36 @@ async def test_translate_agent_translates_figure_accessibility(monkeypatch):
     assert ctx.metadata["accessibility"]["alt_text"] == "परीक्षण चित्र"
 
 
+async def test_page_image_adds_one_item_per_page_linked_to_its_page_item():
+    import uuid
+
+    from omni_ingest.core.model import ByteContent, KnowledgeItem, ResolvedResource, StepStatus
+    from omni_ingest.core.pipeline import IngestionContext
+
+    from app.remediation.page_image import PageImageAgent
+
+    pages = [
+        KnowledgeItem(
+            id=uuid.UUID(int=page),
+            content=ByteContent.from_bytes(b"pdf%d" % page, content_type="application/pdf"),
+            metadata={"page": page},
+        )
+        for page in (1, 2, 3)
+    ]
+    ctx = IngestionContext(resource=ResolvedResource(uri="", content=ByteContent()), items=list(pages))
+
+    result = await PageImageAgent().run(ctx)
+
+    assert result.status == StepStatus.SUCCESS
+    assert len(result.items) == 6
+    page_images = result.items[3:]
+    assert [item.metadata["kind"] for item in page_images] == ["page_image"] * 3
+    assert [(item.metadata["page"], item.metadata["page_item_id"]) for item in page_images] == [
+        (page.metadata["page"], str(page.id)) for page in pages
+    ]
+    assert [await item.content.read(ctx) for item in page_images] == [b"pdf1", b"pdf2", b"pdf3"]
+
+
 
 
 def test_repair_image_markup_restores_syntax_and_original_paths():
