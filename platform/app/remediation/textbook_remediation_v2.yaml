@@ -1,0 +1,145 @@
+pipeline_id: textbook_remediation_v2
+domain_profile: accessibility
+input_modality: document
+description: "Remediate a scanned textbook into clean page text. The text is copied from the OCR, never written by a model."
+
+parameters:
+  properties:
+    language:
+      type: string
+      description: "Language of the body text"
+      default: "auto"
+    ocr_engine:
+      type: string
+      description: "OCR engine name"
+      default: "azure_mistral"
+    verify_model:
+      type: string
+      description: "Chat model used for the book profile and the page decisions"
+      default: "azure-responses:gpt-4.1-mini"
+    page_concurrency:
+      type: integer
+      minimum: 1
+      description: "Pages processed at the same time"
+      default: 4
+    profile_pages:
+      type: integer
+      minimum: 1
+      description: "Pages sampled, evenly spaced across the book, to build the book profile"
+      default: 8
+
+steps:
+  - agent: page_chunking
+    description: "Split the book into single-page PDFs"
+    config:
+      mode: pdf
+
+  - agent: page_image
+    description: "Keep a copy of each page PDF as its own item so the decide step can show the page to the model"
+
+  - agent: ocr
+    description: "Read page text with the configured OCR model"
+    config:
+      engine: ${.config.ocr_engine}
+      src_lang: ${.config.language}
+      foreach: '.items[] | select(.metadata.kind != "image" and .metadata.kind != "page_image")'
+      extract_images: true
+      image_min_size: 40
+      extract_header_footer: true
+      deduplicate: true
+
+  - agent: transform
+    description: "Rebuild page items so OCR figure payloads leave the content metadata"
+    config:
+      update: [items]
+      value: "."
+
+  - agent: parse_page
+    description: "Cut each OCR page into ordered blocks with ids, copying the OCR text"
+
+  - agent: extract
+    description: "Build the book profile from pages sampled across the whole book"
+    config:
+      foreach: '[.items[] | select(.metadata.kind != "image" and .metadata.kind != "page_image")] | sort_by(.metadata.page) | length as $n | ([${.config.profile_pages}, $n] | min) as $k | [range(0; $k) as $i | .[($i * $n / $k | floor)] | .text] | {text: join("\n\n")}'
+      input: ".text"
+      path: ".metadata.book"
+      model: ${.config.verify_model}
+      retries: 3
+      prompt: |
+        You read sample pages of a school textbook, taken evenly from the whole book.
+        Report what the pages print: the grade, the subject, the medium of instruction,
+        the issuing board, and the title. Use the printed text only. Never infer a value
+        from a syllabus you recognise. Set a field to an empty string when the pages do
+        not print it.
+
+        In style_notes, describe how this book writes, as the pages show it: the script
+        its digits use, the language of its units and symbols, how it numbers headings and
+        lists, and any mixing of languages on one page. Describe only what you see. These
+        notes help a later reader copy the book as it is printed. They never change the text.
+      schema:
+        type: object
+        properties:
+          grade: {type: string}
+          subject: {type: string}
+          language: {type: string}
+          board: {type: string}
+          title: {type: string}
+          style_notes: {type: string}
+          evidence: {type: string, description: "The printed line each value came from"}
+        required: [grade, subject, language, board, title, style_notes, evidence]
+
+  - agent: extract
+    description: "Decide for every block of a page whether to keep it, drop it as non-subject print, or flag it for review"
+    config:
+      foreach: '.metadata.book as $book | ([.items[] | select(.metadata.kind == "page_image") | {key: .metadata.page_item_id, value: .id}] | from_entries) as $images | .items[] | select(.metadata.kind != "image" and .metadata.kind != "page_image") | . + {book: $book, page_image_id: $images[.id]}'
+      input: "[.page_image_id]"
+      context: '"Book facts: " + (.book | tojson) + "\n\nBlocks: " + (.metadata.blocks | tojson)'
+      path: ".metadata.decisions"
+      model: ${.config.verify_model}
+      concurrency: ${.config.page_concurrency}
+      retries: 3
+      prompt: |
+        You are given one page of a school textbook as an image, facts about the book, and
+        the blocks the OCR text of that page was cut into. Each block has an id. Decide what
+        happens to every block.
+
+        - keep: the block is subject matter of the book. Headings, paragraphs, lists,
+          tables, figures, exercises, examples, and captions are subject matter.
+        - drop: the block is print that is not subject matter: page numbers, running
+          headers and footers, print-run and file marks, QR codes, short links, and
+          registration marks.
+        - flag: the block is subject matter, but its text looks wrong or unreadable when
+          you compare it with the page image. Never correct it.
+
+        Decide every block id exactly once, and no other id. When you are not sure a block
+        is non-subject print, keep it. Give a short reason for every drop and every flag.
+        Return ids, actions, and reasons only. Never write or copy any block text.
+
+        The book facts and the page image help you judge what is subject matter. They never
+        change the text.
+      schema:
+        type: array
+        items:
+          type: object
+          properties:
+            id: {type: string}
+            action:
+              type: string
+              enum: [keep, drop, flag]
+            reason: {type: string}
+          required: [id, action, reason]
+
+  - agent: build_page
+    description: "Build each page from its kept and flagged blocks and stop the job on a broken check"
+
+  - agent: transform
+    description: "Remove the page copies so they are not rendered as pages"
+    config:
+      update: [items]
+      value: '.items |= map(select(.metadata.kind != "page_image"))'
+
+  - agent: lineage
+    description: "Record the run for audit"
+
+  - agent: detach_content
+    description: "Move image bytes to disk and clear the resource content before the context is dumped to JSON"

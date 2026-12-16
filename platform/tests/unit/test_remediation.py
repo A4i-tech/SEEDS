@@ -748,3 +748,27 @@ async def test_build_page_indic_text_survives_render_remediation_unchanged(tmp_p
 
     md = (tmp_path / "artifacts" / "raw.corrected.remediated.md").read_text(encoding="utf-8")
     assert text in md
+
+
+def test_v2_yaml_builds_a_pipeline_with_all_steps_registered():
+    from omni_ingest.core.pipeline import create_pipeline_from_config, get_step_class
+
+    from app.remediation import build_page, detach_content, page_image, parse_page  # noqa: F401
+
+    yaml_path = Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation_v2.yaml"
+    runner = create_pipeline_from_config(yaml_path)
+
+    names = [
+        "page_chunking",
+        "page_image",
+        "ocr",
+        "transform",
+        "parse_page",
+        "extract",
+        "extract",
+        "build_page",
+        "transform",
+        "lineage",
+        "detach_content",
+    ]
+    assert [type(step) for step in runner.steps] == [get_step_class(name) for name in names]
