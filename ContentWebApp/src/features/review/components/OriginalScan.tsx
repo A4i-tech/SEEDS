@@ -4,10 +4,11 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toApiState } from '@shared/utils/apiState';
 import { useObjectUrl } from '../hooks/useObjectUrl';
-import { getArtifactMarkdown, getSourcePage, getSourcePdf, reviewKeys } from '../api/review';
+import { getAltRecords, getArtifactMarkdown, getSourcePage, getSourcePdf, reviewKeys } from '../api/review';
 import { pageContent, splitIntoPages, toPlainText } from '../utils/remediationPages';
 import { joinSegments, leadingPages, splitSegments } from '../utils/remediationFigures';
 import type { FrameSync } from '../hooks/useSyncedScroll';
+import { FigureImage } from './FigureBlock';
 import { ReviewFrame } from './ReviewFrame';
 import { ScanCrop } from './ScanCrop';
 
@@ -38,9 +39,10 @@ function ScanPdf({ jobId, pageNum }: { jobId: string; pageNum: number }) {
   );
 }
 
-function OcrText({ jobId, pageIndex, onInsert }: { jobId: string; pageIndex: number; onInsert: (markdown: string) => void }) {
+function OcrText({ jobId, pageIndex, onInsert, onAdd }: { jobId: string; pageIndex: number; onInsert: (markdown: string) => void; onAdd: (imageName: string, alt: string) => void }) {
   const { t } = useTranslation();
   const raw = useQuery({ queryKey: reviewKeys.raw(jobId), queryFn: () => getArtifactMarkdown(jobId, 'raw') });
+  const alt = useQuery({ queryKey: reviewKeys.alt(jobId), queryFn: () => getAltRecords(jobId), initialData: [] });
   const pages = useMemo(() => splitIntoPages(raw.data ?? ''), [raw.data]);
   const state = toApiState(raw);
   if (state.status === 'error') return <Alert>{state.error.message}</Alert>;
@@ -51,10 +53,15 @@ function OcrText({ jobId, pageIndex, onInsert }: { jobId: string; pageIndex: num
     <Stack gap="xs">
       {blocks.map((segment, index) => {
         const markdown = joinSegments([segment]);
+        const figure = alt.data.find((record) => markdown.trim() === `<image id="${record.id}"/>`);
         return (
           <Group key={index} gap="xs" align="flex-start" wrap="nowrap">
-            <Text flex={1} style={{ whiteSpace: 'pre-wrap' }}>{toPlainText(markdown)}</Text>
-            <Button variant="subtle" size="compact-sm" onClick={() => onInsert(markdown)}>
+            {figure ? (
+              <FigureImage jobId={jobId} imageName={figure.image_name} alt={figure.alt_text} />
+            ) : (
+              <Text flex={1} style={{ whiteSpace: 'pre-wrap' }}>{toPlainText(markdown)}</Text>
+            )}
+            <Button variant="subtle" size="compact-sm" onClick={() => (figure ? onAdd(figure.image_name, figure.alt_text) : onInsert(markdown))}>
               {t('review.blocks.insertBelow')}
             </Button>
           </Group>
@@ -99,7 +106,7 @@ export function OriginalScan({
         </Group>
       </Group>
       <ReviewFrame label={t('review.scanTitle')} sync={sync}>
-        {mode === 'ocr' && <OcrText jobId={jobId} pageIndex={pageIndex} onInsert={onInsert} />}
+        {mode === 'ocr' && <OcrText jobId={jobId} pageIndex={pageIndex} onInsert={onInsert} onAdd={onAdd} />}
         {mode === 'crop' && <ScanCrop jobId={jobId} pageNum={pageNum} onAdd={onAdd} onInsert={onInsert} />}
         {mode === 'scan' && hasPageImages && <ScanImage jobId={jobId} pageNum={pageNum} />}
         {mode === 'scan' && !hasPageImages && <ScanPdf jobId={jobId} pageNum={pageNum} />}

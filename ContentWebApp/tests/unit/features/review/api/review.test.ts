@@ -27,16 +27,16 @@ describe('review api', () => {
   it('getAltRecords parses each JSONL line, keeping an empty alt text', async () => {
     vi.mocked(apiClient.get).mockResolvedValue({
       data: [
-        JSON.stringify({ page: 1, image_name: 'a.png', alt_text: 'A plant' }),
-        JSON.stringify({ page: 1, image_name: 'b.png', alt_text: '' }),
-        JSON.stringify({ page: 2, image_name: 'c.png', alt_text: 'A chart' }),
+        JSON.stringify({ id: 'id-a', page: 1, image_name: 'a.png', alt_text: 'A plant' }),
+        JSON.stringify({ id: 'id-b', page: 1, image_name: 'b.png', alt_text: '' }),
+        JSON.stringify({ id: 'id-c', page: 2, image_name: 'c.png', alt_text: 'A chart' }),
       ].join('\n'),
     })
     const records = await getAltRecords('job 1')
     expect(records).toEqual([
-      { page: 1, image_name: 'a.png', alt_text: 'A plant' },
-      { page: 1, image_name: 'b.png', alt_text: '' },
-      { page: 2, image_name: 'c.png', alt_text: 'A chart' },
+      { id: 'id-a', page: 1, image_name: 'a.png', alt_text: 'A plant' },
+      { id: 'id-b', page: 1, image_name: 'b.png', alt_text: '' },
+      { id: 'id-c', page: 2, image_name: 'c.png', alt_text: 'A chart' },
     ])
     expect(apiClient.get).toHaveBeenCalledWith('/textbook-remediation/jobs/job%201/artifacts/alt')
   })

@@ -13,6 +13,7 @@ export async function getArtifactMarkdown(jobId: string, name: 'raw' | 'correcte
 }
 
 const altRecordSchema = z.object({
+  id: text,
   page: z.number(),
   image_name: text,
   alt_text: text,
