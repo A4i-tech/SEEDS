@@ -619,3 +619,101 @@ def test_render_remediation_keeps_a_question_stem_above_its_options(tmp_path):
     assert "The SI unit of temperature is\n\n- Kelvin\n- Joule" in md
     assert md.count("Heat") == 1
     assert "Which of 2 and 3 is prime?\n\n- 2\n- 3" in md
+
+
+async def _build_page(markdown, decisions, blocks=None):
+    from omni_ingest.core.model import ByteContent, KnowledgeItem, ResolvedResource
+    from omni_ingest.core.pipeline import IngestionContext
+
+    from app.remediation.build_page import BuildPageAgent
+
+    page = KnowledgeItem(content=ByteContent.from_bytes(markdown.encode(), content_type="text/markdown"), metadata={"page": 4})
+    ctx = IngestionContext(resource=ResolvedResource(uri="", content=ByteContent()), items=[page])
+    if blocks is None:
+        from app.remediation.parse_page import ParsePageAgent
+
+        await ParsePageAgent().run(ctx)
+    else:
+        page.metadata["blocks"] = blocks
+    page.metadata["decisions"] = [{"id": i, "action": a, "reason": r} for i, a, r in decisions]
+    await BuildPageAgent().run(ctx)
+    return page.metadata
+
+
+async def test_build_page_keep_copies_block_unchanged():
+    metadata = await _build_page("# Title\n\nPlants make\nfood.", [("b1", "keep", ""), ("b2", "keep", "")])
+
+    assert metadata["remediation"]["blocks"][1] == {
+        "id": "b2",
+        "type": "paragraph",
+        "level": 0,
+        "text": "Plants make\nfood.",
+        "items": [],
+        "header": [],
+        "rows": [],
+        "image_id": "",
+        "review_needed": False,
+        "review_reason": "",
+    }
+    assert metadata["remediation"]["removed_artifacts"] == []
+    assert metadata["verified"] == {"corrections": []}
+
+
+async def test_build_page_flag_keeps_block_with_review_fields():
+    metadata = await _build_page("Plants maek food.", [("b1", "flag", "maek may be a letter error")])
+
+    block = metadata["remediation"]["blocks"][0]
+    assert block["text"] == "Plants maek food."
+    assert block["review_needed"] is True
+    assert block["review_reason"] == "maek may be a letter error"
+
+
+async def test_build_page_drop_moves_block_to_removed_artifacts():
+    metadata = await _build_page("Body text\n\nPage 12", [("b1", "keep", ""), ("b2", "drop", "page number")])
+
+    assert [block["text"] for block in metadata["remediation"]["blocks"]] == ["Body text"]
+    assert metadata["remediation"]["removed_artifacts"] == [{"kind": "page number", "value": "Page 12"}]
+
+
+async def test_build_page_output_follows_source_order():
+    metadata = await _build_page("First\n\nSecond", [("b2", "keep", ""), ("b1", "keep", "")])
+
+    assert [block["text"] for block in metadata["remediation"]["blocks"]] == ["First", "Second"]
+
+
+async def test_build_page_raises_when_a_block_has_no_decision():
+    with pytest.raises(RuntimeError, match=r"Page 4.*b2.*no decision"):
+        await _build_page("First\n\nSecond", [("b1", "keep", "")])
+
+
+async def test_build_page_raises_on_repeated_or_unknown_id():
+    with pytest.raises(RuntimeError, match=r"Page 4.*repeat.*b1"):
+        await _build_page("First", [("b1", "keep", ""), ("b1", "drop", "x")])
+    with pytest.raises(RuntimeError, match=r"Page 4.*unknown.*b9"):
+        await _build_page("First", [("b1", "keep", ""), ("b9", "keep", "")])
+
+
+async def test_build_page_raises_when_a_figure_marker_is_missing():
+    with pytest.raises(RuntimeError, match=r"Page 4.*figure markers"):
+        await _build_page('Before\n\n<image id="abc"/>', [("b1", "keep", ""), ("b2", "drop", "figure")])
+
+
+async def test_build_page_raises_when_text_is_not_in_the_source_or_out_of_order():
+    block = {"id": "b1", "type": "paragraph", "level": 0, "text": "Reworded", "items": [], "header": [], "rows": [], "image_id": ""}
+    with pytest.raises(RuntimeError, match=r"Page 4.*not in the OCR text"):
+        await _build_page("Original", [("b1", "keep", "")], blocks=[block])
+    first = {**block, "id": "b1", "text": "Second"}
+    second = {**block, "id": "b2", "text": "First"}
+    with pytest.raises(RuntimeError, match=r"Page 4.*out of source order"):
+        await _build_page("First\n\nSecond", [("b1", "keep", ""), ("b2", "keep", "")], blocks=[first, second])
+
+
+async def test_build_page_tamil_text_survives_render_remediation_unchanged(tmp_path):
+    tamil = "தாவரங்கள் உணவைத் தயாரிக்கின்றன.\nஒளிச்சேர்க்கை 5 cm ஆழத்தில் நடைபெறுகிறது."
+    metadata = await _build_page(tamil, [("b1", "keep", "")])
+    ctx = {"items": [{"id": "page-1", "content": tamil, "encoding": "utf-8", "metadata": {"kind": "page", **metadata}}]}
+
+    render_remediation(ctx, tmp_path / "artifacts")
+
+    md = (tmp_path / "artifacts" / "raw.corrected.remediated.md").read_text(encoding="utf-8")
+    assert tamil in md

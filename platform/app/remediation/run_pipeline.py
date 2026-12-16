@@ -43,6 +43,7 @@ from omni_ingest.port.metadata_store import NullMetadataStore  # noqa: E402
 from pydantic import TypeAdapter  # noqa: E402
 
 from app.remediation import (  # noqa: E402, F401
+    build_page,
     detach_content,
     page_image,
     parse_page,
