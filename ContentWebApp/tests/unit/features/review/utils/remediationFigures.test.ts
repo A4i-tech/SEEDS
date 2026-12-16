@@ -34,6 +34,12 @@ describe('splitSegments', () => {
     ])
   })
 
+  it('reads an escaped backslash inside the alt text of a labelled figure', () => {
+    expect(splitSegments('![Fig. 1](images/p-1.png){alt="The path C:\\\\dir ends with a backslash\\\\"}')).toEqual([
+      { type: 'figure', imageName: 'p-1.png', figure: { alt: 'The path C:\\dir ends with a backslash\\', label: 'Fig. 1' } },
+    ])
+  })
+
   it('does not treat an image inside a paragraph as a figure block', () => {
     expect(splitSegments('See ![x](images/a.png) here')).toEqual([{ type: 'text', markdown: 'See ![x](images/a.png) here' }])
   })
@@ -51,6 +57,7 @@ describe('joinSegments', () => {
   it.each([
     '![Fig. 5.1: Use of handspan](images/p-1.png){alt="A hand on a table edge"}',
     '![Fig. 1](images/p-1.png){alt="The word \\"scale\\" is printed"}',
+    '![Fig. 1](images/p-1.png){alt="The path C:\\\\dir ends with a backslash\\\\"}',
     '![Fig. 1](images/p-1.png){alt=""}',
     '![A plant](images/p-1.png)',
   ])('round-trips the figure %s', (figure) => {

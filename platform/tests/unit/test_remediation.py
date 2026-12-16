@@ -1199,6 +1199,11 @@ def test_render_figure_with_a_quote_in_alt_escapes_it(tmp_path):
     assert '{alt="The word \\"scale\\" is printed"}' in md
 
 
+def test_render_figure_with_a_backslash_in_alt_escapes_it(tmp_path):
+    md = _figure_markdown(tmp_path, "Fig. 1", "The path C:\\dir ends with a backslash\\")
+    assert '{alt="The path C:\\\\dir ends with a backslash\\\\"}' in md
+
+
 def test_render_figure_label_is_kept_as_text_when_the_figure_is_not_emitted(tmp_path):
     md = _figure_markdown(tmp_path, "Fig. 1: A seal", "ignored", kind="decorative")
     assert "Fig. 1: A seal" in md

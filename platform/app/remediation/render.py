@@ -391,7 +391,7 @@ class _MarkdownBuilder:
         alt = " ".join(str(fig["alt_text"]).split())
         caption = " ".join(label.split())
         if caption:
-            quoted = alt.replace('"', '\\"')
+            quoted = alt.replace("\\", "\\\\").replace('"', '\\"')
             self._blocks.append(f'![{caption}]({fig["src"]}){{alt="{quoted}"}}')
         else:
             self._blocks.append(f"![{alt}]({fig['src']})")

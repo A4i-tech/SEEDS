@@ -22,14 +22,14 @@ const oneLine = (text: string) => text.trim().replace(/\s*\n\s*/g, ' ');
 
 export function figureMarkdown(imageName: string, { alt, label }: Figure): string {
   if (!oneLine(label)) return `![${oneLine(alt)}](images/${imageName})`;
-  return `![${oneLine(label)}](images/${imageName}){alt="${oneLine(alt).replace(/"/g, '\\"')}"}`;
+  return `![${oneLine(label)}](images/${imageName}){alt="${oneLine(alt).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"}`;
 }
 
 export function splitSegments(page: string): Segment[] {
   return page.split(/\n{2,}/).map((block): Segment => {
     const match = FIGURE_BLOCK.exec(block.trim());
     if (match && match[4] !== undefined) {
-      return { type: 'figure', imageName: match[2], figure: { alt: match[4].replace(/\\"/g, '"'), label: match[1] } };
+      return { type: 'figure', imageName: match[2], figure: { alt: match[4].replace(/\\(["\\])/g, '$1'), label: match[1] } };
     }
     if (match) return { type: 'figure', imageName: match[2], figure: { alt: match[3] ?? match[1], label: '' } };
     return { type: isRawBlock(block.trim()) ? 'raw' : 'text', markdown: block };

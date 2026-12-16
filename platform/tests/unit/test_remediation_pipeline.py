@@ -241,8 +241,8 @@ def test_figure_block_with_mangled_id_uses_next_unused_page_figure():
         "fig-b": {"page": 1, "src": "images/b.png", "alt_text": "B"},
     }
     builder = render._MarkdownBuilder(figures, [], [])
-    builder.emit_block_figure(1, "fig- b")
-    builder.emit_block_figure(1, "garbled-id")
+    builder.emit_block_figure(1, "fig- b", "")
+    builder.emit_block_figure(1, "garbled-id", "")
     builder.emit_page_figures(1)
 
     assert builder.body("") == "![B](images/b.png)\n\n![A](images/a.png)\n"
