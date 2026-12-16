@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -115,7 +116,37 @@ def markdown_to_format(
     )
 
 
-_REFERENCE_DOCX = Path(__file__).resolve().parent / "reference.docx"
+_FOOTER_PART = (
+    b'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    b'<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:pPr><w:jc w:val="center"/></w:pPr>'
+    b'<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>'
+    b'<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p></w:ftr>'
+)
+_FOOTER_RELATIONSHIP = (
+    b'<Relationship Id="rIdFooter1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>'
+)
+_FOOTER_CONTENT_TYPE = (
+    b'<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>'
+)
+_FOOTER_REFERENCE = b'<w:sectPr><w:footerReference w:type="default" r:id="rIdFooter1"/>'
+
+
+def add_page_numbers(docx_path: Path) -> None:
+    with zipfile.ZipFile(docx_path) as source:
+        parts = {name: source.read(name) for name in source.namelist()}
+    if b"<w:sectPr>" not in parts["word/document.xml"]:
+        raise RuntimeError(f"{docx_path.name} has no section properties to hold a page number footer")
+    parts["word/document.xml"] = parts["word/document.xml"].replace(b"<w:sectPr>", _FOOTER_REFERENCE, 1)
+    parts["word/_rels/document.xml.rels"] = parts["word/_rels/document.xml.rels"].replace(
+        b"</Relationships>", _FOOTER_RELATIONSHIP + b"</Relationships>"
+    )
+    parts["[Content_Types].xml"] = parts["[Content_Types].xml"].replace(b"</Types>", _FOOTER_CONTENT_TYPE + b"</Types>")
+    parts["word/footer1.xml"] = _FOOTER_PART
+    with zipfile.ZipFile(docx_path, "w", zipfile.ZIP_DEFLATED) as target:
+        for name, data in parts.items():
+            target.writestr(name, data)
+
+
 _UNSAFE_LATEX_RE = re.compile(r"\\(input|include|write18)\b[^\n]*")
 _IMAGE_MARKER = re.compile(r"<image\b[^>]*>")
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -192,7 +223,8 @@ def compile_docx_tex_pdf(
     catch_errors: bool = False,
 ) -> Path | None:
     try:
-        markdown_to_format(text, "docx", docx_path, resource_root=resource_root, reference_docx=_REFERENCE_DOCX)
+        markdown_to_format(text, "docx", docx_path, resource_root=resource_root)
+        add_page_numbers(docx_path)
     except Exception as exc:
         if not catch_errors:
             raise

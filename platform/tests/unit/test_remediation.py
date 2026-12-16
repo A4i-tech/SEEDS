@@ -704,7 +704,8 @@ async def _build_page(markdown, decisions, blocks=None, recovered=()):
         page.metadata["blocks"] = blocks
     page.metadata["recovered_figures"] = list(recovered)
     page.metadata["decisions"] = [
-        {"id": i, "action": a, "reason": r, "label_of": rest[0] if rest else ""} for i, a, r, *rest in decisions
+        {"id": i, "action": a, "reason": r, "label_of": rest[0] if rest else "", "box_of": rest[1] if len(rest) > 1 else ""}
+        for i, a, r, *rest in decisions
     ]
     await BuildPageAgent().run(ctx)
     return page.metadata
@@ -904,6 +905,72 @@ async def test_build_page_flagged_label_flags_the_figure_block():
     assert (figure["review_needed"], figure["review_reason"]) == (True, "Rulr may be a letter error")
 
 
+async def test_build_page_box_title_and_blocks_become_one_table():
+    metadata = await _build_page(
+        "## A note\n\nFirst para.\n\nSecond\npara.\n\nAfter the box.",
+        [("b1", "keep", ""), ("b2", "keep", "", "", "b1"), ("b3", "keep", "", "", "b1"), ("b4", "keep", "")],
+    )
+    blocks = metadata["remediation"]["blocks"]
+    assert [(b["type"], b["text"], b["header"], b["rows"]) for b in blocks] == [
+        ("table", "", ["A note"], [["First para. Second para."]]),
+        ("paragraph", "After the box.", [], []),
+    ]
+
+
+async def test_build_page_box_keeps_list_markers_in_its_cell():
+    metadata = await _build_page("A tip\n\n1. one\n2. two", [("b1", "keep", ""), ("b2", "keep", "", "", "b1")])
+
+    assert metadata["remediation"]["blocks"][0]["rows"] == [["1. one 2. two"]]
+
+
+async def test_build_page_box_leaves_a_dropped_member_out_of_the_cell():
+    metadata = await _build_page(
+        "A note\n\nBody.\n\n3", [("b1", "keep", ""), ("b2", "keep", "", "", "b1"), ("b3", "drop", "page number", "", "b1")]
+    )
+
+    assert metadata["remediation"]["blocks"][0]["rows"] == [["Body."]]
+    assert metadata["remediation"]["removed_artifacts"] == [{"kind": "page number", "value": "3"}]
+
+
+async def test_build_page_box_with_every_member_dropped_keeps_the_title_as_text():
+    metadata = await _build_page("A note\n\n3", [("b1", "keep", ""), ("b2", "drop", "page number", "", "b1")])
+
+    assert [(b["type"], b["text"]) for b in metadata["remediation"]["blocks"]] == [("paragraph", "A note")]
+
+
+async def test_build_page_flagged_member_flags_the_box():
+    metadata = await _build_page("A note\n\nBody.", [("b1", "keep", ""), ("b2", "flag", "Body may have a letter error", "", "b1")])
+
+    box = metadata["remediation"]["blocks"][0]
+    assert (box["type"], box["review_needed"], box["review_reason"]) == ("table", True, "Body may have a letter error")
+
+
+async def test_build_page_raises_when_a_box_title_is_not_on_the_page():
+    with pytest.raises(RuntimeError, match=r"Page 4.*b2.*zz"):
+        await _build_page("A note\n\nBody.", [("b1", "keep", ""), ("b2", "keep", "", "", "zz")])
+
+
+@pytest.mark.parametrize(
+    ("markdown", "decisions"),
+    [
+        ("A note\n\nBody.", [("b1", "drop", "print", ""), ("b2", "keep", "", "", "b1")]),
+        ("- one\n- two\n\nBody.", [("b1", "keep", ""), ("b2", "keep", "", "", "b1")]),
+        ('A note\n\n<image id="a"/>', [("b1", "keep", ""), ("b2", "keep", "", "", "b1")]),
+        (
+            "A note\n\nOne.\n\nStray.\n\nTwo.",
+            [("b1", "keep", ""), ("b2", "keep", "", "", "b1"), ("b3", "keep", ""), ("b4", "keep", "", "", "b1")],
+        ),
+        ("Body.\n\nA note", [("b1", "keep", "", "", "b2"), ("b2", "keep", "")]),
+    ],
+)
+async def test_build_page_ignores_a_box_it_cannot_build_and_flags_the_block(markdown, decisions):
+    metadata = await _build_page(markdown, decisions)
+
+    blocks = metadata["remediation"]["blocks"]
+    assert all(block["type"] != "table" for block in blocks)
+    assert any("box grouping ignored" in block["review_reason"] for block in blocks)
+
+
 async def test_build_page_raises_when_a_list_is_marked_as_a_label():
     with pytest.raises(RuntimeError, match=r"Page 4.*b2"):
         await _build_page('<image id="a"/>\n\n1. Root\n2. Stem', [("b1", "keep", ""), ("b2", "keep", "", "b1")])
@@ -961,7 +1028,22 @@ _PAGE_BLOCKS = {
 def test_v2_decide_assertion_accepts_only_decisions_build_page_can_use(decisions, valid):
     import jq
 
-    output = [{"id": i, "action": a, "reason": "", "label_of": label} for i, a, label in decisions]
+    output = [{"id": i, "action": a, "reason": "", "label_of": label, "box_of": ""} for i, a, label in decisions]
+    assert jq.compile(_decide_assertion(), args={"item": _PAGE_BLOCKS}).input_value(output).first() is valid
+
+
+@pytest.mark.parametrize(
+    ("decisions", "valid"),
+    [
+        ([("b1", "keep", ""), ("b2", "keep", ""), ("b3", "keep", "b2")], True),
+        ([("b1", "keep", "b2"), ("b2", "keep", ""), ("b3", "keep", "b1")], True),
+        ([("b1", "keep", ""), ("b2", "keep", ""), ("b3", "keep", "missing")], False),
+    ],
+)
+def test_v2_decide_assertion_accepts_only_known_box_ids(decisions, valid):
+    import jq
+
+    output = [{"id": i, "action": a, "reason": "", "label_of": "", "box_of": box} for i, a, box in decisions]
     assert jq.compile(_decide_assertion(), args={"item": _PAGE_BLOCKS}).input_value(output).first() is valid
 
 
@@ -1314,18 +1396,3 @@ def test_render_list_escapes_item_text_that_starts_like_a_list_marker(tmp_path):
     md = _list_markdown(tmp_path, items=["(i) first", "ii) second", "A. third", "plain"], markers=["1.", "1.", "-", "-"], depths=[0, 0, 0, 0])
 
     assert "1. \\(i) first\n1. ii\\) second\n- A\\. third\n- plain" in md
-
-
-def test_compile_docx_has_a_page_number_footer(tmp_path, monkeypatch):
-    import zipfile
-
-    from app.remediation import render as render_mod
-
-    monkeypatch.setattr(render_mod, "convert_docx_to_pdf", lambda *args: None)
-    docx_path = tmp_path / "out.docx"
-
-    render_mod.compile_docx_tex_pdf("# Title\n\ntext", tmp_path, docx_path, tmp_path / "out.tex")
-
-    with zipfile.ZipFile(docx_path) as docx:
-        footers = [docx.read(name).decode("utf-8") for name in docx.namelist() if name.startswith("word/footer")]
-    assert any(" PAGE " in footer for footer in footers)

@@ -157,6 +157,14 @@ steps:
         page, pick the figure the label belongs to by its position on the page image, and
         flag the label when you are not sure.
 
+        A box is a region set apart from the running text by a border, a frame or a shaded
+        background, such as a sidebar, a note, an activity or a summary. The first block of a
+        box is its title. Give every other block inside the box box_of set to the id of the
+        title block. The title block, and every block outside a box, gets an empty string.
+        Only paragraphs, headings and lists belong in a box: a figure or a table inside a box
+        stays outside it. A box title is subject matter, so never drop it. When you are not
+        sure where a box starts or ends, leave box_of empty and flag the block.
+
         Decide every block id exactly once, and no other id. When you are not sure a block
         is non-subject print, keep it. Give a short reason for every drop and every flag.
         Return ids, actions, and reasons only. Never write or copy any block text.
@@ -174,15 +182,17 @@ steps:
               enum: [keep, drop, flag]
             reason: {type: string}
             label_of: {type: string}
-          required: [id, action, reason, label_of]
+            box_of: {type: string}
+          required: [id, action, reason, label_of, box_of]
       assertions:
         - expr: |
             ([$item.metadata.blocks[] | {key: .id, value: .type}] | from_entries) as $types
             | ([$item.metadata.blocks[] | select(.type == "figure") | .id]) as $figures
             | (map(.id) | sort) == ($types | keys | sort)
             and all(.[]; . as $d | ($d.action != "drop" or $types[$d.id] != "figure")
-              and ($d.label_of == "" or (($figures | index($d.label_of)) != null and ($types[$d.id] | IN("paragraph", "heading")))))
-          feedback: "Decide every block id exactly once and no other id. Never drop a figure block. label_of must be empty, or the id of a figure block, and only a paragraph or heading may carry it."
+              and ($d.label_of == "" or (($figures | index($d.label_of)) != null and ($types[$d.id] | IN("paragraph", "heading"))))
+              and ($d.box_of == "" or ($types | has($d.box_of))))
+          feedback: "Decide every block id exactly once and no other id. Never drop a figure block. label_of must be empty, or the id of a figure block, and only a paragraph or heading may carry it. box_of must be empty, or the id of a block on the page."
 
   - agent: build_page
     description: "Build each page from its kept and flagged blocks and stop the job on a broken check"

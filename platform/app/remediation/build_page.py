@@ -9,6 +9,14 @@ from pydantic import BaseModel
 from app.remediation.parse_page import MARKER
 
 ENGINE_NAME = "build_page"
+BOX_TITLE_TYPES = ("paragraph", "heading")
+BOX_MEMBER_TYPES = ("paragraph", "heading", "list")
+
+
+def box_text(block: dict[str, object]) -> str:
+    if block["type"] == "list":
+        return " ".join(f"{marker} {item}" for marker, item in zip(block["markers"], block["items"], strict=True))
+    return " ".join(str(block["text"]).split())
 
 
 class BuildPageAgent(BaseModel, Step):
@@ -43,6 +51,37 @@ class BuildPageAgent(BaseModel, Step):
                     labels.setdefault(target, []).append(block["text"])
                     if decision["action"] == "flag":
                         label_flags.setdefault(target, []).append(decision["reason"])
+            order = {block["id"]: index for index, block in enumerate(blocks)}
+            boxes = {}
+            box_flags = {}
+            ignored = {}
+            for block in blocks:
+                decision = decisions_by_id[block["id"]]
+                if title := decision["box_of"]:
+                    if title not in order:
+                        raise RuntimeError(f"Page {page}: block {block['id']} is in box {title!r}, which is not a block on the page")
+                    if decisions_by_id[title]["action"] == "drop" or decisions_by_id[title]["box_of"]:
+                        problem = "its box title is dropped or is itself in a box"
+                    elif blocks[order[title]]["type"] not in BOX_TITLE_TYPES:
+                        problem = f"its box title is a {blocks[order[title]]['type']}, not a paragraph or heading"
+                    elif order[title] >= order[block["id"]]:
+                        problem = "it comes before its box title"
+                    elif block["type"] not in BOX_MEMBER_TYPES:
+                        problem = f"a {block['type']} cannot be inside a box"
+                    else:
+                        problem = ""
+                    if problem:
+                        ignored[block["id"]] = f"box grouping ignored: {problem}"
+                    else:
+                        boxes.setdefault(title, []).append(block)
+                        if decision["action"] == "flag":
+                            box_flags.setdefault(title, []).append(decision["reason"])
+            for title, members in list(boxes.items()):
+                member_ids = {member["id"] for member in members}
+                if any(block["id"] not in member_ids for block in blocks[order[title] + 1 : order[members[-1]["id"]]]):
+                    ignored.update({member["id"]: "box grouping ignored: other blocks sit between its parts" for member in members})
+                    del boxes[title]
+                    box_flags.pop(title, None)
             kept = []
             removed = []
             position = 0
@@ -64,11 +103,21 @@ class BuildPageAgent(BaseModel, Step):
                     if found < 0:
                         raise RuntimeError(f"Page {page}: block {block['id']} text is not in the OCR text: {string!r}")
                     position = found + len(string)
-                if decision["label_of"]:
+                if decision["label_of"] or (decision["box_of"] and block["id"] not in ignored):
                     continue
+                if members := [member for member in boxes.get(block["id"], []) if decisions_by_id[member["id"]]["action"] != "drop"]:
+                    block = {
+                        **block,
+                        "type": "table",
+                        "text": "",
+                        "header": [box_text(block)],
+                        "rows": [[" ".join(box_text(member) for member in members)]],
+                    }
                 reasons = [
                     *([decision["reason"]] if decision["action"] == "flag" else []),
                     *label_flags.get(block["id"], []),
+                    *([ignored[block["id"]]] if block["id"] in ignored else []),
+                    *box_flags.get(block["id"], []),
                     *(["figure recovered from the PDF, check its place"] if block["image_id"] in item.metadata["recovered_figures"] else []),
                 ]
                 kept.append(
