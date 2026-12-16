@@ -7,11 +7,24 @@ import { MarkdownEditor } from '@features/review/components/MarkdownEditor'
 const SOURCE = '<!-- page 2 -->\n\nhello world AB > DE $x$\n\n![fig](images/a.jpg "t")'
 
 describe('MarkdownEditor', () => {
-  it('shows page, math and figure placeholders as chips and keeps them on edit', async () => {
+  it('shows a formula in a chip drawn with KaTeX, not as a Math label', async () => {
+    const { container } = renderWithProviders(
+      <MarkdownEditor value={'a $60^\\circ$ and $30^\\circ$'} onChange={vi.fn()} ariaLabel="Edit" />,
+    )
+    await waitFor(() => expect(container.querySelectorAll('[data-raw] .katex').length).toBe(2))
+    expect(screen.queryByText('Math')).toBeNull()
+    expect(container.querySelector('[data-raw] annotation')?.textContent).toBe('60^\\circ')
+  })
+
+  it('keeps the Math label for MathML, which has no LaTeX to draw', async () => {
+    renderWithProviders(<MarkdownEditor value={'a <math><mi>x</mi></math> b'} onChange={vi.fn()} ariaLabel="Edit" />)
+    expect(await screen.findByText('Math')).toBeTruthy()
+  })
+
+  it('shows page and figure placeholders as chips and keeps them and the formula on edit', async () => {
     const onChange = vi.fn()
     renderWithProviders(<MarkdownEditor value={SOURCE} onChange={onChange} ariaLabel="Edit" />)
     expect(await screen.findByText('Page 2')).toBeTruthy()
-    expect(screen.getByText('Math')).toBeTruthy()
     expect(screen.getByText('Figure')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Bold' }))
     fireEvent.click(screen.getByRole('button', { name: 'Heading 1' }))

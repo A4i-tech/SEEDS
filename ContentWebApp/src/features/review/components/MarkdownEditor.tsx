@@ -7,6 +7,7 @@ import StarterKit from '@tiptap/starter-kit';
 import { Badge, Menu, Stack } from '@mantine/core';
 import { RichTextEditor } from '@mantine/tiptap';
 import { IconDots, IconPilcrow, IconTable } from '@tabler/icons-react';
+import katex from 'katex';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TOKEN, TOKEN_AT_START, describeRaw, maskRaw, tokenFor, unmaskRaw } from '../utils/rawTokens';
@@ -39,7 +40,13 @@ function rawChip(label: (raw: string) => string, tokens: string[]) {
     },
     renderHTML({ node }) {
       const index = Number(node.attrs.index);
-      return ['span', { 'data-raw': index, class: classes.chip }, label(tokens[index])];
+      const raw = tokens[index];
+      if (!raw.startsWith('$')) return ['span', { 'data-raw': index, class: classes.chip }, label(raw)];
+      const chip = document.createElement('span');
+      chip.dataset.raw = String(index);
+      chip.className = `${classes.chip} ${classes.formula}`;
+      chip.innerHTML = katex.renderToString(raw.slice(1, -1), { throwOnError: false });
+      return chip;
     },
     markdownTokenizer: {
       name: 'raw',
