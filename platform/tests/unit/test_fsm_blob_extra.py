@@ -150,55 +150,6 @@ class TestSASGeneratorDisabled:
 
 
 # ---------------------------------------------------------------------------
-# AudioAnalysisConsumer — unit tests
-# ---------------------------------------------------------------------------
-
-
-class TestAudioAnalysisConsumer:
-    def test_instantiation(self) -> None:
-        from app.consumers.audio_analysis_consumer import AudioAnalysisConsumer
-
-        mgr = MagicMock()
-        consumer = AudioAnalysisConsumer(conference_manager=mgr)
-        assert consumer._conference_manager is mgr
-        assert consumer._transcriber is None
-        assert consumer._hold_detector is None
-
-    @pytest.mark.asyncio
-    async def test_ensure_pipeline_analysis_disabled(self) -> None:
-        from app.consumers.audio_analysis_consumer import AudioAnalysisConsumer
-
-        mock_settings = MagicMock()
-        mock_settings.audio_analysis_enabled = False
-
-        consumer = AudioAnalysisConsumer(conference_manager=MagicMock())
-        with patch("app.platform.settings.get_settings", return_value=mock_settings):
-            await consumer._ensure_pipeline()
-
-        # Should remain None when disabled
-        assert consumer._transcriber is None
-        assert consumer._hold_detector is None
-
-    @pytest.mark.asyncio
-    async def test_process_message_no_pipeline(self) -> None:
-        from app.consumers.audio_analysis_consumer import AudioAnalysisConsumer
-
-        mock_settings = MagicMock()
-        mock_settings.audio_analysis_enabled = False
-
-        consumer = AudioAnalysisConsumer(conference_manager=MagicMock())
-        with patch("app.platform.settings.get_settings", return_value=mock_settings):
-            # process should not raise even with no pipeline
-            await consumer.process(("conf1", "https://example.com/audio.wav"))
-
-    def test_consumer_name(self) -> None:
-        from app.consumers.audio_analysis_consumer import AudioAnalysisConsumer
-
-        consumer = AudioAnalysisConsumer(conference_manager=MagicMock())
-        assert consumer.name == "audio_analysis_consumer"
-
-
-# ---------------------------------------------------------------------------
 # ContentJobConsumer — deeper method tests
 # ---------------------------------------------------------------------------
 

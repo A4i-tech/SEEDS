@@ -99,7 +99,7 @@ def _init_conference_manager() -> ConferenceCallManager:
     return _conference_manager
 
 
-def _make_consumer_tasks(conference_manager: Any) -> list[asyncio.Task]:  # type: ignore[type-arg]
+def _make_consumer_tasks() -> list[asyncio.Task]:  # type: ignore[type-arg]
     """
     Lazily import and start each consumer as an isolated asyncio task.
     Each consumer is wrapped in its own try/except so a single failed import
@@ -110,18 +110,6 @@ def _make_consumer_tasks(conference_manager: Any) -> list[asyncio.Task]:  # type
     db = get_database()
 
     consumer_specs: list[tuple[str, Any]] = []
-
-    try:
-        from app.consumers.audio_recording_consumer import AudioRecordingConsumer  # noqa: PLC0415
-        consumer_specs.append(("AudioRecordingConsumer", AudioRecordingConsumer()))
-    except Exception as exc:  # noqa: BLE001
-        logger.error("Failed to initialise AudioRecordingConsumer: %s", exc)
-
-    try:
-        from app.consumers.audio_analysis_consumer import AudioAnalysisConsumer  # noqa: PLC0415
-        consumer_specs.append(("AudioAnalysisConsumer", AudioAnalysisConsumer(conference_manager=conference_manager)))
-    except Exception as exc:  # noqa: BLE001
-        logger.error("Failed to initialise AudioAnalysisConsumer: %s", exc)
 
     try:
         from app.consumers.call_event_consumer import CallEventConsumer  # noqa: PLC0415
@@ -255,7 +243,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         if reconciled:
             logger.info("Reconciled %d interrupted content aggregator sync jobs", reconciled)
         try:
-            consumer_tasks = _make_consumer_tasks(conf_mgr)
+            consumer_tasks = _make_consumer_tasks()
         except Exception as exc:  # noqa: BLE001
             logger.error("Failed to start consumers: %s", exc)
             raise
