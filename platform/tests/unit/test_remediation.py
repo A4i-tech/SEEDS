@@ -1314,3 +1314,18 @@ def test_render_list_escapes_item_text_that_starts_like_a_list_marker(tmp_path):
     md = _list_markdown(tmp_path, items=["(i) first", "ii) second", "A. third", "plain"], markers=["1.", "1.", "-", "-"], depths=[0, 0, 0, 0])
 
     assert "1. \\(i) first\n1. ii\\) second\n- A\\. third\n- plain" in md
+
+
+def test_compile_docx_has_a_page_number_footer(tmp_path, monkeypatch):
+    import zipfile
+
+    from app.remediation import render as render_mod
+
+    monkeypatch.setattr(render_mod, "convert_docx_to_pdf", lambda *args: None)
+    docx_path = tmp_path / "out.docx"
+
+    render_mod.compile_docx_tex_pdf("# Title\n\ntext", tmp_path, docx_path, tmp_path / "out.tex")
+
+    with zipfile.ZipFile(docx_path) as docx:
+        footers = [docx.read(name).decode("utf-8") for name in docx.namelist() if name.startswith("word/footer")]
+    assert any(" PAGE " in footer for footer in footers)

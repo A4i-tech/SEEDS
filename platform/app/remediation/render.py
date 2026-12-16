@@ -115,6 +115,7 @@ def markdown_to_format(
     )
 
 
+_REFERENCE_DOCX = Path(__file__).resolve().parent / "reference.docx"
 _UNSAFE_LATEX_RE = re.compile(r"\\(input|include|write18)\b[^\n]*")
 _IMAGE_MARKER = re.compile(r"<image\b[^>]*>")
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -191,7 +192,7 @@ def compile_docx_tex_pdf(
     catch_errors: bool = False,
 ) -> Path | None:
     try:
-        markdown_to_format(text, "docx", docx_path, resource_root=resource_root)
+        markdown_to_format(text, "docx", docx_path, resource_root=resource_root, reference_docx=_REFERENCE_DOCX)
     except Exception as exc:
         if not catch_errors:
             raise
