@@ -198,7 +198,7 @@ steps:
     description: "Build each page from its kept and flagged blocks and stop the job on a broken check"
 
   - agent: decode_codes
-    description: "Read QR codes and barcodes in figures and use what they hold as the figure's alt text"
+    description: "Replace a figure that holds only QR codes with its links as text, and use other codes as the figure's alt text"
 
   - agent: extract
     description: "Write alt text for every figure that is not a readable code, for a reader with no sight"
