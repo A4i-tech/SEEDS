@@ -41,10 +41,10 @@ from app.platform.auth.dependencies import get_db
 from app.platform.error_handling import AppError, ConflictError, NotFoundError, ValidationError
 from app.platform.settings import get_settings
 from app.providers.blob_storage import BlobStorageProvider, get_blob_storage_provider
-from app.providers.mistral_ocr_provider import MistralOcrProvider
 from app.remediation.accuracy import score_edit
 from app.remediation.edit_diff import edit_diff_pairs
 from app.remediation.render import compile_docx_tex_pdf
+from app.remediation.run_pipeline import run_pipeline
 from app.remediation.translate import run_translation
 from app.repositories.textbook_remediation_repository import TextbookRemediationRepository
 from app.repositories.user_repository import UserRepository
@@ -53,6 +53,8 @@ from app.services.textbook_upload_validation import validate_language, validate_
 logger = logging.getLogger(__name__)
 
 POLL_INTERVAL_SECONDS = 1.0
+REGION_OCR_PIPELINE_PATH = Path(__file__).resolve().parent.parent / "remediation" / "textbook_region_ocr.yaml"
+REGION_OCR_TIMEOUT_SECONDS = 120
 _TERMINAL: tuple[JobStatus, ...] = (
     JobStatus.READY_TO_REVIEW,
     JobStatus.VERIFIED,
@@ -62,11 +64,10 @@ _IMAGE_REF = re.compile(r'\]\(images/([^)\s"]+)')
 
 
 class TextbookRemediationService:
-    def __init__(self, db: AsyncDatabase, blob_provider: BlobStorageProvider, ocr_provider: MistralOcrProvider) -> None:
+    def __init__(self, db: AsyncDatabase, blob_provider: BlobStorageProvider) -> None:
         self._repo = TextbookRemediationRepository(db)
         self._users = UserRepository(db)
         self._blob = blob_provider
-        self._ocr = ocr_provider
 
     @staticmethod
     def serialize_job(job: RemediationJob) -> RemediationJobResponse:
@@ -350,7 +351,15 @@ class TextbookRemediationService:
                 429,
             )
 
-        markdown = await self._ocr.ocr_image(image.data, image.content_type)
+        with tempfile.TemporaryDirectory() as workspace:
+            work = Path(workspace)
+            region = work / f"region{image.extension}"
+            region.write_bytes(image.data)
+            ctx_data = await run_pipeline(
+                REGION_OCR_PIPELINE_PATH, region, work, {}, timeout=REGION_OCR_TIMEOUT_SECONDS, job_id=str(job.job_id)
+            )
+
+        markdown = "\n\n".join(str(item["content"]) for item in ctx_data["items"])
 
         return OcrRegionResponse(markdown=markdown)
 
@@ -570,6 +579,5 @@ class TextbookRemediationService:
 def get_textbook_remediation_service(
     db: AsyncDatabase = Depends(get_db),
     blob_provider: BlobStorageProvider = Depends(get_blob_storage_provider),
-    ocr_provider: MistralOcrProvider = Depends(MistralOcrProvider),
 ) -> TextbookRemediationService:
-    return TextbookRemediationService(db, blob_provider, ocr_provider)
+    return TextbookRemediationService(db, blob_provider)

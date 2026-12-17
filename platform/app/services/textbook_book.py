@@ -21,7 +21,6 @@ from app.platform.auth.dependencies import get_db
 from app.platform.error_handling import AppError, NotFoundError, ValidationError
 from app.platform.settings import get_settings
 from app.providers.blob_storage import BlobStorageProvider, get_blob_storage_provider
-from app.providers.mistral_ocr_provider import MistralOcrProvider
 from app.remediation.accuracy import percent
 from app.repositories.textbook_book_repository import TextbookBookRepository
 from app.repositories.textbook_remediation_repository import TextbookRemediationRepository
@@ -32,11 +31,11 @@ BUILD_VERSION = "2-images"
 
 
 class TextbookBookService:
-    def __init__(self, db: AsyncDatabase, blob_provider: BlobStorageProvider, ocr_provider: MistralOcrProvider) -> None:
+    def __init__(self, db: AsyncDatabase, blob_provider: BlobStorageProvider) -> None:
         self._repo = TextbookRemediationRepository(db)
         self._books = TextbookBookRepository(db)
         self._blob = blob_provider
-        self._remediation = TextbookRemediationService(db, blob_provider, ocr_provider)
+        self._remediation = TextbookRemediationService(db, blob_provider)
 
     @staticmethod
     def serialize_book(book: TextbookBook, edit_accuracy: float) -> BookResponse:
@@ -213,6 +212,5 @@ class TextbookBookService:
 def get_textbook_book_service(
     db: AsyncDatabase = Depends(get_db),
     blob_provider: BlobStorageProvider = Depends(get_blob_storage_provider),
-    ocr_provider: MistralOcrProvider = Depends(MistralOcrProvider),
 ) -> TextbookBookService:
-    return TextbookBookService(db, blob_provider, ocr_provider)
+    return TextbookBookService(db, blob_provider)
