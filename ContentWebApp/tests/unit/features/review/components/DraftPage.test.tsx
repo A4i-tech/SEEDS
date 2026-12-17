@@ -3,23 +3,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { renderWithProviders } from '../../../test-utils/renderWithProviders'
 import { DraftPage } from '@features/review/components/DraftPage'
-import { getRemediationImage } from '@features/review/api/review'
+import { getAltRecords, getRemediationImage } from '@features/review/api/review'
 
 vi.mock('@features/review/api/review', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@features/review/api/review')>()),
   getRemediationImage: vi.fn(),
-}))
-vi.mock('@features/review/components/MarkdownEditor', () => ({
-  MarkdownEditor: ({ value, toolbar }: { value: string; toolbar: boolean }) => (
-    <div data-testid="editor" data-toolbar={String(toolbar)}>
-      {value}
-    </div>
-  ),
+  getAltRecords: vi.fn().mockResolvedValue([]),
 }))
 
-const markdown = 'Intro\n\n![Fig. 5.1: A plant](images/p-1.png){alt="A green plant"}\n\nOutro'
-
-describe('DraftPage', () => {
+describe('DraftPage figure tray', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     Object.defineProperty(document, 'fonts', {
@@ -29,50 +21,28 @@ describe('DraftPage', () => {
     vi.mocked(getRemediationImage).mockResolvedValue('blob:figure')
   })
 
-  it('places the figure between the text around it, with the toolbar on the first editor only', () => {
-    renderWithProviders(<DraftPage jobId="job-1" pageIndex={0} markdown={markdown} ariaLabel="Draft" onChange={vi.fn()} />)
-    const editors = screen.getAllByTestId('editor')
-    expect(editors.map((editor) => editor.textContent)).toEqual(['Intro', 'Outro'])
-    expect(editors.map((editor) => editor.getAttribute('data-toolbar'))).toEqual(['true', 'false'])
-    const figure = screen.getByLabelText('Alt text')
-    expect(editors[0].compareDocumentPosition(figure) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(figure.compareDocumentPosition(editors[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  })
-
-  it('shows the printed label and the alt text as separate fields', () => {
-    renderWithProviders(<DraftPage jobId="job-1" pageIndex={0} markdown={markdown} ariaLabel="Draft" onChange={vi.fn()} />)
-    expect(screen.getByLabelText('Figure label')).toHaveValue('Fig. 5.1: A plant')
-    expect(screen.getByLabelText('Alt text')).toHaveValue('A green plant')
-    expect(screen.queryByText(/\{alt=/)).toBeNull()
-  })
-
-  it('writes an edited alt text back into the page markdown', () => {
+  it('adds a figure that is not on the page from the tray', async () => {
+    vi.mocked(getAltRecords).mockResolvedValue([{ id: 'f-1', page: 1, image_name: 'gone.png', alt_text: 'A missing figure' }])
     const onChange = vi.fn()
-    renderWithProviders(<DraftPage jobId="job-1" pageIndex={0} markdown={markdown} ariaLabel="Draft" onChange={onChange} />)
-    const alt = screen.getByLabelText('Alt text')
-    fireEvent.change(alt, { target: { value: 'A fern' } })
-    fireEvent.blur(alt)
-    expect(onChange).toHaveBeenCalledWith('Intro\n\n![Fig. 5.1: A plant](images/p-1.png){alt="A fern"}\n\nOutro')
+    renderWithProviders(<DraftPage jobId="job-1" page={1} markdown={'<!-- page 1 -->\n\nText'} ariaLabel="Draft" onChange={onChange} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Add to page' }))
+    expect(onChange).toHaveBeenLastCalledWith('<!-- page 1 -->\n\n![](images/gone.png){alt="A missing figure"}\n\nText')
   })
 
-  it('does not report a change when the field is left as it was', () => {
+  it('does not list a figure that is already on the page', async () => {
+    vi.mocked(getAltRecords).mockResolvedValue([{ id: 'f-1', page: 1, image_name: 'p-1.png', alt_text: 'A plant' }])
+    renderWithProviders(<DraftPage jobId="job-1" page={1} markdown={'<!-- page 1 -->\n\n![](images/p-1.png){alt="A plant"}'} ariaLabel="Draft" onChange={vi.fn()} />)
+    expect(await screen.findByLabelText('Alt text')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Add to page' })).toBeNull()
+  })
+
+  it('removing a figure returns it to the tray', async () => {
+    vi.mocked(getAltRecords).mockResolvedValue([{ id: 'f-1', page: 1, image_name: 'p-1.png', alt_text: 'A plant' }])
     const onChange = vi.fn()
-    renderWithProviders(<DraftPage jobId="job-1" pageIndex={0} markdown={markdown} ariaLabel="Draft" onChange={onChange} />)
-    fireEvent.blur(screen.getByLabelText('Alt text'))
-    expect(onChange).not.toHaveBeenCalled()
-  })
-})
-
-describe('DraftPage math blocks', () => {
-  beforeEach(() => {
-    Object.defineProperty(document, 'fonts', {
-      value: { addEventListener: vi.fn(), removeEventListener: vi.fn() },
-      configurable: true,
-    })
-  })
-
-  it('keeps display math in the text editor', () => {
-    renderWithProviders(<DraftPage jobId="job-1" pageIndex={0} markdown={'$$a = b$$'} ariaLabel="Draft" onChange={vi.fn()} />)
-    expect(screen.getByLabelText('Edit math as text')).toBeTruthy()
+    renderWithProviders(<DraftPage jobId="job-1" page={1} markdown={'<!-- page 1 -->\n\n![](images/p-1.png){alt="A plant"}'} ariaLabel="Draft" onChange={onChange} />)
+    expect(screen.queryByRole('button', { name: 'Add to page' })).toBeNull()
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }))
+    expect(onChange).toHaveBeenLastCalledWith('<!-- page 1 -->')
+    expect(await screen.findByRole('button', { name: 'Add to page' })).toBeTruthy()
   })
 })
