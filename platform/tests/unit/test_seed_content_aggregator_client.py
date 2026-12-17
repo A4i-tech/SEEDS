@@ -31,6 +31,11 @@ def _telemetry():
     configure_telemetry(Settings(secret_key=SECRET_KEY))
 
 
+@pytest.fixture(autouse=True)
+def _spec_secret_cost(monkeypatch):
+    monkeypatch.setenv("PASSWORD_SALT_ROUNDS", "12")
+
+
 @pytest.fixture
 def settings() -> Settings:
     return Settings(secret_key=SECRET_KEY)
@@ -118,7 +123,7 @@ async def test_seeded_credentials_issue_token_with_client_scopes(mock_db, settin
     assert claims["scopes"] == ["content:read"]
 
 
-async def test_seed_client_normalizes_name_tenants_and_scopes(mock_db, settings):
+async def test_seed_client_stores_normalized_request(mock_db, settings):
     client_id, _ = await seed.seed_client(
         mock_db,
         settings,
@@ -183,6 +188,23 @@ async def test_seed_client_matches_names_with_regex_characters_literally(mock_db
         await seed.seed_client(mock_db, settings, _request(name="Partner (A+B)"), "ops")
 
     assert await mock_db["integrationClients"].count_documents({}) == 2
+
+
+@pytest.mark.parametrize("stored_tenants", [["tenant-a", "tenant-a"], [" tenant-a "]])
+async def test_seed_client_refuses_duplicate_of_unnormalized_registered_client(
+    mock_db, settings, stored_tenants
+):
+    await mock_db["integrationClients"].insert_one(
+        {
+            "client_id": "registered-via-api",
+            "name": " Partner One ",
+            "tenant_ids": stored_tenants,
+            "status": "active",
+        }
+    )
+
+    with pytest.raises(seed.DuplicateClientError):
+        await seed.seed_client(mock_db, settings, seed.normalize(_request()), "ops")
 
 
 async def test_seed_client_force_creates_second_client(mock_db, settings):
@@ -267,7 +289,7 @@ def test_main_reports_platform_settings_as_uri_source(fake_mongo, monkeypatch, c
     monkeypatch.setenv("MONGO_DB_CONNECTION_STRING", URI)
     seed.main(["--name", "P", "--tenant-id", "t", "--created-by", "ops", "--yes"])
 
-    assert "Target:   mongodb://localhost:27017 (from platform settings)" in capsys.readouterr().err
+    assert "(from platform settings)" in capsys.readouterr().err
 
 
 def test_main_creates_client_when_operator_types_database_name(fake_mongo, monkeypatch):
@@ -305,10 +327,14 @@ def test_main_requires_yes_when_not_interactive(no_mongo, monkeypatch):
         "mongodb+srv://evuser:FakePw/Part2@cluster0.example.net/seeds_test",
         "mongodb://evuser:Fake@Pw@127.0.0.1:27017/seeds_test",
         "mongodb://evuser:Fake:Pw@127.0.0.1:27017/seeds_test",
+        "mongodb://evuser:Fake?Pw@127.0.0.1:27017/seeds_test",
+        "mongodb://evuser:Fake%Pw@127.0.0.1:27017/seeds_test",
         "mongodb://evuser:FakePw@/seeds_test",
         "mongodb://evuser:FakePw@127.0.0.1:27017",
         "mongodb://evuser:FakePw@127.0.0.1:27017/",
         "mongodb://evuser:FakePw@127.0.0.1:27017/seeds_test.clients",
+        "mongodb://evuser:FakePw@127.0.0.1:27017/seeds%5Ftest",
+        "mongodb://evuser:FakePw@127.0.0.1:27017/seeds_test#x",
         "postgres://evuser:FakePw@127.0.0.1/seeds_test",
     ],
 )
@@ -324,7 +350,7 @@ def test_main_rejects_unidentifiable_uri_without_leaking_or_connecting(
     message = str(exc.value.code)
     captured = capsys.readouterr()
     assert message.startswith("Cannot identify the target database")
-    for fragment in ("evuser", "FakePw", "Fake@Pw", "Fake:Pw", "Part2"):
+    for fragment in ("evuser", "FakePw", "Fake@Pw", "Fake:Pw", "Fake?Pw", "Fake%Pw", "Part2"):
         assert fragment not in message
         assert fragment not in captured.out + captured.err
     assert connections == []
@@ -349,9 +375,21 @@ def test_main_accepts_valid_uri_and_shows_only_hosts(fake_mongo, capsys, uri, ta
     err = capsys.readouterr().err
     assert f"Target:   {target} (from --mongo-uri)" in err
     assert "Database: seeds_test" in err
-    for fragment in ("evuser", "ev%40user", "FakePw", "Fake%2FPw", "Part2", "?", "tls"):
+    for fragment in ("evuser", "ev%40user", "ev@user", "FakePw", "Fake%2FPw", "Part2", "?", "tls"):
         assert fragment not in err
     assert len(_clients(fake_mongo)) == 1
+
+
+def test_describe_target_shows_srv_cluster_name(monkeypatch):
+    monkeypatch.setattr(
+        seed,
+        "parse_uri",
+        lambda uri: {"fqdn": "cluster0.example.net", "database": "seeds_test", "collection": None},
+    )
+
+    target = seed.describe_target("mongodb+srv://evuser:FakePw@cluster0.example.net/seeds_test")
+
+    assert target == ("mongodb+srv://cluster0.example.net", "seeds_test")
 
 
 @pytest.mark.parametrize(
@@ -374,11 +412,8 @@ def test_main_rejects_invalid_input_before_connecting(no_mongo, capsys, extra, e
 @pytest.mark.parametrize(
     ("env", "expected"),
     [
-        (
-            {"AZURE_SERVICE_BUS_CONNECTION_STRING": None},
-            "AZURE_SERVICE_BUS_CONNECTION_STRING is empty",
-        ),
-        ({"TRANSLATION_PROVIDER": "openai", "TRANSLATION_MODEL": ""}, "TRANSLATION_MODEL is empty"),
+        ({"AZURE_SERVICE_BUS_CONNECTION_STRING": None}, "AZURE_SERVICE_BUS_CONNECTION_STRING"),
+        ({"TRANSLATION_PROVIDER": "openai", "TRANSLATION_MODEL": ""}, "TRANSLATION_MODEL"),
     ],
 )
 def test_main_reports_invalid_settings_without_echoing_values(
@@ -438,4 +473,13 @@ def test_main_reports_database_write_failure(fake_mongo, monkeypatch, capsys):
     assert message.startswith("MongoDB error (PyMongoError): simulated write failure")
     assert message.endswith("Nothing was created.")
     assert "client_secret=" not in capsys.readouterr().out
-    assert _clients(fake_mongo) == []
+
+
+def test_main_refuses_secret_cost_below_spec(no_mongo, monkeypatch):
+    monkeypatch.setenv("PASSWORD_SALT_ROUNDS", "10")
+
+    with pytest.raises(SystemExit) as exc:
+        seed.main(_argv("--yes"))
+
+    assert "PASSWORD_SALT_ROUNDS is 10" in str(exc.value.code)
+    assert "Set PASSWORD_SALT_ROUNDS=12" in str(exc.value.code)

@@ -18,6 +18,7 @@ from pymongo.uri_parser import parse_uri
 
 from app.models.content_aggregator import IntegrationClientStatus
 from app.models.requests.content_aggregator_requests import ContentAggregatorRegisterRequest
+from app.platform.database import _extract_db_name
 from app.platform.settings import Settings, get_settings
 from app.repositories.integration_client_repository import IntegrationClientRepository
 from app.services.content_aggregator.auth import ContentAggregatorAuth
@@ -41,10 +42,13 @@ def normalize(request: ContentAggregatorRegisterRequest) -> ContentAggregatorReg
     )
 
 
+_MIN_SECRET_COST = 12
 _UNIDENTIFIED_TARGET = (
     "Cannot identify the target database. The MongoDB URI must look like "
     "mongodb[+srv]://[user:password@]host[:port]/<database>, with special characters "
-    "in the username and password percent-encoded. "
+    "in the username and password percent-encoded and a plain database name "
+    "(no percent-encoding, '#' or '.<collection>'). "
+    "For mongodb+srv, a failed DNS lookup of the cluster name also gives this message. "
     "Note: the API falls back to 'seeds_platform' when the URI has no database; "
     "name it explicitly here."
 )
@@ -55,7 +59,7 @@ def describe_target(mongo_uri: str) -> tuple[str, str]:
         parsed = parse_uri(mongo_uri)
     except (ConfigurationError, ValueError):
         raise ValueError(_UNIDENTIFIED_TARGET) from None
-    if not parsed["database"] or parsed["collection"]:
+    if not parsed["database"] or parsed["database"] != _extract_db_name(mongo_uri):
         raise ValueError(_UNIDENTIFIED_TARGET)
     hosts = parsed["fqdn"] or ",".join(
         f"[{host}]:{port}" if ":" in host else f"{host}:{port}" for host, port in parsed["nodelist"]
@@ -70,12 +74,19 @@ async def seed_client(
     created_by: str,
     force: bool = False,
 ) -> tuple[str, str]:
-    existing = await db[IntegrationClientRepository.COLLECTION].find_one(
-        {
-            "name": {"$regex": f"^\\s*{re.escape(request.name)}\\s*$", "$options": "i"},
-            "tenant_ids": {"$all": request.tenant_ids, "$size": len(request.tenant_ids)},
-            "status": IntegrationClientStatus.ACTIVE,
-        }
+    same_name = await (
+        db[IntegrationClientRepository.COLLECTION]
+        .find(
+            {
+                "name": {"$regex": f"^\\s*{re.escape(request.name)}\\s*$", "$options": "i"},
+                "status": IntegrationClientStatus.ACTIVE,
+            }
+        )
+        .to_list()
+    )
+    tenants = set(request.tenant_ids)
+    existing = next(
+        (doc for doc in same_name if {t.strip() for t in doc["tenant_ids"]} == tenants), None
     )
     if existing and not force:
         raise DuplicateClientError(
@@ -126,7 +137,8 @@ def main(argv: list[str] | None = None) -> None:
         "--created-by", required=True, help="Operator identity recorded on the client."
     )
     parser.add_argument(
-        "--mongo-uri", help="Local use. Default: MONGO_DB_CONNECTION_STRING from platform settings."
+        "--mongo-uri",
+        help="Local use. Default: MONGO_DB_CONNECTION_STRING or DB_CONNECTION from platform settings.",
     )
     parser.add_argument(
         "--force", action="store_true", help="Create even if an active duplicate exists."
@@ -154,8 +166,13 @@ def main(argv: list[str] | None = None) -> None:
             for error in exc.errors()
         )
         sys.exit(f"Invalid platform settings (ValidationError): {problems}")
+    if settings.password_salt_rounds < _MIN_SECRET_COST:
+        sys.exit(
+            f"PASSWORD_SALT_ROUNDS is {settings.password_salt_rounds}; client secrets need a "
+            f"bcrypt cost of at least {_MIN_SECRET_COST}. Set PASSWORD_SALT_ROUNDS="
+            f"{_MIN_SECRET_COST} and run again. Nothing was created."
+        )
     mongo_uri = args.mongo_uri or settings.effective_mongo_connection_string
-    source = "--mongo-uri" if args.mongo_uri else "platform settings"
     if not mongo_uri:
         sys.exit("No MongoDB URI: pass --mongo-uri or set MONGO_DB_CONNECTION_STRING.")
     try:
@@ -163,7 +180,10 @@ def main(argv: list[str] | None = None) -> None:
     except ValueError as exc:
         sys.exit(str(exc))
 
-    print(f"Target:   {target} (from {source})", file=sys.stderr)
+    print(
+        f"Target:   {target} (from {'--mongo-uri' if args.mongo_uri else 'platform settings'})",
+        file=sys.stderr,
+    )
     print(f"Database: {db_name}", file=sys.stderr)
     print(
         f"Client:   name={request.name!r} tenant_ids={request.tenant_ids} scopes={request.scopes}",
@@ -180,8 +200,7 @@ def main(argv: list[str] | None = None) -> None:
     except ConfigurationError as exc:
         sys.exit(
             f"Invalid MongoDB URI ({type(exc).__name__}); message withheld because it can echo "
-            "URI fragments. Percent-encode special characters in the username and password. "
-            "Nothing was created."
+            "URI fragments. Check the URI options. Nothing was created."
         )
     except PyMongoError as exc:
         sys.exit(f"MongoDB error ({type(exc).__name__}): {exc}. Nothing was created.")
