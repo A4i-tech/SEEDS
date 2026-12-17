@@ -18,8 +18,6 @@ vi.mock('@features/review/api/review', async (importOriginal) => ({
   getArtifactMarkdown: vi.fn(),
   getReviewJob: vi.fn(),
   getReviewSummary: vi.fn(),
-  getAltRecords: vi.fn().mockResolvedValue([]),
-  getRemediationImage: vi.fn().mockResolvedValue('blob:figure'),
 }))
 
 const job = {

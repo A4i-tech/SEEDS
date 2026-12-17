@@ -1,40 +1,53 @@
 import { Stack } from '@mantine/core';
-import { forwardRef, useImperativeHandle, useRef, useState } from 'react';
-import { placedFigures } from '../utils/remediationFigures';
-import { FigureTray } from './FigureTray';
-import { MarkdownEditor, type MarkdownEditorHandle } from './MarkdownEditor';
+import { joinSegments, splitSegments, type Segment } from '../utils/remediationFigures';
+import { FigureBlock } from './FigureBlock';
+import { MarkdownEditor } from './MarkdownEditor';
+import { RawBlock } from './RawBlock';
 
-export type DraftPageHandle = MarkdownEditorHandle;
-
-interface DraftPageProps {
+export function DraftPage({
+  jobId,
+  pageIndex,
+  markdown,
+  ariaLabel,
+  onChange,
+}: {
   jobId: string;
-  page: number;
+  pageIndex: number;
   markdown: string;
   ariaLabel: string;
   onChange: (markdown: string) => void;
-}
-
-export const DraftPage = forwardRef<DraftPageHandle, DraftPageProps>(function DraftPage(
-  { jobId, page, markdown, ariaLabel, onChange },
-  ref,
-) {
-  const [current, setCurrent] = useState(markdown);
-  const editor = useRef({} as MarkdownEditorHandle);
-  useImperativeHandle(ref, () => editor.current);
-  const handle = (next: string) => {
-    setCurrent(next);
-    onChange(next);
-  };
+}) {
+  const segments = splitSegments(markdown);
+  const update = (index: number, segment: Segment) =>
+    onChange(joinSegments(segments.map((current, i) => (i === index ? segment : current))));
 
   return (
     <Stack gap="md">
-      <MarkdownEditor ref={editor} jobId={jobId} value={markdown} ariaLabel={ariaLabel} onChange={handle} />
-      <FigureTray
-        jobId={jobId}
-        page={page}
-        placed={placedFigures(current)}
-        onAdd={(record) => editor.current.insertFigure(record.image_name, record.alt_text)}
-      />
+      {segments.map((segment, index) =>
+        segment.type === 'raw' ? (
+          <RawBlock
+            key={`${pageIndex}:${index}`}
+            markdown={segment.markdown}
+            onChange={(next) => update(index, { type: 'raw', markdown: next })}
+          />
+        ) : segment.type === 'text' ? (
+          <MarkdownEditor
+            key={`${pageIndex}:${index}`}
+            value={segment.markdown}
+            ariaLabel={ariaLabel}
+            toolbar={index === 0}
+            onChange={(next) => update(index, { type: 'text', markdown: next })}
+          />
+        ) : (
+          <FigureBlock
+            key={`${pageIndex}:${index}`}
+            jobId={jobId}
+            imageName={segment.imageName}
+            figure={segment.figure}
+            onChange={(figure) => update(index, { ...segment, figure })}
+          />
+        ),
+      )}
     </Stack>
   );
-});
+}
