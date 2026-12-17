@@ -14,8 +14,9 @@ const SAMPLE = [
 ].join('\n')
 
 describe('rawTokens', () => {
-  it('hides comments, image tags, math, figures and the > and \\ characters', () => {
-    const { text, tokens } = maskRaw(SAMPLE)
+  it('hides comments, image tags, inline math and the > and \\ characters, and leaves a figure line', () => {
+    const tokens: string[] = []
+    const text = maskRaw(SAMPLE, tokens)
     expect(text).toBe(
       [
         'RAWTOKEN0END',
@@ -26,7 +27,7 @@ describe('rawTokens', () => {
         '',
         '- RAWTOKEN4END',
         '',
-        'RAWTOKEN5END',
+        '![alt text](images/a_img.jpg "title")',
       ].join('\n'),
     )
     expect(tokens).toEqual([
@@ -35,19 +36,36 @@ describe('rawTokens', () => {
       '$\\angle B = \\angle E$',
       '<math><mi>x</mi></math>',
       '<image id="abc"/>',
-      '![alt text](images/a_img.jpg "title")',
     ])
   })
 
   it('keeps a > that starts a line as a quote and still hides every other >', () => {
-    const { text, tokens } = maskRaw('> quoted\n>\n> > nested\n\nAB > DE')
+    const tokens: string[] = []
+    const text = maskRaw('> quoted\n>\n> > nested\n\nAB > DE', tokens)
     expect(text).toBe('> quoted\n>\n> > nested\n\nAB RAWTOKEN0END DE')
     expect(tokens).toEqual(['>'])
   })
 
   it('restores the original markdown exactly', () => {
-    const { text, tokens } = maskRaw(SAMPLE)
-    expect(unmaskRaw(text, tokens)).toBe(SAMPLE)
+    const tokens: string[] = []
+    expect(unmaskRaw(maskRaw(SAMPLE, tokens), tokens)).toBe(SAMPLE)
+  })
+
+  it.each([
+    '![Fig. 1](images/p-1.png){alt="The word \\"scale\\" is printed"}',
+    '![A plant](images/p-1.png)',
+    '$$a = b$$',
+    '$$\na = b\n$$',
+  ])('leaves the block %s as it is', (block) => {
+    const tokens: string[] = []
+    expect(maskRaw(`Intro\n\n${block}\n\nOutro`, tokens)).toBe(`Intro\n\n${block}\n\nOutro`)
+    expect(tokens).toEqual([])
+  })
+
+  it('masks an image that has text after it on its line', () => {
+    const tokens: string[] = []
+    expect(maskRaw('![a](images/x.png) then text', tokens)).toBe('RAWTOKEN0END then text')
+    expect(tokens).toEqual(['![a](images/x.png)'])
   })
 
   it('describes tokens for the editor chips', () => {

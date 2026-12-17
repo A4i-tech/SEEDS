@@ -1,16 +1,19 @@
-import { Node, type ChainedCommands } from '@tiptap/core';
+import { Node, type ChainedCommands, type JSONContent } from '@tiptap/core';
+import { DragHandle } from '@tiptap/extension-drag-handle-react';
 import { Link } from '@tiptap/extension-link';
 import { TableKit } from '@tiptap/extension-table';
 import { Markdown } from '@tiptap/markdown';
 import { useEditor, useEditorState } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
-import { Badge, Menu, Stack } from '@mantine/core';
+import { ActionIcon, Menu } from '@mantine/core';
 import { RichTextEditor } from '@mantine/tiptap';
-import { IconDots, IconPilcrow, IconTable } from '@tabler/icons-react';
+import { IconDots, IconGripVertical, IconPilcrow, IconTable } from '@tabler/icons-react';
 import katex from 'katex';
-import { useMemo, useState } from 'react';
+import { forwardRef, useImperativeHandle, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TOKEN, TOKEN_AT_START, describeRaw, maskRaw, tokenFor, unmaskRaw } from '../utils/rawTokens';
+import { DisplayMathNode } from './displayMathNode';
+import { FigureNode } from './figureNode';
 import { FormulaEditor } from './FormulaEditor';
 import classes from './MarkdownEditor.module.css';
 
@@ -70,17 +73,27 @@ function rawChip(label: (raw: string) => string, tokens: string[], editLabel: st
   });
 }
 
-export function MarkdownEditor({
-  value,
-  onChange,
-  ariaLabel,
-}: {
+export interface MarkdownEditorHandle {
+  insertText: (markdown: string) => void;
+  insertFigure: (imageName: string, alt: string) => void;
+}
+
+interface MarkdownEditorProps {
+  jobId: string;
   value: string;
   onChange: (markdown: string) => void;
   ariaLabel: string;
-}) {
+}
+
+export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(function MarkdownEditor(
+  { jobId, value, onChange, ariaLabel },
+  ref,
+) {
   const { t } = useTranslation();
-  const { text, tokens } = useMemo(() => maskRaw(value), []);
+  const { text, tokens } = useMemo(() => {
+    const masked: string[] = [];
+    return { text: maskRaw(value, masked), tokens: masked };
+  }, []);
   const [editing, setEditing] = useState(-1);
   const editor = useEditor({
     extensions: [
@@ -88,6 +101,8 @@ export function MarkdownEditor({
       Markdown,
       TableKit,
       Link.configure({ openOnClick: false, autolink: false, linkOnPaste: false }),
+      FigureNode.configure({ jobId }),
+      DisplayMathNode,
       rawChip((raw) => {
         const { kind, page } = describeRaw(raw);
         return kind === 'char' ? raw : t(`review.chips.${kind}`, { page });
@@ -99,6 +114,16 @@ export function MarkdownEditor({
     editorProps: { attributes: { 'aria-label': ariaLabel } },
   });
 
+  const insertAfterBlock = (content: JSONContent | JSONContent[]) => {
+    const { $to } = editor.state.selection;
+    editor.chain().focus().insertContentAt($to.depth > 0 ? $to.after(1) : $to.pos, content).run();
+  };
+
+  useImperativeHandle(ref, () => ({
+    insertText: (markdown) => insertAfterBlock(editor.markdown!.parse(maskRaw(markdown, tokens)).content!),
+    insertFigure: (imageName, alt) => insertAfterBlock({ type: 'figure', attrs: { imageName, alt, label: '' } }),
+  }));
+
   const saveFormula = (latex: string) => {
     tokens[editing] = `$${latex}$`;
     editor.state.doc.descendants((node, pos) => {
@@ -109,17 +134,13 @@ export function MarkdownEditor({
     setEditing(-1);
   };
 
-  const { kind, inTable } = useEditorState({
-    editor,
-    selector: ({ editor: current }) => ({
-      kind: [current.state.doc.child(0).type.name, current.state.doc.child(0).attrs.level].join(''),
-      inTable: current.isActive('table'),
-    }),
-  });
+  const inTable = useEditorState({ editor, selector: ({ editor: current }) => current.isActive('table') });
 
   return (
     <RichTextEditor
       editor={editor}
+      classNames={{ content: classes.content }}
+      styles={{ toolbar: { zIndex: 3 } }}
       labels={{
         boldControlLabel: t('review.toolbar.bold'),
         italicControlLabel: t('review.toolbar.italic'),
@@ -147,70 +168,72 @@ export function MarkdownEditor({
         tableColumnDeleteControlLabel: t('review.toolbar.columnDelete'),
       }}
     >
-      <Stack gap="xs" align="flex-start">
-        {editing >= 0 && (
-          <FormulaEditor latex={tokens[editing].slice(1, -1)} displayMode={false} onSave={saveFormula} onClose={() => setEditing(-1)} />
+      {editing >= 0 && (
+        <FormulaEditor latex={tokens[editing].slice(1, -1)} displayMode={false} onSave={saveFormula} onClose={() => setEditing(-1)} />
+      )}
+      <RichTextEditor.Toolbar sticky>
+        <RichTextEditor.ControlsGroup>
+          <RichTextEditor.Bold />
+          <RichTextEditor.Italic />
+          <RichTextEditor.Strikethrough />
+          <RichTextEditor.Code />
+          <RichTextEditor.Link />
+        </RichTextEditor.ControlsGroup>
+        <RichTextEditor.ControlsGroup>
+          <RichTextEditor.Control aria-label={t('review.toolbar.paragraph')} title={t('review.toolbar.paragraph')} onClick={() => editor.chain().focus().setParagraph().run()}>
+            <IconPilcrow size={16} />
+          </RichTextEditor.Control>
+          <RichTextEditor.H1 />
+          <RichTextEditor.H2 />
+          <RichTextEditor.H3 />
+        </RichTextEditor.ControlsGroup>
+        <RichTextEditor.ControlsGroup>
+          <RichTextEditor.BulletList />
+          <RichTextEditor.OrderedList />
+        </RichTextEditor.ControlsGroup>
+        <RichTextEditor.ControlsGroup>
+          <RichTextEditor.Control
+            aria-label={t('review.toolbar.tableInsert')}
+            title={t('review.toolbar.tableInsert')}
+            onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}
+          >
+            <IconTable size={16} />
+          </RichTextEditor.Control>
+        </RichTextEditor.ControlsGroup>
+        <RichTextEditor.ControlsGroup>
+          <Menu>
+            <Menu.Target>
+              <RichTextEditor.Control aria-label={t('review.toolbar.more')} title={t('review.toolbar.more')}>
+                <IconDots size={16} />
+              </RichTextEditor.Control>
+            </Menu.Target>
+            <Menu.Dropdown>
+              {MORE_ACTIONS.map(({ key, run }) => (
+                <Menu.Item key={key} onClick={() => run(editor.chain().focus()).run()}>
+                  {t(`review.toolbar.${key}`)}
+                </Menu.Item>
+              ))}
+            </Menu.Dropdown>
+          </Menu>
+        </RichTextEditor.ControlsGroup>
+        {inTable && (
+          <RichTextEditor.ControlsGroup>
+            <RichTextEditor.TableRowBefore />
+            <RichTextEditor.TableRowAfter />
+            <RichTextEditor.TableRowDelete />
+            <RichTextEditor.TableColumnBefore />
+            <RichTextEditor.TableColumnAfter />
+            <RichTextEditor.TableColumnDelete />
+            <RichTextEditor.TableDelete />
+          </RichTextEditor.ControlsGroup>
         )}
-        <Badge variant="light" size="sm">{t(`review.blockType.${kind}`)}</Badge>
-        <RichTextEditor.Toolbar>
-          <RichTextEditor.ControlsGroup>
-            <RichTextEditor.Bold />
-            <RichTextEditor.Italic />
-            <RichTextEditor.Strikethrough />
-            <RichTextEditor.Code />
-            <RichTextEditor.Link />
-          </RichTextEditor.ControlsGroup>
-          <RichTextEditor.ControlsGroup>
-            <RichTextEditor.Control aria-label={t('review.toolbar.paragraph')} title={t('review.toolbar.paragraph')} onClick={() => editor.chain().focus().setParagraph().run()}>
-              <IconPilcrow size={16} />
-            </RichTextEditor.Control>
-            <RichTextEditor.H1 />
-            <RichTextEditor.H2 />
-            <RichTextEditor.H3 />
-          </RichTextEditor.ControlsGroup>
-          <RichTextEditor.ControlsGroup>
-            <RichTextEditor.BulletList />
-            <RichTextEditor.OrderedList />
-          </RichTextEditor.ControlsGroup>
-          <RichTextEditor.ControlsGroup>
-            <RichTextEditor.Control
-              aria-label={t('review.toolbar.tableInsert')}
-              title={t('review.toolbar.tableInsert')}
-              onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}
-            >
-              <IconTable size={16} />
-            </RichTextEditor.Control>
-          </RichTextEditor.ControlsGroup>
-          <RichTextEditor.ControlsGroup>
-            <Menu>
-              <Menu.Target>
-                <RichTextEditor.Control aria-label={t('review.toolbar.more')} title={t('review.toolbar.more')}>
-                  <IconDots size={16} />
-                </RichTextEditor.Control>
-              </Menu.Target>
-              <Menu.Dropdown>
-                {MORE_ACTIONS.map(({ key, run }) => (
-                  <Menu.Item key={key} onClick={() => run(editor.chain().focus()).run()}>
-                    {t(`review.toolbar.${key}`)}
-                  </Menu.Item>
-                ))}
-              </Menu.Dropdown>
-            </Menu>
-          </RichTextEditor.ControlsGroup>
-          {inTable && (
-            <RichTextEditor.ControlsGroup>
-              <RichTextEditor.TableRowBefore />
-              <RichTextEditor.TableRowAfter />
-              <RichTextEditor.TableRowDelete />
-              <RichTextEditor.TableColumnBefore />
-              <RichTextEditor.TableColumnAfter />
-              <RichTextEditor.TableColumnDelete />
-              <RichTextEditor.TableDelete />
-            </RichTextEditor.ControlsGroup>
-          )}
-        </RichTextEditor.Toolbar>
-      </Stack>
+      </RichTextEditor.Toolbar>
+      <DragHandle editor={editor}>
+        <ActionIcon variant="subtle" color="gray" aria-label={t('review.blocks.dragHandle')}>
+          <IconGripVertical aria-hidden="true" />
+        </ActionIcon>
+      </DragHandle>
       <RichTextEditor.Content />
     </RichTextEditor>
   );
-}
+});

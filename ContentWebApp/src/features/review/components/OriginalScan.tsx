@@ -5,8 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { toApiState } from '@shared/utils/apiState';
 import { useObjectUrl } from '../hooks/useObjectUrl';
 import { getAltRecords, getArtifactMarkdown, getSourcePage, getSourcePdf, reviewKeys } from '../api/review';
-import { pageContent, splitIntoPages, toPlainText } from '../utils/remediationPages';
-import { joinSegments, leadingPages, splitSegments } from '../utils/remediationFigures';
+import { PAGE_MARKER, pageContent, splitIntoPages, toPlainText } from '../utils/remediationPages';
 import type { FrameSync } from '../hooks/useSyncedScroll';
 import { FigureImage } from './FigureBlock';
 import { ReviewFrame } from './ReviewFrame';
@@ -47,12 +46,11 @@ function OcrText({ jobId, pageIndex, onInsert, onAdd }: { jobId: string; pageInd
   const state = toApiState(raw);
   if (state.status === 'error') return <Alert>{state.error.message}</Alert>;
   if (state.status === 'loading') return <Text c="dimmed">{t('common.loading')}</Text>;
-  const segments = splitSegments(pageContent(pages, pageIndex));
-  const blocks = segments.slice(leadingPages(segments).length);
+  const [first, ...rest] = pageContent(pages, pageIndex).split(/\n{2,}/);
+  const blocks = PAGE_MARKER.test(first) ? rest : [first, ...rest];
   return (
     <Stack gap="xs">
-      {blocks.map((segment, index) => {
-        const markdown = joinSegments([segment]);
+      {blocks.map((markdown, index) => {
         const figure = alt.data.find((record) => markdown.trim() === `<image id="${record.id}"/>`);
         return (
           <Group key={index} gap="xs" align="flex-start" wrap="nowrap">
