@@ -1,50 +1,24 @@
 export interface Figure {
   alt: string;
-  description: string;
+  label: string;
 }
 
-export type Segment =
-  | { type: 'text'; markdown: string }
-  | { type: 'raw'; markdown: string }
-  | { type: 'figure'; imageName: string; figure: Figure };
+// Matches a block that is only one figure, so images inside a paragraph stay text. A figure with a printed label is
+// ![label](images/name){alt="alt text"}. A figure without one is ![alt](images/name), or an older draft's ![alt](images/name "description").
+const FIGURE_BLOCK = /^!\[([^\]]*)\]\(images\/([^)\s"]+)(?:\s+"([^"]*)")?\)(?:\{alt="((?:[^"\\]|\\.)*)"\})?$/;
 
-// Matches a block that is only one figure, ![alt](images/name "description"), so images inside a paragraph stay text.
-const FIGURE_BLOCK =/^!\[([^\]]*)\]\(images\/([^)\s"]+)(?:\s+"([^"]*)")?\)$/;
+const oneLine = (text: string) => text.trim().replace(/\s*\n\s*/g, ' ');
 
-// Display math is edited as plain text so the editor cannot reflow it.
-const DISPLAY_MATH = /^\$\$[\s\S]*\$\$$/;
-const isRawBlock = (block: string) => DISPLAY_MATH.test(block);
-
-export function figureMarkdown(imageName: string, { alt, description }: Figure): string {
-  const title = description.trim() ? ` "${description.trim().replace(/"/g, "'").replace(/\s*\n\s*/g, ' ')}"` : '';
-  return `![${alt}](images/${imageName}${title})`;
+export function figureMarkdown(imageName: string, { alt, label }: Figure): string {
+  if (!oneLine(label)) return `![${oneLine(alt)}](images/${imageName})`;
+  return `![${oneLine(label)}](images/${imageName}){alt="${oneLine(alt).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"}`;
 }
 
-export function splitSegments(page: string): Segment[] {
-  const segments: Segment[] = [];
-  let text: string[] = [];
-  const flush = () => {
-    if (text.length > 0) segments.push({ type: 'text', markdown: text.join('\n\n') });
-    text = [];
-  };
-  for (const block of page.split(/\n{2,}/)) {
-    const match = FIGURE_BLOCK.exec(block.trim());
-    if (match) {
-      flush();
-      segments.push({ type: 'figure', imageName: match[2], figure: { alt: match[1], description: match[3] ?? '' } });
-    } else if (isRawBlock(block.trim())) {
-      flush();
-      segments.push({ type: 'raw', markdown: block });
-    } else {
-      text.push(block);
-    }
-  }
-  flush();
-  return segments;
+export function parseFigure(block: string): { imageName: string; figure: Figure } | undefined {
+  const match = FIGURE_BLOCK.exec(block.trim());
+  if (!match) return undefined;
+  if (match[4] !== undefined) return { imageName: match[2], figure: { alt: match[4].replace(/\\(["\\])/g, '$1'), label: match[1] } };
+  return { imageName: match[2], figure: { alt: match[3] ?? match[1], label: '' } };
 }
 
-export function joinSegments(segments: Segment[]): string {
-  return segments
-    .map((segment) => (segment.type === 'figure' ? figureMarkdown(segment.imageName, segment.figure) : segment.markdown))
-    .join('\n\n');
-}
+export const placedFigures = (markdown: string) => new Set(markdown.split('\n').flatMap((line) => parseFigure(line)?.imageName ?? []));

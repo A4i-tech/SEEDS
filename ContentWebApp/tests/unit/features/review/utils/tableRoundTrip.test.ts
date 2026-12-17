@@ -7,7 +7,8 @@ import { describe, expect, it } from 'vitest'
 import { maskRaw, unmaskRaw } from '@features/review/utils/rawTokens'
 
 function roundTrip(markdown: string) {
-  const { text, tokens } = maskRaw(markdown)
+  const tokens: string[] = []
+  const text = maskRaw(markdown, tokens)
   const editor = new Editor({
     extensions: [StarterKit.configure({ underline: false, link: false }), Markdown, TableKit],
     content: text,
