@@ -1,10 +1,10 @@
 import { Alert, Button, Grid, Group, Pagination, Stack, Text } from '@mantine/core';
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useBlocker, useParams } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { useReviewRemediate } from '../hooks/useReviewRemediate';
 import { useSyncedScroll } from '../hooks/useSyncedScroll';
-import { DraftPage, type DraftPageHandle } from '../components/DraftPage';
+import { DraftPage } from '../components/DraftPage';
 import { OriginalScan } from '../components/OriginalScan';
 import { ReviewFrame } from '../components/ReviewFrame';
 import { RunDetails } from '../components/RunDetails';
@@ -21,7 +21,6 @@ export function ReviewRemediateScreen() {
   const [text, setText] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const [pageIdx, setPageIdx] = useState(0);
-  const draftRef = useRef({} as DraftPageHandle);
   const scroll = useSyncedScroll();
   const base = state.status === 'done' ? state.data.job.draft_remediated_md || state.data.corrected : '';
   const current = text ?? base;
@@ -103,8 +102,6 @@ export function ReviewRemediateScreen() {
                 pageNum={pageNum}
                 hasPageImages={state.data.job.source_page_count > 0}
                 sync={scroll.frame(0)}
-                onInsert={(markdown) => draftRef.current.insertText(markdown)}
-                onAdd={(imageName, alt) => draftRef.current.insertFigure(imageName, alt)}
               />
             </Grid.Col>
             <Grid.Col span={{ base: 12, md: 6 }}>
@@ -128,10 +125,8 @@ export function ReviewRemediateScreen() {
                       </Alert>
                     ))}
                     <DraftPage
-                      key={pageNum}
-                      ref={draftRef}
                       jobId={jobId}
-                      page={pageNum}
+                      pageIndex={pageIdx}
                       markdown={pageContent(pages, pageIdx)}
                       ariaLabel={t('review.draft')}
                       onChange={(markdown) => setText(replacePage(current, pageIdx, markdown))}

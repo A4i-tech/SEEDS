@@ -9,12 +9,3 @@
   font-weight: 700;
   user-select: none;
 }
-
-.formula {
-  font-size: var(--mantine-font-size-md);
-  font-weight: 400;
-}
-
-.content {
-  padding-left: var(--mantine-spacing-xl);
-}

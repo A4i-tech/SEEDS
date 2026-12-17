@@ -27,7 +27,5 @@ class ResizeObserverStub {
 }
 window.ResizeObserver = ResizeObserverStub
 window.HTMLElement.prototype.scrollIntoView = vi.fn()
-Range.prototype.getClientRects = () => [] as unknown as DOMRectList
-Range.prototype.getBoundingClientRect = () => new DOMRect()
 
 window.__ENV__ = { REACT_APP_API_BASE_URL: 'http://localhost:4000' };
