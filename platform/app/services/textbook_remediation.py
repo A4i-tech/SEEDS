@@ -39,6 +39,7 @@ from app.platform.settings import get_settings
 from app.providers.blob_storage import BlobStorageProvider, get_blob_storage_provider
 from app.remediation.accuracy import score_edit
 from app.remediation.edit_diff import edit_diff_pairs
+from app.remediation.braille import build_braille, validate_braille_job
 from app.remediation.render import compile_docx_tex_pdf
 from app.remediation.translate import run_translation
 from app.repositories.textbook_remediation_repository import TextbookRemediationRepository
@@ -427,6 +428,35 @@ class TextbookRemediationService:
 
         updated = await self._repo.record_artifacts(job.job_id, translated_urls, {})
         await self._repo.set_translation_error(job.job_id, None)
+
+        if updated is None:
+            raise NotFoundError("Remediation job", job.job_id)
+
+        return self.serialize_job(updated)
+
+    async def braille(self, user: dict[str, object], job_id: str) -> RemediationJobResponse:
+        job = await self.require_job(user, job_id)
+        language = validate_braille_job(job)
+
+        if job.draft_remediated_md:
+            markdown = job.draft_remediated_md
+        else:
+            remediated_bytes, _ = await self.artifact_bytes(job, ArtifactName.REMEDIATED)
+            markdown = remediated_bytes.decode("utf-8")
+
+        brf, report = await asyncio.to_thread(build_braille, markdown, language)
+        container = get_settings().azure_storage_container
+        urls: dict[str, str] = {}
+
+        for name, payload in (
+            (ArtifactName.BRF, brf.encode("utf-8")),
+            (ArtifactName.BRAILLE_REPORT, report.model_dump_json(indent=2).encode("utf-8")),
+        ):
+            urls[name] = await self._blob.upload_file(
+                container, f"textbook-remediation/{job.job_id}/braille/{artifact_filename(name)}", payload, ARTIFACTS[name][1]
+            )
+
+        updated = await self._repo.record_artifacts(job.job_id, urls, {"braille_warnings": len(report.warnings)})
 
         if updated is None:
             raise NotFoundError("Remediation job", job.job_id)
