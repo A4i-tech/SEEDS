@@ -54,7 +54,6 @@ Until then the check runs and shows red on a finding, but does not stop a merge.
 
 ## Not covered yet
 
-- Kotlin / Android (`Teacher-App/`) — CodeQL supports it but needs the Gradle build wired into the workflow. Separate task.
 - DAST — tracked in the SAST/DAST rollout plan.
 
 ## Local run
