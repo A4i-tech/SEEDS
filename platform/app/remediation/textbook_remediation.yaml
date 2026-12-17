@@ -89,7 +89,7 @@ steps:
         required: [kind, reason]
 
   - agent: drop_text_figures
-    description: "Drop a figure that holds a smaller figure, or that holds only words the page text already has"
+    description: "Drop a figure that holds a smaller figure or only words the page text already has, and write a figure of words on a decorative background as text"
     config:
       engine: ${.config.ocr_engine}
 
@@ -130,9 +130,9 @@ steps:
   - agent: extract
     description: "Decide for every block of a page whether to keep it, drop it as non-subject print, or flag it for review"
     config:
-      foreach: '.metadata.book as $book | ([.items[] | select(.metadata.kind == "page_image") | {key: .metadata.page_item_id, value: .id}] | from_entries) as $images | .items[] | select(.metadata.kind != "image" and .metadata.kind != "page_image") | . + {book: $book, page_image_id: $images[.id]}'
+      foreach: '.metadata.book as $book | ([.items[] | select(.metadata.kind == "page_image") | {key: .metadata.page_item_id, value: .id}] | from_entries) as $images | .items[] | select(.metadata.kind != "image" and .metadata.kind != "page_image") | . + {book: $book, page_image_id: $images[.id], recovered: (.metadata.recovered_figures as $found | [.metadata.blocks[] | select(.type == "figure" and (.image_id | IN($found[]))) | .id])}'
       input: "[.page_image_id]"
-      context: '"Book facts: " + (.book | tojson) + "\n\nBlocks: " + (.metadata.blocks | tojson)'
+      context: '"Book facts: " + (.book | tojson) + "\n\nRecovered figure blocks: " + (.recovered | tojson) + "\n\nBlocks: " + (.metadata.blocks | tojson)'
       path: ".metadata.decisions"
       model: ${.config.verify_model}
       concurrency: ${.config.page_concurrency}
@@ -146,8 +146,16 @@ steps:
           tables, figures, exercises, examples, and captions are subject matter.
         - drop: the block is print that is not subject matter: page numbers, running
           headers and footers, print-run and file marks, short links, and
-          registration marks. Never drop a figure block. Keep it, or flag it when you
-          cannot tell what it shows.
+          registration marks. Never drop a figure block, except a recovered figure block
+          (see below) that repeats another block on the page, such as a picture of a table
+          whose text is already a block, or that is only a fragment of another figure block.
+          Give that reason. Keep every other figure, or flag it when you cannot tell what
+          it shows.
+        A number, and the word for it, that numbers a chapter, a unit or a section and is printed
+        with its title is subject matter. Keep it, even when the word and the number are
+        separate blocks, and even when the word is printed small or turned sideways beside the
+        number. Only a number that numbers the page is a page number.
+
         - flag: the block is subject matter, but its text looks wrong or unreadable when
           you compare it with the page image. Never correct it.
 
@@ -155,7 +163,8 @@ steps:
         of that figure's block, and is kept. For every other block, label_of is an empty
         string. The label may sit above or below its figure. With several figures on the
         page, pick the figure the label belongs to by its position on the page image, and
-        flag the label when you are not sure.
+        flag the label when you are not sure. When the figure that a caption belongs to is not
+        one of the blocks, leave label_of empty and flag the caption.
 
         A box is a region set apart from the running text by a border, a frame or a shaded
         background, such as a sidebar, a note, an activity or a summary. The first block of a
@@ -165,9 +174,30 @@ steps:
         stays outside it. A box title is subject matter, so never drop it. When you are not
         sure where a box starts or ends, leave box_of empty and flag the block.
 
+        A recovered figure block is a figure that the OCR did not place, found in the PDF and
+        listed under Recovered figure blocks. It sits at the end of the blocks, not where
+        it is printed. Give it after_of set to the id of the block it follows on the page
+        image: the block just above it, or the block it sits beside. Use start when it is
+        above every block. For every other block, after_of is an empty string. Flag a
+        recovered figure when you are not sure where it belongs.
+
+        Some blocks use a colour to tell the reader something. Set colour_use for every block:
+        - pointer: the block uses a colour to say which thing is meant, such as which line,
+          shape, part, row or cell the text is about.
+        - key: the block gives a colour a meaning, as in a key or legend, or relies on one.
+        - observation: the colour is itself the fact the reader must learn, such as the colour
+          a substance turns.
+        - none: the block does not mention a colour.
+        A figure block is always none. So is any block whose own text holds no word that names
+        a colour or a shade, even when the page shows colours.
+        For a pointer or a key, write colour_hint: a short wording, in the language of the
+        block, that says the same by a label, position, shape, pattern, count or step and names
+        no colour. For every other block, colour_hint is an empty string. The hint is a
+        suggestion for a reviewer. It never replaces the block text.
+
         Decide every block id exactly once, and no other id. When you are not sure a block
         is non-subject print, keep it. Give a short reason for every drop and every flag.
-        Return ids, actions, and reasons only. Never write or copy any block text.
+        Return ids, actions, reasons, and colour hints only. Never write or copy any block text.
 
         The book facts and the page image help you judge what is subject matter. They never
         change the text.
@@ -183,16 +213,21 @@ steps:
             reason: {type: string}
             label_of: {type: string}
             box_of: {type: string}
-          required: [id, action, reason, label_of, box_of]
+            after_of: {type: string}
+            colour_use:
+              type: string
+              enum: [none, pointer, key, observation]
+            colour_hint: {type: string}
+          required: [id, action, reason, label_of, box_of, after_of, colour_use, colour_hint]
       assertions:
         - expr: |
             ([$item.metadata.blocks[] | {key: .id, value: .type}] | from_entries) as $types
-            | ([$item.metadata.blocks[] | select(.type == "figure") | .id]) as $figures
             | (map(.id) | sort) == ($types | keys | sort)
-            and all(.[]; . as $d | ($d.action != "drop" or $types[$d.id] != "figure")
-              and ($d.label_of == "" or (($figures | index($d.label_of)) != null and ($types[$d.id] | IN("paragraph", "heading"))))
-              and ($d.box_of == "" or ($types | has($d.box_of))))
-          feedback: "Decide every block id exactly once and no other id. Never drop a figure block. label_of must be empty, or the id of a figure block, and only a paragraph or heading may carry it. box_of must be empty, or the id of a block on the page."
+            and all(.[]; . as $d | ($d.action != "drop" or $types[$d.id] != "figure" or (($item.recovered | index($d.id)) != null))
+              and ($d.label_of == "" or ($types | has($d.label_of)))
+              and ($d.box_of == "" or ($types | has($d.box_of)))
+              and ($d.after_of == "" or (($item.recovered | index($d.id)) != null and ($d.after_of == "start" or ($types | has($d.after_of))) and $d.after_of != $d.id)))
+          feedback: "Decide every block id exactly once and no other id. Never drop a figure block unless it is a recovered figure block. label_of must be empty, or the id of a block on the page. box_of must be empty, or the id of a block on the page. after_of must be empty, or start, or the id of another block on the page, and only a recovered figure block may carry it."
 
   - agent: build_page
     description: "Build each page from its kept and flagged blocks and stop the job on a broken check"
@@ -239,7 +274,8 @@ steps:
         Write only what the image shows. Never name an object, a place, a substance, or a
         person that the image does not show. When you cannot tell what the figure shows, or
         part of it is unreadable, set review_needed with a short review_reason, and describe
-        only what you can tell. The printed label tells you what the figure is. Do not
+        only what you can tell. When the figure is a QR code or a barcode, its address could
+        not be read, so set review_needed with the reason that the code could not be read. The printed label tells you what the figure is. Do not
         repeat it in alt_text. Write alt_text in the language of the book.
       schema:
         type: object
@@ -253,6 +289,46 @@ steps:
           feedback: "alt_text is empty. Describe the figure, or set review_needed."
         - expr: '.alt_text | test("looks? like|appears?|resembl|similar to|approximate|\\babout [0-9]+ times"; "i") | not'
           feedback: "alt_text uses a word that compares looks or guesses a size: looks like, appears, resembles, similar to, approximately, about N times. Describe only what the figure shows, and give a size only when a number or scale in the figure states it."
+
+  - agent: extract
+    description: "Rewrite an alt text that names a colour so that it names none"
+    config:
+      foreach: '.items[] | select(.metadata.kind == "image" and .metadata.accessibility != null and (.metadata.accessibility.alt_text | length) > 0)'
+      input: "[.id]"
+      context: '"Alt text:\n" + .metadata.accessibility.alt_text'
+      path: ".metadata.alt_text_check"
+      model: ${.config.verify_model}
+      concurrency: ${.config.page_concurrency}
+      retries: 3
+      prompt: |
+        You are given the figure and its alt text from a school textbook. The alt text is for a
+        reader who has no sight, and that reader cannot use colour. Work from the alt text. Use
+        the figure only to check a label or a position that you keep. Never add anything the alt
+        text does not already say.
+
+        Read it. Set had_colour to true when it holds any word, in any language, that names a
+        colour or a shade, or says how light, dark or bright something is. When had_colour is
+        true, rewrite it without those words: keep every other fact and every printed label
+        exactly, and point at things by label, position, shape, pattern, count or order. When
+        a colour is the only thing that tells two parts apart, say that the parts are
+        different and keep their labels. Text inside quotation marks is printed in the figure:
+        keep it exactly, even when it names a colour. When had_colour is false, return the alt text
+        unchanged, character for character. Write in the language of the alt text. Set
+        still_names_colour to true when your alt_text still holds such a word.
+      schema:
+        type: object
+        properties:
+          had_colour: {type: boolean}
+          alt_text: {type: string}
+          still_names_colour: {type: boolean}
+        required: [had_colour, alt_text, still_names_colour]
+
+
+  - agent: transform
+    description: "Use the alt text without colour words"
+    config:
+      update: [items]
+      value: '.items |= map(if .metadata.alt_text_check != null then .metadata.alt_text_check as $c | .metadata.accessibility |= ((if $c.had_colour then .alt_text = $c.alt_text else . end) | (if ($c.had_colour and $c.still_names_colour) then .review_needed = true | .review_reason = ([.review_reason, "alt text may still name a colour"] | map(select(. != null and . != "")) | join("; ")) else . end)) | del(.metadata.alt_text_check) else . end)'
 
   - agent: transform
     description: "Remove the page copies so they are not rendered as pages"

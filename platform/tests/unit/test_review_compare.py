@@ -74,3 +74,11 @@ def test_dropped_list_item_is_missing_content():
 def test_image_marker_line_is_skipped():
     raw = "Boil the water first.\n\n<image id='a'/>"
     assert compare_pages(raw, [_p("Boil the water first.")], 3) == []
+
+
+def test_text_the_pipeline_removed_on_purpose_is_not_missing_content():
+    raw = RAW + "\nPage no. 132\n"
+    blocks = [_p("Water is a liquid at room temperature."), _p("1. Boil the water first."), _p("2. Add the rice slowly.")]
+
+    assert [f["type"] for f in compare_pages(raw, blocks, 3)] == ["missing_content"]
+    assert compare_pages(raw, blocks, 3, [{"kind": "page number", "value": "Page no. 132"}]) == []

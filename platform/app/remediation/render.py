@@ -551,7 +551,7 @@ def _build_remediated_body(corpus: _Corpus, remediation_records: list[dict[str, 
                 })
             blocks = [b for b in blocks if b.get("type") == "figure"]
         else:
-            corpus.unresolved_records.extend(compare_pages(raw_by_page[page_num], blocks, page_num))
+            corpus.unresolved_records.extend(compare_pages(raw_by_page[page_num], blocks, page_num, rem.get("removed_artifacts", [])))
         for block in blocks:
             builder.render_block(page_num, block)
         builder.emit_page_figures(page_num)

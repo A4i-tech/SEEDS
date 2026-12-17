@@ -488,6 +488,8 @@ def test_yaml_builds_a_pipeline_with_all_steps_registered():
         "build_page",
         "decode_codes",
         "extract",
+        "extract",
+        "transform",
         "transform",
         "lineage",
         "detach_content",
@@ -495,14 +497,28 @@ def test_yaml_builds_a_pipeline_with_all_steps_registered():
     assert [type(step) for step in runner.steps] == [get_step_class(name) for name in names]
 
 
-def _decide_assertion():
+def _decide_assertions():
     import yaml
 
     steps = yaml.safe_load((Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation.yaml").read_text())["steps"]
-    return next(s for s in steps if s.get("description", "").startswith("Decide for every block"))["config"]["assertions"][0]["expr"]
+    return next(s for s in steps if s.get("description", "").startswith("Decide for every block"))["config"]["assertions"]
+
+
+def _decide_assertion():
+    return _decide_assertions()[0]["expr"]
+
+
+def test_decide_prompt_keeps_a_chapter_word_that_is_its_own_block():
+    import yaml
+
+    steps = yaml.safe_load((Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation.yaml").read_text())["steps"]
+    prompt = next(s for s in steps if s.get("description", "").startswith("Decide for every block"))["config"]["prompt"]
+
+    assert "even when the word and the number are\nseparate blocks" in prompt
 
 
 _PAGE_BLOCKS = {
+    "recovered": ["b1"],
     "metadata": {
         "blocks": [
             {"id": "b1", "type": "figure"},
@@ -518,17 +534,17 @@ _PAGE_BLOCKS = {
     [
         ([("b1", "keep", ""), ("b2", "drop", ""), ("b3", "flag", "")], True),
         ([("b1", "keep", ""), ("b2", "keep", "b1"), ("b3", "keep", "")], True),
-        ([("b1", "drop", ""), ("b2", "keep", ""), ("b3", "keep", "")], False),
         ([("b1", "keep", ""), ("b2", "keep", "")], False),
         ([("b1", "keep", ""), ("b2", "keep", ""), ("b2", "keep", ""), ("b3", "keep", "")], False),
-        ([("b1", "keep", ""), ("b2", "keep", "b3"), ("b3", "keep", "")], False),
-        ([("b1", "keep", ""), ("b2", "keep", ""), ("b3", "keep", "b1")], False),
+        ([("b1", "keep", ""), ("b2", "keep", "b3"), ("b3", "keep", "")], True),
+        ([("b1", "keep", ""), ("b2", "keep", ""), ("b3", "keep", "b1")], True),
+        ([("b1", "keep", ""), ("b2", "keep", "missing"), ("b3", "keep", "")], False),
     ],
 )
 def test_decide_assertion_accepts_only_decisions_build_page_can_use(decisions, valid):
     import jq
 
-    output = [{"id": i, "action": a, "reason": "", "label_of": label, "box_of": ""} for i, a, label in decisions]
+    output = [{"id": i, "action": a, "reason": "", "label_of": label, "box_of": "", "after_of": "", "colour_use": "none", "colour_hint": ""} for i, a, label in decisions]
     assert jq.compile(_decide_assertion(), args={"item": _PAGE_BLOCKS}).input_value(output).first() is valid
 
 
@@ -543,8 +559,104 @@ def test_decide_assertion_accepts_only_decisions_build_page_can_use(decisions, v
 def test_decide_assertion_accepts_only_known_box_ids(decisions, valid):
     import jq
 
-    output = [{"id": i, "action": a, "reason": "", "label_of": "", "box_of": box} for i, a, box in decisions]
+    output = [{"id": i, "action": a, "reason": "", "label_of": "", "box_of": box, "after_of": "", "colour_use": "none", "colour_hint": ""} for i, a, box in decisions]
     assert jq.compile(_decide_assertion(), args={"item": _PAGE_BLOCKS}).input_value(output).first() is valid
+
+
+@pytest.mark.parametrize(
+    ("drops", "valid"),
+    [
+        ({"b1": "drop"}, True),
+        ({"b2": "drop"}, True),
+        ({"b1": "keep"}, True),
+    ],
+)
+def test_decide_assertion_lets_a_recovered_figure_be_dropped(drops, valid):
+    import jq
+
+    output = [{"id": i, "action": drops.get(i, "keep"), "reason": "", "label_of": "", "box_of": "", "after_of": "", "colour_use": "none", "colour_hint": ""} for i in ("b1", "b2", "b3")]
+    assert jq.compile(_decide_assertion(), args={"item": _PAGE_BLOCKS}).input_value(output).first() is valid
+
+
+def test_decide_assertion_rejects_dropping_a_figure_the_ocr_returned():
+    import jq
+
+    blocks = {"recovered": [], "metadata": _PAGE_BLOCKS["metadata"]}
+    output = [{"id": i, "action": "drop" if i == "b1" else "keep", "reason": "", "label_of": "", "box_of": "", "after_of": "", "colour_use": "none", "colour_hint": ""} for i in ("b1", "b2", "b3")]
+    assert jq.compile(_decide_assertion(), args={"item": blocks}).input_value(output).first() is False
+
+
+@pytest.mark.parametrize(
+    ("moves", "valid"),
+    [
+        ({"b1": "b2"}, True),
+        ({"b1": "b3"}, True),
+        ({"b1": ""}, True),
+        ({"b1": "start"}, True),
+        ({"b1": "b1"}, False),
+        ({"b1": "missing"}, False),
+        ({"b2": "b1"}, False),
+    ],
+)
+def test_decide_assertion_lets_only_a_recovered_figure_follow_another_block(moves, valid):
+    import jq
+
+    output = [
+        {"id": i, "action": "keep", "reason": "", "label_of": "", "box_of": "", "after_of": moves.get(i, ""), "colour_use": "none", "colour_hint": ""} for i in ("b1", "b2", "b3")
+    ]
+    assert jq.compile(_decide_assertion(), args={"item": _PAGE_BLOCKS}).input_value(output).first() is valid
+
+
+def _colour_transform():
+    import yaml
+
+    steps = yaml.safe_load((Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation.yaml").read_text())["steps"]
+    return next(s for s in steps if s.get("description", "").startswith("Use the alt text without colour words"))["config"]["value"]
+
+
+def _apply_colour_transform(accessibility, check):
+    import jq
+
+    doc = {"items": [{"metadata": {"kind": "image", "accessibility": accessibility, "alt_text_check": check}}]}
+    return jq.compile(_colour_transform()).input_value(doc).first()["items"][0]["metadata"]
+
+
+def test_the_rewritten_alt_text_replaces_the_original_when_it_had_a_colour():
+    metadata = _apply_colour_transform(
+        {"alt_text": "A red line.", "review_needed": False, "review_reason": ""},
+        {"had_colour": True, "alt_text": "A line labelled A.", "still_names_colour": False},
+    )
+
+    assert metadata["accessibility"] == {"alt_text": "A line labelled A.", "review_needed": False, "review_reason": ""}
+    assert "alt_text_check" not in metadata
+
+
+def test_the_original_alt_text_is_kept_when_it_had_no_colour_even_if_the_model_changed_it():
+    metadata = _apply_colour_transform(
+        {"alt_text": "A line labelled A.", "review_needed": False, "review_reason": ""},
+        {"had_colour": False, "alt_text": "A line labelled A", "still_names_colour": False},
+    )
+
+    assert metadata["accessibility"]["alt_text"] == "A line labelled A."
+
+
+def test_a_figure_is_flagged_when_the_rewritten_alt_text_still_names_a_colour():
+    metadata = _apply_colour_transform(
+        {"alt_text": "A red line.", "review_needed": False, "review_reason": ""},
+        {"had_colour": True, "alt_text": "A red-labelled line.", "still_names_colour": True},
+    )
+
+    assert metadata["accessibility"]["review_needed"] is True
+    assert metadata["accessibility"]["review_reason"] == "alt text may still name a colour"
+
+
+def test_the_colour_flag_is_added_to_an_existing_review_reason():
+    metadata = _apply_colour_transform(
+        {"alt_text": "A red line.", "review_needed": True, "review_reason": "part of it is unreadable"},
+        {"had_colour": True, "alt_text": "A red-labelled line.", "still_names_colour": True},
+    )
+
+    assert metadata["accessibility"]["review_reason"] == "part of it is unreadable; alt text may still name a colour"
 
 
 def test_md_table_keeps_a_cell_beyond_the_header_width():
@@ -695,3 +807,12 @@ def test_render_list_escapes_item_text_that_starts_like_a_list_marker(tmp_path):
     md = _list_markdown(tmp_path, items=["(i) first", "ii) second", "A. third", "plain"], markers=["1.", "1.", "-", "-"], depths=[0, 0, 0, 0])
 
     assert "1. \\(i) first\n1. ii\\) second\n- A\\. third\n- plain" in md
+
+
+def test_a_figure_is_not_flagged_for_colour_when_the_original_alt_text_had_none():
+    metadata = _apply_colour_transform(
+        {"alt_text": "A grid of squares.", "review_needed": False, "review_reason": ""},
+        {"had_colour": False, "alt_text": "A grid of squares.", "still_names_colour": True},
+    )
+
+    assert metadata["accessibility"]["review_needed"] is False
