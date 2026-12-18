@@ -1,6 +1,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 import pytest
 
 from app.models.requests.translation_requests import ExtractRequest
@@ -324,6 +326,57 @@ async def test_bulk_approve_pending_surfaces_partial_write_failures(
     assert res["failed"] == 1
     assert res["approved"] == 1
     assert res["skipped"] == 0
+
+
+async def _age_routes(db, *routes):
+    for offset, route in enumerate(routes):
+        await db["translation_routes"].update_one(
+            {"route": route}, {"$set": {"updated_at": datetime(2020, 1, 1 + offset)}}
+        )
+
+
+async def _route_updated_at(db, route):
+    return (await db["translation_routes"].find_one({"route": route}))["updated_at"]
+
+
+async def test_bulk_approve_pending_bumps_every_approved_route(mock_db, translation_repo, translation_service):
+    for route in ("/a", "/b"):
+        await translation_repo.upsert_source("site1", route, "t1", "en", "Hello")
+        await translation_repo.save_translation("site1", route, "t1", "hi", "[hi] Hello", "P")
+    db = mock_db
+    await _age_routes(db, "/a", "/b")
+
+    await translation_service.bulk_approve_pending("site1", TENANT, "rev@example.com")
+
+    assert await _route_updated_at(db, "/a") > datetime(2021, 1, 1)
+    assert await _route_updated_at(db, "/b") > datetime(2021, 1, 1)
+
+
+async def test_bulk_approve_pending_does_not_bump_a_route_whose_write_failed(
+    mock_db, translation_repo, translation_service, monkeypatch
+):
+    from pymongo.errors import BulkWriteError
+
+    for route in ("/a", "/b"):
+        await translation_repo.upsert_source("site1", route, "t1", "en", "Hello")
+        await translation_repo.save_translation("site1", route, "t1", "hi", "[hi] Hello", "P")
+    db = mock_db
+    await _age_routes(db, "/a", "/b")
+    failed_id = (await db["translations"].find_one({"route": "/a"}))["_id"]
+    real_bulk_write = translation_service._repo._col.bulk_write
+
+    async def _fail_one(ops, **kwargs):
+        failed = next(i for i, op in enumerate(ops) if op._filter["_id"] == failed_id)
+        await real_bulk_write([op for i, op in enumerate(ops) if i != failed], **kwargs)
+        raise BulkWriteError({"writeErrors": [{"index": failed, "errmsg": "boom"}]})
+
+    monkeypatch.setattr(translation_service._repo._col, "bulk_write", _fail_one)
+
+    res = await translation_service.bulk_approve_pending("site1", TENANT, "rev@example.com")
+
+    assert res["failed"] == 1
+    assert await _route_updated_at(db, "/a") == datetime(2020, 1, 1)
+    assert await _route_updated_at(db, "/b") > datetime(2021, 1, 1)
 
 
 async def test_reject_translation_after_approval_flips_status_and_metadata(

@@ -394,6 +394,7 @@ class TranslationService:
         ops: list[UpdateOne] = []
         op_translation_ids: list[str] = []
         op_lang_counts: list[int] = []
+        routes_by_translation: dict[str, str] = {}
         versions_by_translation: dict[str, list[dict[str, Any]]] = {}
         audits_by_translation: dict[str, list[dict[str, Any]]] = {}
         approved = 0
@@ -467,6 +468,7 @@ class TranslationService:
                 )
                 op_translation_ids.append(translation_id)
                 op_lang_counts.append(lang_count)
+                routes_by_translation[translation_id] = doc["route"]
 
         failed = 0
         failed_translation_ids: set[str] = set()
@@ -495,6 +497,10 @@ class TranslationService:
             await self._version_repo.add_versions_bulk(version_docs)
         if audit_docs:
             await self._audit_repo.record_bulk(audit_docs)
+
+        await self._repo.upsert_routes(
+            {(site_id, route): now for tid, route in routes_by_translation.items() if tid not in failed_translation_ids}
+        )
 
         return {"approved": approved, "skipped": skipped, "failed": failed}
 

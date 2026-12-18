@@ -364,8 +364,14 @@ async def test_pages_lists_each_route_once_most_recently_updated_first(client, m
     await repo.upsert_source("site1", "/b", "k1", "en", "Two")
     await repo.upsert_source("site1", "/b", "k2", "en", "Three")
     await repo.upsert_source("other", "/c", "k1", "en", "Four")
+    await mock_db["translation_routes"].update_many(
+        {"site_id": "site1"}, {"$set": {"updated_at": datetime(2020, 1, 1, tzinfo=UTC)}}
+    )
+    await mock_db["translation_routes"].update_one(
+        {"site_id": "site1", "route": "/b"}, {"$set": {"updated_at": datetime(2021, 1, 1, tzinfo=UTC)}}
+    )
     await mock_db["translations"].update_one(
-        {"site_id": "site1", "route": "/b", "key": "k2"}, {"$set": {"updated_at": datetime(2100, 1, 1, tzinfo=UTC)}}
+        {"site_id": "site1", "route": "/a"}, {"$set": {"updated_at": datetime(2100, 1, 1, tzinfo=UTC)}}
     )
 
     resp = await client.get("/translations/pages?site_id=site1", headers=_auth())
