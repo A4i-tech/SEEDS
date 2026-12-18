@@ -62,15 +62,6 @@ describe("contentService", () => {
       expect(result.items[0].id).toBe("content-1");
     });
 
-    test("fetches content with only_teacher_app flag", async () => {
-      axiosInstance.get.mockResolvedValueOnce({ data: mockContentResponse });
-
-      await contentService.getContent({ only_teacher_app: true });
-
-      const expectedUrl = `${API_ENDPOINTS.GET_CONTENT}?only_teacher_app=true&limit=15`;
-      expect(axiosInstance.get).toHaveBeenCalledWith(expectedUrl);
-    });
-
     test("fetches content with ids array", async () => {
       axiosInstance.get.mockResolvedValueOnce({ data: mockContentResponse });
 

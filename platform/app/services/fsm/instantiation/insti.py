@@ -573,7 +573,6 @@ class _SimplePureAudioData:
             for ac in audio_content
         ]
         self.is_pull_model = data.get("is_pull_model", False)
-        self.is_teacher_app = data.get("is_teacher_app", False)
         self.created_by = data.get("created_by", "")
         self.creation_time = data.get("creation_time", 0)
         self.is_deleted = data.get("is_deleted", False)

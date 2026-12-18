@@ -92,7 +92,7 @@ class TranslationService:
         self, translation_id: str, tenant_id: str
     ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         doc = await self._get_translation_owned_by_tenant(translation_id, tenant_id)
-        rules = await self._rules(doc["site_id"])
+        rules = await self._rules_for_docs(doc["site_id"], [doc])
         if find_exclusion(rules, doc["source_text"]):
             raise ValidationError(
                 "This text matches an exclusion rule, so it stays in the source language. Delete the rule to edit it."
@@ -198,7 +198,7 @@ class TranslationService:
         await self._ensure_lang_enabled(site_id, lang)
         first_party = self._is_first_party(site_id)
         docs = await self._repo.find_by_route(site_id, route)
-        rules = await self._rules(site_id)
+        rules = await self._rules_for_docs(site_id, docs)
         result: dict[str, str] = {}
         glossary_cache: dict[str, list[dict[str, Any]]] = {}
         pending: list[tuple[dict[str, Any], str, dict[str, str], str, str]] = []
@@ -272,7 +272,7 @@ class TranslationService:
 
     async def get_or_translate(self, site_id: str, route: str, lang: str) -> dict[str, str]:
         docs = await self._repo.find_by_route(site_id, route)
-        rules = await self._rules(site_id)
+        rules = await self._rules_for_docs(site_id, docs)
         result: dict[str, str] = {}
         first_party = self._is_first_party(site_id)
 
@@ -365,7 +365,7 @@ class TranslationService:
                 )
             ]
 
-        rules = await self._rules(site_id)
+        rules = await self._rules_for_docs(site_id, docs)
         for doc in docs:
             exclusion = find_exclusion(rules, doc["source_text"])
             doc["exclusion_rule_id"] = str(exclusion["_id"]) if exclusion else ""
@@ -388,7 +388,7 @@ class TranslationService:
     ) -> dict[str, int]:
         await self._ensure_site_owned_by_tenant(site_id, tenant_id)
         docs = await self.list_translations(site_id, route=route)
-        rules = await self._rules(site_id)
+        rules = await self._rules_for_docs(site_id, docs)
 
         now = datetime.now(UTC)
         ops: list[UpdateOne] = []
@@ -590,6 +590,10 @@ class TranslationService:
 
     async def _rules(self, site_id: str) -> RuleSet:
         return RuleSet(await self._rule_repo.find_by_site(site_id))
+
+    async def _rules_for_docs(self, site_id: str, docs: list[dict[str, Any]]) -> RuleSet:
+        texts = [d["source_text"].strip() for d in docs]
+        return RuleSet(await self._rule_repo.find_for_texts(site_id, texts))
 
     async def _get_rule_owned_by_tenant(self, rule_id: str, tenant_id: str) -> dict[str, Any]:
         rule = await self._rule_repo.find_by_id(rule_id)
