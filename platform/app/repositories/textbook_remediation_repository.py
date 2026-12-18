@@ -162,6 +162,16 @@ class TextbookRemediationRepository:
     async def update_source_page_count(self, job_id: str, page_count: int) -> RemediationJob | None:
         return await self._update(job_id, {"source_page_count": page_count})
 
+    async def increment_region_ocr_calls(self, job_id: str, limit: int) -> RemediationJob | None:
+        doc = await self._col.find_one_and_update(
+            {"_id": _oid(job_id), "region_ocr_calls": {"$not": {"$gte": limit}}},
+            {"$inc": {"region_ocr_calls": 1}},
+            return_document=ReturnDocument.AFTER,
+        )
+        if doc:
+            return RemediationJob.from_doc(doc)
+        return None
+
     async def update_draft(self, job_id: str, draft_md: str, draft_url: str | None = None) -> RemediationJob | None:
         # The job is open again, so its old score no longer applies.
         update: dict[str, object] = {

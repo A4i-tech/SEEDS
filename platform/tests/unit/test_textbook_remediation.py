@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from types import SimpleNamespace
 
@@ -38,6 +39,7 @@ from app.repositories.user_repository import UserRepository
 from app.services.auth_service import AuthService
 from app.services.textbook_book import TextbookBookService
 from app.services.textbook_remediation import TextbookRemediationService
+from app.services.textbook_upload_validation import validate_image_upload
 from app.services.volunteer_service import VolunteerService
 from tests.support.mongomock_async import AsyncMongoMockClient
 
@@ -351,6 +353,108 @@ async def test_get_remediation_image_blocks_a_different_tenant(repo, db):
             created.job_id, "fig1.png",
             user={"tenant_id": "tenant-b"}, service=service,
         )
+
+
+def _jpeg_bytes() -> bytes:
+    import io
+
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.new("RGB", (10, 10), "red").save(buffer, format="JPEG")
+    return buffer.getvalue()
+
+
+@pytest.mark.asyncio
+async def test_upload_image_builds_the_name_from_the_file_hash(repo, db):
+    created = await _create(repo)
+    data = _jpeg_bytes()
+    blob = _StubBlob()
+    service = TextbookRemediationService(db, blob)
+    image = await validate_image_upload(_StubUpload(data, content_type="image/jpeg", filename="user-name.jpg"))
+
+    result = await service.upload_image({"tenant_id": "tenant-a"}, created.job_id, 2, image)
+
+    assert result.image_name == f"{hashlib.sha256(data).hexdigest()[:12]}_2_img.jpg"
+    assert f"textbook-remediation/{created.job_id}/images/{result.image_name}" in blob.uploaded
+
+
+@pytest.mark.asyncio
+async def test_upload_image_keeps_the_type_and_extension_of_a_png(repo, db):
+    from io import BytesIO
+
+    from PIL import Image
+
+    created = await _create(repo)
+    buffer = BytesIO()
+    Image.new("RGB", (4, 4)).save(buffer, format="PNG")
+    blob = _StubBlob()
+    service = TextbookRemediationService(db, blob)
+    image = await validate_image_upload(_StubUpload(buffer.getvalue(), content_type="image/png", filename="a.png"))
+
+    result = await service.upload_image({"tenant_id": "tenant-a"}, created.job_id, 1, image)
+
+    assert result.image_name.endswith("_1_img.png")
+    assert f"textbook-remediation/{created.job_id}/images/{result.image_name}" in blob.uploaded
+
+
+@pytest.mark.asyncio
+async def test_validate_image_upload_rejects_a_text_file_named_jpg():
+    with pytest.raises(ValidationError, match="not a valid image"):
+        await validate_image_upload(_StubUpload(b"not an image", content_type="image/jpeg", filename="fake.jpg"))
+
+
+@pytest.mark.asyncio
+async def test_validate_image_upload_rejects_an_oversize_file():
+    big = b"\xff\xd8\xff" + b"0" * (5 * 1024 * 1024)
+    with pytest.raises(ValidationError, match="limit is 5 MB"):
+        await validate_image_upload(_StubUpload(big, content_type="image/jpeg", filename="big.jpg"))
+
+
+@pytest.mark.asyncio
+async def test_validate_image_upload_rejects_a_wrong_content_type():
+    with pytest.raises(ValidationError, match="Expected an image"):
+        await validate_image_upload(_StubUpload(_jpeg_bytes(), content_type="text/plain", filename="fig.jpg"))
+
+
+@pytest.mark.asyncio
+async def test_upload_image_blocks_a_different_tenant(repo, db):
+    created = await _create(repo)
+    image = await validate_image_upload(_StubUpload(_jpeg_bytes(), content_type="image/jpeg", filename="fig.jpg"))
+    with pytest.raises(NotFoundError):
+        await TextbookRemediationService(db, _StubBlob()).upload_image(
+            {"tenant_id": "tenant-b"}, created.job_id, 1, image
+        )
+
+
+@pytest.mark.asyncio
+async def test_read_region_returns_the_ocr_markdown(repo, db, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    created = await _create(repo)
+    run = AsyncMock(return_value={"items": [{"content": "# Region text"}]})
+    monkeypatch.setattr("app.services.textbook_remediation.run_pipeline", run)
+    service = TextbookRemediationService(db, _StubBlob())
+    image = await validate_image_upload(_StubUpload(_jpeg_bytes(), content_type="image/jpeg", filename="crop.jpg"))
+
+    result = await service.read_region({"tenant_id": "tenant-a"}, created.job_id, image)
+
+    assert result.markdown == "# Region text"
+    pipeline_path, region = run.call_args.args[:2]
+    assert pipeline_path.name == "textbook_region_ocr.yaml"
+    assert region.suffix == image.extension
+
+
+@pytest.mark.asyncio
+async def test_read_region_stops_at_the_per_job_limit(repo, db, monkeypatch):
+    created = await _create(repo)
+    await repo.increment_region_ocr_calls(created.job_id, 1)
+    monkeypatch.setattr("app.services.textbook_remediation.get_settings", lambda: SimpleNamespace(region_ocr_limit=1))
+    service = TextbookRemediationService(db, _StubBlob())
+    image = await validate_image_upload(_StubUpload(_jpeg_bytes(), content_type="image/jpeg", filename="crop.jpg"))
+
+    with pytest.raises(AppError, match="limit of 1 region OCR"):
+        await service.read_region({"tenant_id": "tenant-a"}, created.job_id, image)
 
 
 @pytest.mark.asyncio
@@ -945,3 +1049,13 @@ async def test_assign_allows_reassign_with_force(mock_db):
     await TextbookRemediationService(mock_db, _StubBlob()).assign_job("tenant-a", job.job_id, vid1)
     updated = await TextbookRemediationService(mock_db, _StubBlob()).assign_job("tenant-a", job.job_id, vid2, force=True)
     assert updated.assigned_to == vid2
+
+
+def test_region_ocr_yaml_builds_a_pipeline_with_the_ocr_step():
+    from omni_ingest.core.pipeline import create_pipeline_from_config, get_step_class
+
+    from app.services.textbook_remediation import REGION_OCR_PIPELINE_PATH
+
+    runner = create_pipeline_from_config(REGION_OCR_PIPELINE_PATH)
+
+    assert [type(step) for step in runner.steps] == [get_step_class(name) for name in ("ocr", "lineage")]

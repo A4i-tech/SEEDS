@@ -1,18 +1,20 @@
 import { PAGE_MARKER } from './remediationPages';
 
-const RAW = /<!--[\s\S]*?-->|<image\b[^>]*\/>|<math\b[\s\S]*?<\/math>|!\[[^\]]*\]\([^)]*\)|\$[^$\n]+\$|\\\||[>\\]/g;
+const FIGURE_LINE = String.raw`(?<![^\n])!\[[^\]]*\]\(images\/[^)\s"]+\)\{alt="(?:[^"\\]|\\.)*"\}(?![^\n])`;
+const DISPLAY_MATH = String.raw`(?<![^\n])\$\$[\s\S]*?\$\$(?![^\n])`;
+const INLINE = String.raw`<!--[\s\S]*?-->|<image\b[^>]*\/>|<math\b[\s\S]*?<\/math>|!\[[^\]]*\]\([^)]*\)|\$[^$\n]+\$|\\\||(?<!^|\n|> )>|\\`;
+const RAW = new RegExp(`(${FIGURE_LINE}|${DISPLAY_MATH})|${INLINE}`, 'g');
 export const TOKEN = /RAWTOKEN(\d+)END/g;
 export const TOKEN_AT_START = /^RAWTOKEN(\d+)END/;
 
 export const tokenFor = (index: number) => `RAWTOKEN${index}END`;
 
-export function maskRaw(markdown: string): { text: string; tokens: string[] } {
-  const tokens: string[] = [];
-  const text = markdown.replace(RAW, (match) => {
+export function maskRaw(markdown: string, tokens: string[]): string {
+  return markdown.replace(RAW, (match, block?: string) => {
+    if (block) return match;
     tokens.push(match);
     return tokenFor(tokens.length - 1);
   });
-  return { text, tokens };
 }
 
 export function unmaskRaw(text: string, tokens: string[]): string {
