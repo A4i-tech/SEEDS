@@ -359,7 +359,7 @@ class TestEnsureFsmLoadedSingleFlight:
             async def fake_build(db=None):  # noqa: ANN001, ANN202
                 calls.append(1)
                 await asyncio.sleep(0.05)
-                return FSM("shared-id")
+                return FSM("shared-id"), []
 
             ticks: list[int] = []
 

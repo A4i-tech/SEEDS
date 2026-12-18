@@ -463,3 +463,97 @@ async def _seed_owned_content(mock_db, tenant):
         }
     )
     return content_id
+
+
+async def _seed_pull_content(mock_db, tenant, is_pull_model, title_audio, theme_audio):
+    content_id = ObjectId()
+    await mock_db["contentsV3"].insert_one(
+        {
+            "_id": content_id,
+            "tenant_id": ObjectId(tenant["_id"]),
+            "created_by": ObjectId(tenant["_id"]),
+            "type": "story",
+            "language": "english",
+            "is_deleted": False,
+            "is_pull_model": is_pull_model,
+            "title": {"english": "Air", "local": "Air", "audio_url": title_audio},
+            "theme": {"english": "Subject", "local": "Subject", "audio_url": theme_audio},
+        }
+    )
+    return content_id
+
+
+class TestPullModelAudioJob:
+    @pytest.mark.asyncio
+    async def test_flip_to_pull_model_without_audio_enqueues_job(self, client, mock_db):
+        tenant = await _seed_tenant(mock_db)
+        content_id = await _seed_pull_content(mock_db, tenant, False, "", "")
+        resp = await client.patch(
+            f"/content/{content_id}",
+            json={"id": str(content_id), "is_pull_model": True},
+            headers=_auth(tenant),
+        )
+        assert resp.status_code == 200
+        job = await mock_db["content_jobs"].find_one({"content_id": str(content_id)})
+        assert resp.json()["job_id"] == job["_id"]
+
+    @pytest.mark.asyncio
+    async def test_pull_model_with_audio_enqueues_nothing(self, client, mock_db):
+        tenant = await _seed_tenant(mock_db)
+        content_id = await _seed_pull_content(mock_db, tenant, True, "t.mp3", "s.mp3")
+        resp = await client.patch(
+            f"/content/{content_id}",
+            json={"id": str(content_id), "is_pull_model": True},
+            headers=_auth(tenant),
+        )
+        assert resp.status_code == 200
+        assert "job_id" not in resp.json()
+        assert await mock_db["content_jobs"].count_documents({}) == 0
+
+    @pytest.mark.asyncio
+    async def test_non_pull_model_enqueues_nothing(self, client, mock_db):
+        tenant = await _seed_tenant(mock_db)
+        content_id = await _seed_pull_content(mock_db, tenant, False, "", "")
+        resp = await client.patch(
+            f"/content/{content_id}",
+            json={"id": str(content_id), "description": "x"},
+            headers=_auth(tenant),
+        )
+        assert resp.status_code == 200
+        assert await mock_db["content_jobs"].count_documents({}) == 0
+
+    @pytest.mark.asyncio
+    async def test_editing_title_keeps_stored_audio_urls(self, client, mock_db):
+        tenant = await _seed_tenant(mock_db)
+        content_id = await _seed_pull_content(mock_db, tenant, True, "t.mp3", "s.mp3")
+        resp = await client.patch(
+            f"/content/{content_id}",
+            json={
+                "id": str(content_id),
+                "title": {"english": "Air", "local": "Air"},
+                "theme": {"english": "Subject", "local": "Subject"},
+                "is_pull_model": True,
+            },
+            headers=_auth(tenant),
+        )
+        assert resp.status_code == 200
+        doc = await mock_db["contentsV3"].find_one({"_id": content_id})
+        assert doc["title"]["audio_url"] == "t.mp3"
+        assert doc["theme"]["audio_url"] == "s.mp3"
+        assert await mock_db["content_jobs"].count_documents({}) == 0
+
+    @pytest.mark.asyncio
+    async def test_title_text_change_clears_audio_and_enqueues_job(self, client, mock_db):
+        tenant = await _seed_tenant(mock_db)
+        content_id = await _seed_pull_content(mock_db, tenant, True, "t.mp3", "s.mp3")
+        resp = await client.patch(
+            f"/content/{content_id}",
+            json={"id": str(content_id), "title": {"english": "Air", "local": "Water"}, "is_pull_model": True},
+            headers=_auth(tenant),
+        )
+        assert resp.status_code == 200
+        doc = await mock_db["contentsV3"].find_one({"_id": content_id})
+        assert doc["title"]["local"] == "Water"
+        assert doc["title"]["audio_url"] == ""
+        assert doc["theme"]["audio_url"] == "s.mp3"
+        assert resp.json()["job_id"]

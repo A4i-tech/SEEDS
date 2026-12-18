@@ -592,7 +592,7 @@ class IVRService:
             }
 
         prev_fsm_id = _latest_fsm_id
-        updated_fsm = await instantiate_from_latest_content(db=self._db)
+        updated_fsm, skipped = await instantiate_from_latest_content(db=self._db)
         _fsm_cache[updated_fsm.fsm_id] = updated_fsm
         _latest_fsm_id = updated_fsm.fsm_id
 
@@ -611,7 +611,8 @@ class IVRService:
 
         return {
             "status_code": 200,
-            "message": "FSM updated successfully",
+            "message": "FSM updated successfully"
+            + (f". {len(skipped)} skipped, no audio: {', '.join(skipped)}" if skipped else ""),
             "fsm_id": updated_fsm.fsm_id,
         }
 
@@ -686,7 +687,7 @@ class IVRService:
                 logger.warning("Failed to deserialize persisted FSM: %s", exc)
 
         try:
-            fsm = await instantiate_from_latest_content(db=self._db)
+            fsm, _ = await instantiate_from_latest_content(db=self._db)
             _fsm_cache[fsm.fsm_id] = fsm
             _latest_fsm_id = fsm.fsm_id
             logger.info("FSM built from content: %s", _latest_fsm_id)

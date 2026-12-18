@@ -1,4 +1,4 @@
-import { Button, FileInput, Group, Paper, Stack, Text, Textarea } from '@mantine/core';
+import { Button, Checkbox, FileInput, Group, Paper, Stack, Text, Textarea } from '@mantine/core';
 import { useForm } from '@mantine/form';
 import { zodValidate } from '@shared/utils/schema';
 import { useNavigate } from '@tanstack/react-router';
@@ -17,6 +17,7 @@ const uploadSchema = localizedFieldsSchema
     file: z.instanceof(File).nullable().refine((file) => file !== null, 'validation.required'),
     experience: z.string().min(1, 'validation.required'),
     description: z.string(),
+    is_pull_model: z.boolean(),
   })
   .superRefine(requireLocal);
 
@@ -30,6 +31,7 @@ export function CreateUploadScreen() {
       file: null,
       experience: '',
       description: '',
+      is_pull_model: false,
       title: '',
       localTitle: '',
       theme: '',
@@ -40,7 +42,7 @@ export function CreateUploadScreen() {
   });
 
   const confirmSave = (values: typeof form.values) => {
-    const { file, experience, description, ...localized } = uploadSchema.parse(values);
+    const { file, experience, description, is_pull_model, ...localized } = uploadSchema.parse(values);
     if (!/\.(mp3|txt)$/i.test(file.name)) {
       form.setFieldError('file', t('create.fileTypeOnly'));
       return;
@@ -53,7 +55,7 @@ export function CreateUploadScreen() {
       onConfirm: () =>
         save.mutate({
           file,
-          payload: { type: experience, ...toLocalizedFields(localized), description },
+          payload: { type: experience, ...toLocalizedFields(localized), description, is_pull_model },
         }),
     });
   };
@@ -88,6 +90,7 @@ export function CreateUploadScreen() {
             </Group>
             <LocalizedFields form={form} />
             <Textarea label={t('create.contentDescription')} minRows={3} {...form.getInputProps('description')} />
+            <Checkbox label={t('library.pullModel')} {...form.getInputProps('is_pull_model', { type: 'checkbox' })} />
           </Stack>
         </Paper>
         <Group gap="md">

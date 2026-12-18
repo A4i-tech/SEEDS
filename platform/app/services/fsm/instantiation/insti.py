@@ -6,6 +6,7 @@ Ported from IVRv2/app/fsm/insti.py — import paths updated, logic unchanged.
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 import uuid
 from urllib.parse import quote
@@ -39,6 +40,8 @@ from app.services.fsm.instantiation.ivr_constants import (
 from app.services.fsm.state import State
 from app.services.fsm.transition import Transition
 from app.services.fsm.utils import get_blob_language_name
+
+logger = logging.getLogger(__name__)
 
 
 class _Option:
@@ -471,7 +474,7 @@ def generate_states(
 async def instantiate_from_latest_content(
     content_ids: list[str] | None = None,
     db: AsyncDatabase | None = None,
-) -> FSM:
+) -> tuple[FSM, list[str]]:
     """Build an FSM from MongoDB pull-model content.
 
     Args:
@@ -497,6 +500,17 @@ async def instantiate_from_latest_content(
     cursor = db["contentsV3"].find(query)
     content = await cursor.to_list(length=None)
 
+    missing = [
+        (item, field)
+        for item in content
+        for field in ("title", "theme")
+        if not item[field].get("audio_url")
+    ]
+    for item, field in missing:
+        logger.warning("ivr_rebuild: skipped content_id=%s field=%s audio_url missing", item["_id"], field)
+    skipped_ids = {item["_id"] for item, _ in missing}
+    content = [item for item in content if item["_id"] not in skipped_ids]
+
     fsm = FSM(fsm_id=str(uuid.uuid4()))
     fsm.set_end_state(
         State(
@@ -505,7 +519,7 @@ async def instantiate_from_latest_content(
         )
     )
     await asyncio.to_thread(generate_states, fsm, content, content_attributes, 0, parent_selections={})
-    return fsm
+    return fsm, [f"{item['_id']} {field}" for item, field in missing]
 
 
 def instantitate_from_doc(data: IVRfsmDoc) -> FSM:
