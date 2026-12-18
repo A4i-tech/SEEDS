@@ -44,7 +44,6 @@ from pydantic import TypeAdapter  # noqa: E402
 
 from app.remediation import (  # noqa: E402, F401
     detach_content,
-    safe_extract,
 )
 from app.remediation.tracing import setup_tracing  # noqa: E402
 

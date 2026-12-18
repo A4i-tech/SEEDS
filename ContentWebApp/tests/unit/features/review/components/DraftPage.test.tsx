@@ -17,7 +17,7 @@ vi.mock('@features/review/components/MarkdownEditor', () => ({
   ),
 }))
 
-const markdown = 'Intro\n\n![A plant](images/p-1.png "A green plant")\n\nOutro'
+const markdown = 'Intro\n\n![Fig. 5.1: A plant](images/p-1.png){alt="A green plant"}\n\nOutro'
 
 describe('DraftPage', () => {
   beforeEach(() => {
@@ -39,13 +39,20 @@ describe('DraftPage', () => {
     expect(figure.compareDocumentPosition(editors[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
+  it('shows the printed label and the alt text as separate fields', () => {
+    renderWithProviders(<DraftPage jobId="job-1" pageIndex={0} markdown={markdown} ariaLabel="Draft" onChange={vi.fn()} />)
+    expect(screen.getByLabelText('Figure label')).toHaveValue('Fig. 5.1: A plant')
+    expect(screen.getByLabelText('Alt text')).toHaveValue('A green plant')
+    expect(screen.queryByText(/\{alt=/)).toBeNull()
+  })
+
   it('writes an edited alt text back into the page markdown', () => {
     const onChange = vi.fn()
     renderWithProviders(<DraftPage jobId="job-1" pageIndex={0} markdown={markdown} ariaLabel="Draft" onChange={onChange} />)
     const alt = screen.getByLabelText('Alt text')
     fireEvent.change(alt, { target: { value: 'A fern' } })
     fireEvent.blur(alt)
-    expect(onChange).toHaveBeenCalledWith('Intro\n\n![A fern](images/p-1.png "A green plant")\n\nOutro')
+    expect(onChange).toHaveBeenCalledWith('Intro\n\n![Fig. 5.1: A plant](images/p-1.png){alt="A fern"}\n\nOutro')
   })
 
   it('does not report a change when the field is left as it was', () => {
