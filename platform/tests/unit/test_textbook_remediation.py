@@ -300,8 +300,7 @@ async def test_artifact_bytes_serves_the_recorded_url(repo, db):
 async def test_artifact_bytes_resolves_source_to_the_job_source_url(repo, db):
     created = await _create(repo)
     data, content_type = await TextbookRemediationService(
-        db, _StubBlob({"https://blob/source.pdf": b"%PDF-1.7 source bytes"})
-    ).artifact_bytes(created, "source")
+        db, _StubBlob({"https://blob/source.pdf": b"%PDF-1.7 source bytes"})).artifact_bytes(created, "source")
     assert (data, content_type) == (b"%PDF-1.7 source bytes", "application/pdf")
 
 
@@ -309,8 +308,7 @@ async def test_artifact_bytes_resolves_source_to_the_job_source_url(repo, db):
 async def test_get_remediation_artifact_serves_the_source_pdf_to_the_owning_tenant(repo, db):
     created = await _create(repo)
     service = TextbookRemediationService(
-        db, _StubBlob({"https://blob/source.pdf": b"%PDF-1.7 source bytes"})
-    )
+        db, _StubBlob({"https://blob/source.pdf": b"%PDF-1.7 source bytes"}))
     response = await get_remediation_artifact(
         created.job_id, "source",
         user={"tenant_id": "tenant-a"}, service=service,
@@ -661,15 +659,15 @@ async def test_verify_job_uploads_go_under_the_verified_path(repo, monkeypatch, 
 
 
 _YAML_STEPS = """
-- agent: safe_extract
+- agent: extract
   config:
     path: ".metadata.verified"
     model: ${{.config.verify_model}}
-- agent: safe_extract
+- agent: extract
   config:
     path: ".metadata.accessibility"
     model: ${{.config.verify_model}}
-- agent: safe_extract
+- agent: extract
   config:
     path: ".metadata.remediation"
 {block_tree_config}
