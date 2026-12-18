@@ -101,7 +101,7 @@ def test_render_remediation_generates_all_artifacts(tmp_path):
 
     md_content = (out_dir / "raw.corrected.remediated.md").read_text(encoding="utf-8")
     assert "# Clean Heading" in md_content
-    assert "![A simple pixel diagram](images/" in md_content
+    assert '{alt="A simple pixel diagram"}' in md_content
     assert "| Col A | Col B |" in md_content
 
     assert res["pages"] == 1
@@ -762,10 +762,11 @@ def test_render_figure_label_is_not_repeated_as_a_paragraph(tmp_path):
     assert md.count("Fig. 5.1: Use of handspan") == 1
 
 
-def test_render_figure_without_label_keeps_the_alt_text_form(tmp_path):
+def test_render_figure_without_label_uses_the_same_form_with_an_empty_label(tmp_path):
+    import re
+
     md = _figure_markdown(tmp_path, "", "A hand on a table edge")
-    assert "![A hand on a table edge](images/" in md
-    assert "{alt=" not in md
+    assert re.search(r'^!\[\]\(images/[^)]+\)\{alt="A hand on a table edge"\}$', md, re.MULTILINE)
 
 
 def test_render_figure_with_a_quote_in_alt_escapes_it(tmp_path):

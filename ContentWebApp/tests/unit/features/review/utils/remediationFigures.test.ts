@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { figureMarkdown, joinSegments, splitSegments } from '@features/review/utils/remediationFigures'
 
-const page = '<!-- page 2 -->\n\nIntro\n\nMore text\n\n![Fig. 5.1: A plant](images/p-1.png){alt="A green plant"}\n\nMiddle\n\n![Other](images/p-2.png)'
+const page = '<!-- page 2 -->\n\nIntro\n\nMore text\n\n![Fig. 5.1: A plant](images/p-1.png){alt="A green plant"}\n\nMiddle\n\n![](images/p-2.png){alt="Other"}'
 
 describe('splitSegments', () => {
   it('keeps figures as their own segments between text', () => {
@@ -18,10 +18,10 @@ describe('splitSegments', () => {
     expect(splitSegments('See ![x](images/a.png) here')).toEqual([{ type: 'text', markdown: 'See ![x](images/a.png) here' }])
   })
 
-  it('reads an older figure title as the alt text', () => {
-    expect(splitSegments('![A plant](images/p-1.png "A green plant")')).toEqual([
-      { type: 'figure', imageName: 'p-1.png', figure: { alt: 'A green plant', label: '' } },
-    ])
+  it('does not read the older figure forms as figure blocks', () => {
+    for (const line of ['![A plant](images/p-1.png)', '![A plant](images/p-1.png "A green plant")']) {
+      expect(splitSegments(line)).toEqual([{ type: 'text', markdown: line }])
+    }
   })
 
   it('reads quotes and backslashes in the alt text back as they were written', () => {
@@ -45,13 +45,13 @@ describe('joinSegments', () => {
     segments[1] = { type: 'figure', imageName: 'p-1.png', figure: { alt: 'A "fern"\nin a pot', label: 'Fig. 5.1: Fern' } }
     const next = joinSegments(segments)
     expect(next).toContain('![Fig. 5.1: Fern](images/p-1.png){alt="A \\"fern\\" in a pot"}')
-    expect(next).toContain('![Other](images/p-2.png)')
+    expect(next).toContain('![](images/p-2.png){alt="Other"}')
   })
 })
 
 describe('figureMarkdown', () => {
-  it('writes only the alt text when there is no label', () => {
-    expect(figureMarkdown('p-1.png', { alt: 'A plant', label: ' ' })).toBe('![A plant](images/p-1.png)')
+  it('writes an empty label when there is none, still with the alt text', () => {
+    expect(figureMarkdown('p-1.png', { alt: 'A plant', label: ' ' })).toBe('![](images/p-1.png){alt="A plant"}')
   })
 })
 

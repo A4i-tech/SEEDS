@@ -9,7 +9,7 @@ export type Segment =
   | { type: 'figure'; imageName: string; figure: Figure };
 
 // Matches a block that is only one figure, ![alt](images/name "description"), so images inside a paragraph stay text.
-const FIGURE_BLOCK =/^!\[([^\]]*)\]\(images\/([^)\s"]+)(?:\s+"([^"]*)")?\)(?:\{alt="((?:[^"\\]|\\.)*)"\})?$/;
+const FIGURE_BLOCK =/^!\[([^\]]*)\]\(images\/([^)\s"]+)\)\{alt="((?:[^"\\]|\\.)*)"\}$/;
 
 const oneLine = (text: string) => text.trim().replace(/\s*\n\s*/g, ' ');
 
@@ -18,15 +18,13 @@ const DISPLAY_MATH = /^\$\$[\s\S]*\$\$$/;
 const isRawBlock = (block: string) => DISPLAY_MATH.test(block);
 
 export function figureMarkdown(imageName: string, { alt, label }: Figure): string {
-  if (!oneLine(label)) return `![${oneLine(alt)}](images/${imageName})`;
   return `![${oneLine(label)}](images/${imageName}){alt="${oneLine(alt).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"}`;
 }
 
 export function parseFigure(block: string): { imageName: string; figure: Figure } | undefined {
   const match = FIGURE_BLOCK.exec(block.trim());
   if (!match) return undefined;
-  if (match[4] !== undefined) return { imageName: match[2], figure: { alt: match[4].replace(/\\(["\\])/g, '$1'), label: match[1] } };
-  return { imageName: match[2], figure: { alt: match[3] ?? match[1], label: '' } };
+  return { imageName: match[2], figure: { alt: match[3].replace(/\\(["\\])/g, '$1'), label: match[1] } };
 }
 
 export function splitSegments(page: string): Segment[] {

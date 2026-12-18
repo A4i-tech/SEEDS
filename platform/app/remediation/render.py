@@ -91,6 +91,14 @@ def _math_to_text(match: re.Match[str]) -> str:
     return match.group(2) or " ".join(_TAG_RE.sub(" ", match.group(1)).split())
 
 
+_UNLABELLED_FIGURE_RE = re.compile(r'^!\[\]\(([^)\s]+)\)\{alt="((?:[^"\\]|\\.)*)"\}$', re.MULTILINE)
+
+
+def _alt_only_figure(match: re.Match) -> str:
+    alt = re.sub(r'\\(["\\])', r"\1", match.group(2))
+    return f"![{alt}]({match.group(1)})"
+
+
 def markdown_to_format(
     text: str,
     to: str,
@@ -98,7 +106,7 @@ def markdown_to_format(
     resource_root: Path | None = None,
     reference_docx: Path | None = None,
 ) -> None:
-    text = _HTML_COMMENT_RE.sub("", _MATHML_RE.sub(_math_to_text, text))
+    text = _UNLABELLED_FIGURE_RE.sub(_alt_only_figure, _HTML_COMMENT_RE.sub("", _MATHML_RE.sub(_math_to_text, text)))
     extra_args = ["--standalone"]
 
     if resource_root is not None:
@@ -390,11 +398,8 @@ class _MarkdownBuilder:
         self._used_figures.add(figure_id)
         alt = " ".join(str(fig["alt_text"]).split())
         caption = " ".join(label.split())
-        if caption:
-            quoted = alt.replace("\\", "\\\\").replace('"', '\\"')
-            self._blocks.append(f'![{caption}]({fig["src"]}){{alt="{quoted}"}}')
-        else:
-            self._blocks.append(f"![{alt}]({fig['src']})")
+        quoted = alt.replace("\\", "\\\\").replace('"', '\\"')
+        self._blocks.append(f'![{caption}]({fig["src"]}){{alt="{quoted}"}}')
         return True
 
     def emit_block_figure(self, page_num: int, image_id: str, label: str) -> None:

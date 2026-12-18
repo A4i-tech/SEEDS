@@ -89,6 +89,27 @@ def test_markdown_to_format_passes_standalone_and_resource_path(monkeypatch, tmp
     assert f"--reference-doc={ref}" in captured["extra_args"]
 
 
+@pytest.mark.parametrize(
+    ("line", "alt_text"),
+    [
+        ('![](images/a.png){alt="Long alt"}', "Long alt"),
+        ('![Fig. 5.1: Cap](images/a.png){alt="Long alt"}', "Long alt"),
+    ],
+)
+def test_markdown_to_format_keeps_the_alt_text_in_the_word_file(tmp_path, line, alt_text):
+    import re
+    import zipfile
+
+    from PIL import Image
+
+    (tmp_path / "images").mkdir()
+    Image.new("RGB", (20, 20), "red").save(tmp_path / "images" / "a.png")
+    out = tmp_path / "out.docx"
+    render.markdown_to_format(line, "docx", out, resource_root=tmp_path)
+    xml = zipfile.ZipFile(out).read("word/document.xml").decode()
+    assert re.findall(r'<wp:docPr[^>]*descr="([^"]*)"', xml) == [alt_text]
+
+
 def test_markdown_to_format_omits_resource_path_when_absent(monkeypatch, tmp_path):
     captured: dict[str, object] = {}
 
@@ -245,7 +266,7 @@ def test_figure_block_with_mangled_id_uses_next_unused_page_figure():
     builder.emit_block_figure(1, "garbled-id", "")
     builder.emit_page_figures(1)
 
-    assert builder.body("") == "![B](images/b.png)\n\n![A](images/a.png)\n"
+    assert builder.body("") == '![](images/b.png){alt="B"}\n\n![](images/a.png){alt="A"}\n'
 
 
 def test_page_without_ocr_text_drops_invented_text_blocks():
