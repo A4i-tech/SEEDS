@@ -737,6 +737,21 @@ async def test_verify_job_appends_an_edit_record_against_the_remediated_artifact
 
 
 @pytest.mark.asyncio
+async def test_verify_job_sends_the_edit_accuracy_as_a_score_on_the_job_session(repo, monkeypatch, db):
+    monkeypatch.setattr(TextbookRemediationService, "compile_verified", staticmethod(lambda markdown, out_dir: (None, None, None)))
+    sent = []
+    monkeypatch.setattr("app.services.textbook_remediation.record_scores", lambda session_id, scores, **metadata: sent.append((session_id, scores)))
+    created = await _create(repo)
+    job = await repo.record_artifacts(created.job_id, {"remediated": "https://blob/remediated.md"}, {})
+    job = await repo.update_draft(job.job_id, "# Origxnal", "https://blob/draft.md")
+    blob = _StubBlob({"https://blob/remediated.md": b"# Original"})
+
+    await TextbookRemediationService(db, blob).verify_job(job, title="Title", verified_by="reviewer@seeds.org", edited_by="teacher@seeds.org")
+
+    assert sent == [(job.job_id, {"edit_accuracy": 0.875})]
+
+
+@pytest.mark.asyncio
 async def test_verify_job_appends_a_second_record_on_a_repeat_verification(repo, monkeypatch, db):
     monkeypatch.setattr(TextbookRemediationService, "compile_verified", staticmethod(lambda markdown, out_dir: (None, None, None)))
     created = await _create(repo)

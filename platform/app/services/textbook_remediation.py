@@ -40,6 +40,7 @@ from app.providers.blob_storage import BlobStorageProvider, get_blob_storage_pro
 from app.remediation.accuracy import score_edit
 from app.remediation.edit_diff import edit_diff_pairs
 from app.remediation.render import compile_docx_tex_pdf
+from app.remediation.tracing import record_scores
 from app.remediation.translate import run_translation
 from app.repositories.textbook_remediation_repository import TextbookRemediationRepository
 from app.repositories.user_repository import UserRepository
@@ -347,6 +348,7 @@ class TextbookRemediationService:
 
         final_md = previous_md if job.draft_remediated_md is None else job.draft_remediated_md
         accuracy = await asyncio.to_thread(score_edit, previous_md, final_md)
+        record_scores(job.job_id, {"edit_accuracy": accuracy["percent"] / 100})
 
         if job.draft_remediated_md is not None:
             with tempfile.TemporaryDirectory() as tmpdir:
