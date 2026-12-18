@@ -10,13 +10,16 @@ import re
 import shutil
 import subprocess
 import tempfile
-import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import pypandoc
 import pypdf
+from docx import Document
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.oxml import parse_xml
+from docx.oxml.ns import nsdecls
 from PIL import Image
 
 from app.models.remediation_job import ArtifactName, artifact_filename
@@ -124,35 +127,17 @@ def markdown_to_format(
     )
 
 
-_FOOTER_PART = (
-    b'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-    b'<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:pPr><w:jc w:val="center"/></w:pPr>'
-    b'<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>'
-    b'<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p></w:ftr>'
-)
-_FOOTER_RELATIONSHIP = (
-    b'<Relationship Id="rIdFooter1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>'
-)
-_FOOTER_CONTENT_TYPE = (
-    b'<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>'
-)
-_FOOTER_REFERENCE = b'<w:sectPr><w:footerReference w:type="default" r:id="rIdFooter1"/>'
+_PAGE_FIELD = f'<w:fldSimple {nsdecls("w")} w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple>'
 
 
 def add_page_numbers(docx_path: Path) -> None:
-    with zipfile.ZipFile(docx_path) as source:
-        parts = {name: source.read(name) for name in source.namelist()}
-    if b"<w:sectPr>" not in parts["word/document.xml"]:
+    document = Document(str(docx_path))
+    if not document.sections:
         raise RuntimeError(f"{docx_path.name} has no section properties to hold a page number footer")
-    parts["word/document.xml"] = parts["word/document.xml"].replace(b"<w:sectPr>", _FOOTER_REFERENCE, 1)
-    parts["word/_rels/document.xml.rels"] = parts["word/_rels/document.xml.rels"].replace(
-        b"</Relationships>", _FOOTER_RELATIONSHIP + b"</Relationships>"
-    )
-    parts["[Content_Types].xml"] = parts["[Content_Types].xml"].replace(b"</Types>", _FOOTER_CONTENT_TYPE + b"</Types>")
-    parts["word/footer1.xml"] = _FOOTER_PART
-    with zipfile.ZipFile(docx_path, "w", zipfile.ZIP_DEFLATED) as target:
-        for name, data in parts.items():
-            target.writestr(name, data)
+    footer = document.sections[0].footer.paragraphs[0]
+    footer.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    footer._p.append(parse_xml(_PAGE_FIELD))
+    document.save(str(docx_path))
 
 
 _UNSAFE_LATEX_RE = re.compile(r"\\(input|include|write18)\b[^\n]*")
