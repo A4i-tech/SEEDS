@@ -77,6 +77,13 @@ export class ApiError extends Error {
   }
 }
 
+export class TimeoutError extends Error {
+  constructor() {
+    super('Request timed out');
+    this.name = 'TimeoutError';
+  }
+}
+
 function describeValidationItem({ loc, msg }: z.infer<typeof validationItemSchema>): string {
   return `${loc.slice(1).join('.')}: ${msg}`;
 }
@@ -116,11 +123,7 @@ async function fetchResponse<T>(
   retried = false,
 ): Promise<T> {
   const controller = new AbortController();
-  let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, timeoutMs);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   const hadToken = !!tokenGetter();
   try {
     const response = await fetch(buildUrl(path, params), { ...init, signal: controller.signal });
@@ -147,8 +150,8 @@ async function fetchResponse<T>(
     }
     return await read(response);
   } catch (error) {
-    if (timedOut && error instanceof Error && error.name === 'AbortError') {
-      throw new ApiError(0, 'Request timed out');
+    if (controller.signal.aborted && error instanceof Error && error.name === 'AbortError') {
+      throw new TimeoutError();
     }
     throw error;
   } finally {

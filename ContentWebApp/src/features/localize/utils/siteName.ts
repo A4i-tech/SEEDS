@@ -1,11 +1,11 @@
-const MULTI_PART_SUFFIXES = ['co.uk', 'org.uk', 'ac.uk', 'com.au', 'edu.au', 'co.in', 'ac.in', 'edu.in', 'com.br'];
+const SECOND_LEVEL_SUFFIX = /\.(?:ac|co|com|edu|gov|net|org)\.[a-z]{2}$/;
 
 export function deriveNameFromDomain(domain: string): string {
   const host = domain.toLowerCase().replace(/^www\./, '');
-  const suffix = MULTI_PART_SUFFIXES.find((s) => host.endsWith(`.${s}`));
-  const lastDot = host.lastIndexOf('.');
-  const withoutTld = suffix ? host.slice(0, -(suffix.length + 1)) : lastDot === -1 ? host : host.slice(0, lastDot);
-  return withoutTld
+  const withoutSuffix = SECOND_LEVEL_SUFFIX.test(host)
+    ? host.replace(SECOND_LEVEL_SUFFIX, '')
+    : host.replace(/\.[^.]+$/, '');
+  return withoutSuffix
     .split(/[-_.]/)
     .filter(Boolean)
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1))

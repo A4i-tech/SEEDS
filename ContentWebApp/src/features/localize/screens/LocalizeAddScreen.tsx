@@ -35,14 +35,13 @@ function SiteForm({ site }: { site: SiteDraft }) {
       status: site.status || NEW_SITE.status,
       codes: site.languages.map((l) => l.code),
     },
-    validate: { domain: (value) => (toDomain(value) === '' ? t('localize.incomplete') : null) },
+    validate: {
+      domain: (value) => (toDomain(value) === '' ? t('localize.incomplete') : null),
+      codes: (value) => (!edit && value.length === 0 ? t('localize.languageRequired') : null),
+    },
   });
 
   const handleSave = form.onSubmit(({ name, domain, status, codes }) => {
-    if (!edit && codes.length === 0) {
-      form.setFieldError('codes', t('localize.languageRequired'));
-      return;
-    }
     const cleanDomain = toDomain(domain);
     const fields = {
       domain: cleanDomain,

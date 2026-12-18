@@ -31,18 +31,22 @@ vi.mock('@shared/services/languages', () => ({
   ]),
 }))
 
-async function registerSite() {
+async function registerSite({
+  domain = 'https://new.example.org/x',
+  name,
+  languages = ['Hindi'],
+}: { domain?: string; name?: string; languages?: string[] } = {}) {
   renderWithProviders(
     <>
       <Notifications />
       <LocalizeAddScreen />
     </>,
   )
-  fireEvent.change(screen.getByLabelText('Domain or URL'), {
-    target: { value: 'https://new.example.org/x' },
-  })
-  fireEvent.click(await screen.findByRole('checkbox', { name: 'Hindi' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Start localization (1 language)' }))
+  if (name) fireEvent.change(screen.getByLabelText('Name'), { target: { value: name } })
+  fireEvent.change(screen.getByLabelText('Domain or URL'), { target: { value: domain } })
+  await screen.findByRole('checkbox', { name: 'Hindi' })
+  for (const language of languages) fireEvent.click(screen.getByRole('checkbox', { name: language }))
+  fireEvent.click(screen.getByRole('button', { name: /^Start localization/ }))
 }
 
 describe('LocalizeAddScreen', () => {
@@ -150,21 +154,14 @@ describe('LocalizeAddScreen', () => {
   })
 
   it('blocks registration until a language is selected', async () => {
-    renderWithProviders(<LocalizeAddScreen />)
-    await screen.findByRole('checkbox', { name: 'Hindi' })
-    fireEvent.change(screen.getByLabelText('Domain or URL'), { target: { value: 'new.example.org' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Start localization (0 languages)' }))
+    await registerSite({ domain: 'new.example.org', languages: [] })
     expect(await screen.findByText('Select at least one language.')).toBeInTheDocument()
     expect(createSite).not.toHaveBeenCalled()
   })
 
   it('keeps a typed name instead of deriving one', async () => {
     vi.mocked(createSite).mockImplementation(async (v) => ({ id: 's1', site_id: 'x', api_base: '', updated_at: '', ...v }))
-    renderWithProviders(<LocalizeAddScreen />)
-    fireEvent.change(screen.getByLabelText('Name'), { target: { value: '  ABC School  ' } })
-    fireEvent.change(screen.getByLabelText('Domain or URL'), { target: { value: 'www.abc-school.co.in' } })
-    fireEvent.click(await screen.findByRole('checkbox', { name: 'Kannada' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Start localization (1 language)' }))
+    await registerSite({ domain: 'www.abc-school.co.in', name: '  ABC School  ', languages: ['Kannada'] })
     await waitFor(() => expect(createSite).toHaveBeenCalled())
     expect(vi.mocked(createSite).mock.calls[0][0]).toMatchObject({
       name: 'ABC School',

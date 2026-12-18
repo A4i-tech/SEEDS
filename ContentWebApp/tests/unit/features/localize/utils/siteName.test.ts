@@ -18,6 +18,9 @@ describe('deriveNameFromDomain', () => {
     ['iit.ac.in', 'Iit'],
     ['school.edu.in', 'School'],
     ['loja.com.br', 'Loja'],
+    ['school.edu.sg', 'School'],
+    ['agency.gov.in', 'Agency'],
+    ['shop.net.nz', 'Shop'],
   ])('%s becomes %s', (domain, expected) => {
     expect(deriveNameFromDomain(domain)).toBe(expected)
   })
@@ -26,8 +29,9 @@ describe('deriveNameFromDomain', () => {
     expect(deriveNameFromDomain('blog.example.com')).toBe('Blog Example')
   })
 
-  it('removes only the last label for an unknown multi-part suffix', () => {
-    expect(deriveNameFromDomain('school.edu.sg')).toBe('School Edu')
+  it('removes only the top-level domain when there is no second-level suffix', () => {
+    expect(deriveNameFromDomain('example.co')).toBe('Example')
+    expect(deriveNameFromDomain('network.in')).toBe('Network')
   })
 
   it('ignores letter case', () => {
