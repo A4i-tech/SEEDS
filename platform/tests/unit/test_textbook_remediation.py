@@ -659,15 +659,15 @@ async def test_verify_job_uploads_go_under_the_verified_path(repo, monkeypatch, 
 
 
 _YAML_STEPS = """
-- agent: safe_extract
+- agent: extract
   config:
     path: ".metadata.verified"
     model: ${{.config.verify_model}}
-- agent: safe_extract
+- agent: extract
   config:
     path: ".metadata.accessibility"
     model: ${{.config.verify_model}}
-- agent: safe_extract
+- agent: extract
   config:
     path: ".metadata.remediation"
 {block_tree_config}
