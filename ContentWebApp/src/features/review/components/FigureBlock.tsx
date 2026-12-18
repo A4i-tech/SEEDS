@@ -42,7 +42,6 @@ export function FigureBlock({
   return (
     <Paper withBorder p="sm" radius="md">
       <Stack gap="xs" key={`${figure.alt}\n${figure.label}`}>
-        <Text variant="label">{t('review.chips.figure')}</Text>
         <FigureImage jobId={jobId} imageName={imageName} alt={figure.alt} />
         <TextInput label={t('review.figureLabel')} defaultValue={figure.label} onBlur={(e) => commit({ label: e.currentTarget.value })} />
         <Textarea
