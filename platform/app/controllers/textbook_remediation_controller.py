@@ -5,16 +5,19 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Form, Query, UploadFile
 from fastapi.responses import StreamingResponse
 
-from app.models.remediation_job import AssignJobRequest
+from app.models.remediation_job import AssignJobRequest, ValidatedImage
 from app.models.requests.textbook_requests import (
     CreateJobRequest,
     DraftUpdateRequest,
+    ImageUploadRequest,
     TranslateJobRequest,
     VerifyJobRequest,
 )
 from app.models.responses.remediation import (
     CreateRemediationJobResponse,
     FindingsPageResponse,
+    ImageUploadResponse,
+    OcrRegionResponse,
     RemediationJobListResponse,
     RemediationJobResponse,
     ReviewSummaryResponse,
@@ -26,6 +29,7 @@ from app.services.textbook_remediation import (
     TextbookRemediationService,
     get_textbook_remediation_service,
 )
+from app.services.textbook_upload_validation import validate_image_upload
 
 router = APIRouter(prefix="/textbook-remediation", tags=["Textbook Remediation"])
 
@@ -135,6 +139,27 @@ async def get_remediation_findings(
     service: TextbookRemediationService = Depends(get_textbook_remediation_service),
 ) -> FindingsPageResponse:
     return await service.findings(user, job_id, name, limit, offset)
+
+
+@router.post("/jobs/{job_id}/images", response_model=ImageUploadResponse, summary="Upload a reviewer-added figure image")
+async def upload_remediation_image(
+    job_id: str,
+    form: Annotated[ImageUploadRequest, Form()],
+    image: ValidatedImage = Depends(validate_image_upload),
+    user: dict[str, object] = Depends(require_remediation_access),
+    service: TextbookRemediationService = Depends(get_textbook_remediation_service),
+) -> ImageUploadResponse:
+    return await service.upload_image(user, job_id, form.page, image)
+
+
+@router.post("/jobs/{job_id}/ocr-region", response_model=OcrRegionResponse, summary="Read text from a cropped region of the source scan")
+async def read_ocr_region(
+    job_id: str,
+    image: ValidatedImage = Depends(validate_image_upload),
+    user: dict[str, object] = Depends(require_remediation_access),
+    service: TextbookRemediationService = Depends(get_textbook_remediation_service),
+) -> OcrRegionResponse:
+    return await service.read_region(user, job_id, image)
 
 
 @router.put("/jobs/{job_id}/draft", response_model=RemediationJobResponse, summary="Save user draft edits to the remediated document")

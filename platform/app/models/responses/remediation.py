@@ -64,6 +64,14 @@ class CreateRemediationJobResponse(BaseModel):
     job_id: str
 
 
+class ImageUploadResponse(BaseModel):
+    image_name: str
+
+
+class OcrRegionResponse(BaseModel):
+    markdown: str
+
+
 class DiagramResponse(BaseModel):
     id: str
     page: int

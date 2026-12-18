@@ -111,6 +111,7 @@ class Settings(BaseSettings):
     mistral_ocr_api_key: str = Field(default="", repr=False)
     mistral_ocr_endpoint: str = ""
     mistral_ocr_model: str = ""
+    region_ocr_limit: int = 1000
 
     azure_openai_api_key: str = Field(default="", repr=False)
     azure_openai_endpoint: str = ""

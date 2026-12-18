@@ -58,6 +58,12 @@ IMAGE_CONTENT_TYPES: dict[str, str] = {
     ".gif": "image/gif",
 }
 
+class ValidatedImage(BaseModel):
+    data: bytes
+    content_type: str
+    extension: str
+
+
 ARTIFACTS: dict[ArtifactName, tuple[str, str]] = {
     ArtifactName.SOURCE: ("source.pdf", "application/pdf"),
     ArtifactName.RAW: ("raw.md", "text/markdown"),
@@ -140,6 +146,7 @@ class RemediationJob(BaseModel):
     edit_accuracy: float = 0.0
     edit_chars_changed: int = 0
     edit_chars_total: int = 0
+    region_ocr_calls: int = 0
 
     def to_doc(self) -> dict[str, object]:
         return self.model_dump(mode="json", by_alias=True)
