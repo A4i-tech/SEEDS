@@ -26,10 +26,6 @@ class CreateJobRequest(BaseModel):
         return value
 
 
-class ImageUploadRequest(BaseModel):
-    page: int = Field(ge=1)
-
-
 class DraftUpdateRequest(BaseModel):
     draft_md: str
 
