@@ -2,6 +2,7 @@ import { Alert, Button, Grid, Group, Pagination, Stack, Text } from '@mantine/co
 import { useMemo, useState } from 'react';
 import { useBlocker, useParams } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
+import { useResumePage } from '../hooks/useResumePage';
 import { useReviewRemediate } from '../hooks/useReviewRemediate';
 import { useSyncedScroll } from '../hooks/useSyncedScroll';
 import { DraftPage } from '../components/DraftPage';
@@ -20,12 +21,12 @@ export function ReviewRemediateScreen() {
   const { state, save, approve } = useReviewRemediate(jobId);
   const [text, setText] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
-  const [pageIdx, setPageIdx] = useState(0);
   const scroll = useSyncedScroll();
   const base = state.status === 'done' ? state.data.job.draft_remediated_md || state.data.corrected : '';
   const current = text ?? base;
   const dirty = current !== (saved ?? base);
   const pages = useMemo(() => splitIntoPages(current), [current]);
+  const [pageIdx, setPageIdx] = useResumePage(jobId, pages.length);
   const pageNum = pages[pageIdx]?.pageNum ?? pageIdx + 1;
 
   const goToPage = (idx: number) => {
