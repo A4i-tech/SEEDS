@@ -394,7 +394,7 @@ void i18n.use(initReactI18next).init({
           showOcr: 'Show OCR text',
           noPageImages: 'Page images are not available for this job. Showing the full PDF.',
           figureAlt: 'Alt text',
-          figureDescription: 'Description',
+          figureLabel: 'Figure label',
           runDetails: {
             title: 'Run details',
             models: {
