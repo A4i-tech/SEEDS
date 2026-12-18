@@ -44,6 +44,10 @@ describe('rawTokens', () => {
     expect(unmaskRaw(text, tokens)).toBe(SAMPLE)
   })
 
+  it('decodes the entities the editor adds', () => {
+    expect(unmaskRaw('a &lt; b &amp; c &gt; d', [])).toBe('a < b & c > d')
+  })
+
   it('describes tokens for the editor chips', () => {
     expect(describeRaw('<!-- page 7 -->')).toEqual({ kind: 'page', page: '7' })
     expect(describeRaw('<image id="x"/>').kind).toBe('figure')

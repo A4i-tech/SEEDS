@@ -54,7 +54,7 @@ export function MarkdownEditor({
   const { text, tokens } = useMemo(() => maskRaw(value), []);
   const editor = useEditor({
     extensions: [
-      StarterKit.configure({ underline: false, link: false }),
+      StarterKit.configure({ underline: false }),
       Markdown,
       TableKit,
       rawChip((raw) => {
