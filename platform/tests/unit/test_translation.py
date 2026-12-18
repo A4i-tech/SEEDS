@@ -315,7 +315,7 @@ async def test_bulk_approve_pending_surfaces_partial_write_failures(
 
     from pymongo.errors import BulkWriteError
 
-    async def _boom(_ops):
+    async def _boom(_ops, _routes, _at):
         raise BulkWriteError({"writeErrors": [{"index": 0, "errmsg": "boom"}]})
 
     monkeypatch.setattr(translation_service._repo, "bulk_approve", _boom)

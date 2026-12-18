@@ -17,13 +17,31 @@ MAX_TRANSLATION_ROWS = 20_000
 
 class TranslationRepository(BaseRepository):
     COLLECTION = "translations"
+    ROUTES_COLLECTION = "translation_routes"
 
     def __init__(self, db: AsyncDatabase) -> None:
         self._col = db[self.COLLECTION]
+        self._routes = db[self.ROUTES_COLLECTION]
 
     @classmethod
     async def ensure_indexes(cls, db: AsyncDatabase) -> None:
         await db[cls.COLLECTION].create_index([("site_id", 1), ("route", 1), ("key", 1)], unique=True)
+        await db[cls.ROUTES_COLLECTION].create_index([("site_id", 1), ("route", 1)], unique=True)
+        await db[cls.ROUTES_COLLECTION].create_index([("site_id", 1), ("updated_at", -1), ("route", 1)])
+
+    @staticmethod
+    def _touch_op(site_id: str, route: str, at: datetime) -> UpdateOne:
+        return UpdateOne({"site_id": site_id, "route": route}, {"$max": {"updated_at": at}}, upsert=True)
+
+    async def _touch_route(self, site_id: str, route: str, at: datetime) -> None:
+        await self._routes.bulk_write([self._touch_op(site_id, route, at)])
+
+    async def _update_by_id(self, translation_id: str, update: dict[str, Any], at: datetime) -> None:
+        doc = await self._col.find_one_and_update(
+            {"_id": self._to_id(translation_id)}, update, projection={"site_id": 1, "route": 1}
+        )
+        if doc:
+            await self._touch_route(doc["site_id"], doc["route"], at)
 
     async def upsert_source(
         self,
@@ -34,7 +52,7 @@ class TranslationRepository(BaseRepository):
         text: str,
     ) -> None:
         now = datetime.now(UTC)
-        await self._col.update_one(
+        result = await self._col.update_one(
             {"site_id": site_id, "route": route, "key": key},
             {
                 "$setOnInsert": {
@@ -50,6 +68,8 @@ class TranslationRepository(BaseRepository):
             },
             upsert=True,
         )
+        if result.upserted_id is not None:
+            await self._touch_route(site_id, route, now)
 
     async def find_by_route(self, site_id: str, route: str) -> list[dict[str, Any]]:
         return await self._col.find({"site_id": site_id, "route": route}).to_list(length=None)
@@ -98,30 +118,19 @@ class TranslationRepository(BaseRepository):
             {"site_id": site_id, "route": route, "key": key},
             {"$set": set_fields},
         )
+        await self._touch_route(site_id, route, now)
 
     async def find_by_id(self, translation_id: str) -> dict[str, Any] | None:
         return await self._col.find_one({"_id": self._to_id(translation_id)})
 
     async def list_routes(self, site_id: str) -> list[str]:
-        cursor = await self._col.aggregate(
-            [
-                {"$match": {"site_id": site_id}},
-                {"$group": {"_id": "$route", "updated_at": {"$max": "$updated_at"}}},
-                {"$sort": {"updated_at": -1}},
-            ]
-        )
-        return [doc["_id"] for doc in await cursor.to_list(length=None)]
+        cursor = self._routes.find({"site_id": site_id}, {"route": 1}).sort([("updated_at", -1), ("route", 1)])
+        return [doc["route"] for doc in await cursor.to_list(length=None)]
 
     async def update_translation_text(self, translation_id: str, lang: str, text: str) -> None:
         now = datetime.now(UTC)
-        await self._col.update_one(
-            {"_id": self._to_id(translation_id)},
-            {
-                "$set": {
-                    f"translations.{lang}.text": text,
-                    "updated_at": now,
-                }
-            },
+        await self._update_by_id(
+            translation_id, {"$set": {f"translations.{lang}.text": text, "updated_at": now}}, now
         )
 
     async def get_analytics(self, site_id: str | None = None) -> dict[str, int]:
@@ -164,8 +173,8 @@ class TranslationRepository(BaseRepository):
 
     async def reject_translation(self, translation_id: str, lang: str, rejected_by: str, reason: str) -> None:
         now = datetime.now(UTC)
-        await self._col.update_one(
-            {"_id": self._to_id(translation_id)},
+        await self._update_by_id(
+            translation_id,
             {
                 "$set": {
                     f"translations.{lang}.status": "rejected",
@@ -179,6 +188,7 @@ class TranslationRepository(BaseRepository):
                     "updated_at": now,
                 }
             },
+            now,
         )
 
     async def append_audit_entry(self, translation_id: str, action: str, actor: str, detail: str = "") -> None:
@@ -210,7 +220,12 @@ class TranslationRepository(BaseRepository):
             "updated_at": now,
         }
 
-        await self._col.update_one({"_id": self._to_id(translation_id)}, {"$set": set_fields})
+        await self._update_by_id(translation_id, {"$set": set_fields}, now)
 
-    async def bulk_approve(self, ops: list[UpdateOne]) -> BulkWriteResult:
-        return await self._col.bulk_write(ops, ordered=False)
+    async def bulk_approve(
+        self, ops: list[UpdateOne], touched_routes: set[tuple[str, str]], at: datetime
+    ) -> BulkWriteResult:
+        try:
+            return await self._col.bulk_write(ops, ordered=False)
+        finally:
+            await self._routes.bulk_write([self._touch_op(s, r, at) for s, r in touched_routes], ordered=False)

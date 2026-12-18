@@ -394,6 +394,7 @@ class TranslationService:
         ops: list[UpdateOne] = []
         op_translation_ids: list[str] = []
         op_lang_counts: list[int] = []
+        approved_routes: set[tuple[str, str]] = set()
         versions_by_translation: dict[str, list[dict[str, Any]]] = {}
         audits_by_translation: dict[str, list[dict[str, Any]]] = {}
         approved = 0
@@ -467,12 +468,13 @@ class TranslationService:
                 )
                 op_translation_ids.append(translation_id)
                 op_lang_counts.append(lang_count)
+                approved_routes.add((site_id, doc["route"]))
 
         failed = 0
         failed_translation_ids: set[str] = set()
         if ops:
             try:
-                await self._repo.bulk_approve(ops)
+                await self._repo.bulk_approve(ops, approved_routes, now)
             except BulkWriteError as exc:
                 for err in exc.details.get("writeErrors", []):
                     idx = err["index"]

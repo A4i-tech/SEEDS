@@ -54,6 +54,7 @@ _MIGRATIONS: list[tuple[str, str]] = [
     ("020", "020_contentsv3_fix_is_processed.py"),
     ("021", "021_website_claimed_domains.py"),
     ("022", "022_contentsv3_file_url.py"),
+    ("023", "023_translation_routes.py"),
 ]
 
 
