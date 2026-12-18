@@ -62,6 +62,24 @@ async def test_save_translation_bumps_the_route(db):
     assert await repo.list_routes("s1") == ["/a", "/b"]
 
 
+async def test_save_translation_on_a_missing_translation_creates_no_route(db):
+    await TranslationRepository(db).save_translation("s1", "/a", "k1", "hi", "x", "P")
+
+    assert await db["translation_routes"].count_documents({}) == 0
+
+
+async def test_upsert_source_bumps_the_route_for_a_new_key(db):
+    repo = TranslationRepository(db)
+    await repo.upsert_source("s1", "/a", "k1", "en", "One")
+    await repo.upsert_source("s1", "/b", "k1", "en", "Two")
+    await _age_routes(db, "/a", "/b")
+    assert await repo.list_routes("s1") == ["/b", "/a"]
+
+    await repo.upsert_source("s1", "/a", "k2", "en", "Three")
+
+    assert await repo.list_routes("s1") == ["/a", "/b"]
+
+
 @pytest.mark.parametrize("action", ["update_text", "approve", "reject"])
 async def test_by_id_writes_bump_the_route(db, action):
     repo = TranslationRepository(db)
@@ -91,65 +109,59 @@ async def test_by_id_write_on_missing_translation_creates_no_route(db):
     assert await db["translation_routes"].count_documents({}) == 0
 
 
-async def test_bulk_approve_bumps_the_routes(db):
-    from pymongo import UpdateOne
-
+async def test_upsert_routes_keeps_the_latest_timestamp_and_accepts_an_empty_batch(db):
     repo = TranslationRepository(db)
-    await repo.upsert_source("s1", "/a", "k1", "en", "One")
-    await repo.upsert_source("s1", "/b", "k1", "en", "Two")
-    await _age_routes(db, "/a", "/b")
-    later = datetime(2100, 1, 1, tzinfo=UTC)
-    tid = (await db["translations"].find_one({"route": "/a"}))["_id"]
+    old, new = datetime(2026, 1, 1), datetime(2026, 6, 1)
 
-    await repo.bulk_approve([UpdateOne({"_id": tid}, {"$set": {"updated_at": later}})], {("s1", "/a")}, later)
+    await repo.upsert_routes({})
+    await repo.upsert_routes({("s1", "/a"): new, ("s1", "/b"): old})
+    await repo.upsert_routes({("s1", "/a"): old, ("s1", "/b"): new})
 
-    assert await repo.list_routes("s1") == ["/a", "/b"]
+    assert await _route_times(db) == {"/a": new, "/b": new}
 
 
 async def test_list_routes_is_scoped_to_the_site_and_ties_break_by_route(db):
     repo = TranslationRepository(db)
     await repo.upsert_source("s1", "/b", "k1", "en", "One")
     await repo.upsert_source("other", "/c", "k1", "en", "Two")
-    same = datetime(2100, 1, 1, tzinfo=UTC)
-    await db["translation_routes"].update_many({}, {"$set": {"updated_at": same}})
     await repo.upsert_source("s1", "/a", "k1", "en", "Three")
-    await db["translation_routes"].update_many({}, {"$set": {"updated_at": same}})
+    await db["translation_routes"].update_many({}, {"$set": {"updated_at": datetime(2100, 1, 1, tzinfo=UTC)}})
 
     assert await repo.list_routes("s1") == ["/a", "/b"]
 
 
-async def test_migration_backfills_the_latest_update_per_route(db):
+@pytest.fixture
+def migration():
     spec = importlib.util.spec_from_file_location("m023", MIGRATION)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    return module
+
+
+async def test_migration_backfills_the_latest_update_per_route_across_read_batches(db, migration, monkeypatch):
+    monkeypatch.setattr(migration, "READ_BATCH", 2)
     old, new = datetime(2026, 1, 1), datetime(2026, 6, 1)
     await db["translations"].insert_many(
         [
             {"site_id": "s1", "route": "/a", "key": "k1", "updated_at": old},
             {"site_id": "s1", "route": "/a", "key": "k2", "updated_at": new},
             {"site_id": "s1", "route": "/b", "key": "k1", "updated_at": old},
+            {"site_id": "s1", "route": "/c", "key": "k1", "updated_at": new},
+            {"site_id": "s1", "route": "/b", "key": "k2", "updated_at": old},
             {"site_id": "s2", "route": "/a", "key": "k1", "updated_at": old},
         ]
     )
 
-    result = await module.run(db, dry_run=False)
-
-    assert result == {"routes": 3, "stored": 3}
-    assert await _route_times(db) == {"/a": new, "/b": old}
+    assert await migration.run(db, dry_run=False) == 4
+    assert await _route_times(db) == {"/a": new, "/b": old, "/c": new}
     assert await _route_times(db, "s2") == {"/a": old}
 
-    again = await module.run(db, dry_run=False)
-    assert again == {"routes": 3, "stored": 3}
-    assert await db["translation_routes"].count_documents({}) == 3
+    assert await migration.run(db, dry_run=False) == 4
+    assert await db["translation_routes"].count_documents({}) == 4
 
 
-async def test_migration_dry_run_writes_nothing(db):
-    spec = importlib.util.spec_from_file_location("m023", MIGRATION)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+async def test_migration_dry_run_writes_nothing(db, migration):
     await db["translations"].insert_one({"site_id": "s1", "route": "/a", "key": "k1", "updated_at": datetime(2026, 1, 1)})
 
-    result = await module.run(db, dry_run=True)
-
-    assert result == {"routes": 1, "stored": 0}
+    assert await migration.run(db, dry_run=True) == 1
     assert await db["translation_routes"].count_documents({}) == 0

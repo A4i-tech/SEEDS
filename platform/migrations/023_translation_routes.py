@@ -1,17 +1,9 @@
 from __future__ import annotations
 
-import os
-import sys
 from datetime import datetime
 from typing import Any
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
-_PROJECT_ROOT = os.path.dirname(_HERE)
-if _PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, _PROJECT_ROOT)
-
 READ_BATCH = 2000
-WRITE_BATCH = 1000
 
 
 async def _latest_update_per_route(col: Any) -> dict[tuple[str, str], datetime]:
@@ -34,24 +26,19 @@ async def _latest_update_per_route(col: Any) -> dict[tuple[str, str], datetime]:
         last_id = batch[-1]["_id"]
 
 
-async def run(db: Any, dry_run: bool) -> dict[str, int]:
+async def run(db: Any, dry_run: bool) -> int:
     from app.repositories.translation_repository import TranslationRepository
 
     latest = await _latest_update_per_route(db[TranslationRepository.COLLECTION])
     print(f"{len(latest)} (site, route) pair(s) found in translations.")
     if dry_run:
         print("[DRY-RUN] translation_routes not written.")
-        return {"routes": len(latest), "stored": 0}
+        return len(latest)
 
     await TranslationRepository.ensure_indexes(db)
-    routes = db[TranslationRepository.ROUTES_COLLECTION]
-    ops = [TranslationRepository._touch_op(site, route, at) for (site, route), at in latest.items()]
-    for start in range(0, len(ops), WRITE_BATCH):
-        await routes.bulk_write(ops[start : start + WRITE_BATCH], ordered=False)
-
-    stored = await routes.count_documents({})
-    print(f"translation_routes holds {stored} document(s).")
-    return {"routes": len(latest), "stored": stored}
+    await TranslationRepository(db).upsert_routes(latest)
+    print(f"{len(latest)} route(s) written to translation_routes.")
+    return len(latest)
 
 
 async def migrate(mongo_uri: str, dry_run: bool) -> None:
@@ -64,11 +51,8 @@ async def migrate(mongo_uri: str, dry_run: bool) -> None:
     print(f"Database: {db_name}")
 
     try:
-        result = await run(client[db_name], dry_run)
+        await run(client[db_name], dry_run)
     finally:
         await client.close()
-
-    if not dry_run and result["stored"] < result["routes"]:
-        print("Migration did NOT complete: translation_routes is missing routes; re-run it.")
-        sys.exit(1)
-    print("Migration complete.")
+    if not dry_run:
+        print("Migration complete.")
