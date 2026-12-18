@@ -104,6 +104,8 @@ class Settings(BaseSettings):
 
     redis_url: str = Field(default="", repr=False)
     redis_conference_ttl_seconds: int = 7200
+    # GET /translations per-URL cache; 0 disables it. Default 2 days.
+    translation_cache_ttl_seconds: int = 172800
 
     openai_api_key: str = Field(default="", repr=False)
     openai_org_id: str = ""

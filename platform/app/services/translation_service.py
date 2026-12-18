@@ -27,6 +27,7 @@ from app.repositories.website_repository import WebsiteRepository
 from app.services.glossary_normalizer import GlossaryNormalizer
 from app.services.placeholder_protector import mask, unmask
 from app.services.quality_scorer import is_low_confidence, score_translation
+from app.services.route_cache import RouteCache, get_route_cache
 from app.services.translation_rules import (
     RuleSet,
     find_exclusion,
@@ -51,7 +52,10 @@ class TranslationService:
         db: AsyncDatabase,
         provider_factory: Callable[[], TranslationProvider],
         enforce_lang_validation: bool = True,
+        route_cache: RouteCache | None = None,
     ) -> None:
+        self._route_cache = route_cache
+        self._incomplete = False
         self._repo = TranslationRepository(db)
         self._provider_factory = provider_factory
         self._provider_instance: TranslationProvider | None = None
@@ -132,31 +136,42 @@ class TranslationService:
             detail=detail,
         )
 
+    async def _invalidate_route(self, site_id: str, route: str) -> None:
+        if self._route_cache:
+            await self._route_cache.invalidate_route(site_id, route)
+
+    async def _invalidate_site(self, site_id: str) -> None:
+        if self._route_cache:
+            await self._route_cache.invalidate_site(site_id)
+
+    async def _upsert_sources(self, site_id: str, items: list[dict[str, Any]]) -> None:
+        known: dict[str, set[str]] = {}
+        if self._route_cache:
+            for route in {item["route"] for item in items}:
+                known[route] = await self._repo.find_keys_for_route(site_id, route)
+        for item in items:
+            await self._repo.upsert_source(
+                site_id=site_id,
+                route=item["route"],
+                key=item["key"],
+                source_lang=item.get("source_lang", "en"),
+                text=item["text"],
+            )
+        for route, keys in known.items():
+            if any(item["key"] not in keys for item in items if item["route"] == route):
+                await self._invalidate_route(site_id, route)
+
     async def extract_items(
         self,
         site_id: str,
         items: list[dict[str, Any]],
     ) -> None:
         await self._ensure_site_active(site_id)
-        for item in items:
-            await self._repo.upsert_source(
-                site_id=site_id,
-                route=item["route"],
-                key=item["key"],
-                source_lang=item.get("source_lang", "en"),
-                text=item["text"],
-            )
+        await self._upsert_sources(site_id, items)
 
     async def extract_items_for_review(self, site_id: str, items: list[dict[str, Any]]) -> None:
         await self._ensure_site_active(site_id)
-        for item in items:
-            await self._repo.upsert_source(
-                site_id=site_id,
-                route=item["route"],
-                key=item["key"],
-                source_lang=item.get("source_lang", "en"),
-                text=item["text"],
-            )
+        await self._upsert_sources(site_id, items)
 
     async def _persist_translation(
         self, site_id: str, route: str, doc: dict[str, Any], lang: str,
@@ -169,6 +184,7 @@ class TranslationService:
             text=translated, provider=provider_name, quality_score=quality_score, created_by=actor,
             auto_approved=auto_approved,
         )
+        await self._invalidate_route(site_id, route)
         await self._audit(
             translation_id=str(doc["_id"]), site_id=site_id, route=route, key=doc["key"],
             action="translated", actor=actor, lang=lang, provider=provider_name,
@@ -176,9 +192,22 @@ class TranslationService:
 
     async def runtime_translate(self, site_id: str, route: str, lang: str) -> dict[str, str]:
         await self._ensure_site_active(site_id)
-        return await self._generate_translations(
+        cache = self._route_cache
+        key = None
+        if cache:
+            await self._ensure_lang_enabled(site_id, lang)
+            key = await cache.key_for(site_id, route, lang)
+            if key is not None:
+                hit = await cache.get(key)
+                if hit is not None:
+                    return hit
+        self._incomplete = False
+        result = await self._generate_translations(
             site_id, route, lang, serve_pending=self._is_first_party(site_id)
         )
+        if cache and key is not None and not self._incomplete:
+            await cache.put(key, result)
+        return result
 
     async def generate_for_review(self, site_id: str, tenant_id: str, route: str, lang: str) -> dict[str, str]:
         website = await self._ensure_site_owned_by_tenant(site_id, tenant_id)
@@ -248,6 +277,7 @@ class TranslationService:
                         try:
                             out = await self._provider.translate(masked, source_lang, lang)
                         except TransientTranslationError:
+                            self._incomplete = True
                             result[doc["key"]] = doc["source_text"]
                             continue
                         translated = unmask(out, pmap)
@@ -319,6 +349,7 @@ class TranslationService:
                 created_by=actor,
                 auto_approved=auto_approved,
             )
+            await self._invalidate_route(site_id, route)
             await self._audit(
                 translation_id=str(doc["_id"]),
                 site_id=site_id,
@@ -485,6 +516,10 @@ class TranslationService:
                     extra={"site_id": site_id, "route": route},
                 )
 
+        if ops:
+            for affected in {d["route"] for d in docs}:
+                await self._invalidate_route(site_id, affected)
+
         version_docs = [
             v for tid, vs in versions_by_translation.items() if tid not in failed_translation_ids for v in vs
         ]
@@ -506,6 +541,7 @@ class TranslationService:
     ) -> dict[str, Any]:
         doc, rules = await self._get_editable_translation(translation_id, tenant_id)
         await self._repo.update_translation_text(translation_id, lang, text)
+        await self._invalidate_route(doc["site_id"], doc["route"])
         await self._audit(
             translation_id=translation_id,
             site_id=doc["site_id"],
@@ -545,6 +581,7 @@ class TranslationService:
             approved_at=approved_at,
         )
         await self._repo.approve_translation(translation_id, lang, approved_by, version=next_version)
+        await self._invalidate_route(doc["site_id"], doc["route"])
         await self._audit(
             translation_id=translation_id,
             site_id=doc["site_id"],
@@ -562,6 +599,7 @@ class TranslationService:
     ) -> dict[str, Any]:
         doc, _ = await self._get_editable_translation(translation_id, tenant_id)
         await self._repo.reject_translation(translation_id, lang, rejected_by, reason)
+        await self._invalidate_route(doc["site_id"], doc["route"])
         await self._audit(
             translation_id=translation_id,
             site_id=doc["site_id"],
@@ -622,6 +660,7 @@ class TranslationService:
         if fields["kind"] == "override":
             await self._ensure_lang_enabled(site_id, fields["lang"])
         rule = await self._rule_repo.insert(site_id, fields, editor)
+        await self._invalidate_site(site_id)
         await self._audit_rule(rule, "rule_added", editor, _describe(rule))
         return rule
 
@@ -632,12 +671,14 @@ class TranslationService:
         if fields["kind"] == "override":
             await self._ensure_lang_enabled(old["site_id"], fields["lang"])
         rule = await self._rule_repo.update(rule_id, old["site_id"], fields, editor)
+        await self._invalidate_site(old["site_id"])
         await self._audit_rule(rule, "rule_updated", editor, f"{_describe(old)} -> {_describe(rule)}")
         return rule
 
     async def delete_rule(self, rule_id: str, tenant_id: str, editor: str) -> None:
         rule = await self._get_rule_owned_by_tenant(rule_id, tenant_id)
         await self._rule_repo.delete(rule_id, rule["site_id"])
+        await self._invalidate_site(rule["site_id"])
         await self._audit_rule(rule, "rule_deleted", editor, _describe(rule))
 
     async def get_version_history(self, translation_id: str, tenant_id: str) -> list[dict[str, Any]]:
@@ -648,4 +689,4 @@ class TranslationService:
 def get_translation_service(
     db: AsyncDatabase = Depends(get_db),
 ) -> TranslationService:
-    return TranslationService(db, lambda: get_translation_provider(get_settings()))
+    return TranslationService(db, lambda: get_translation_provider(get_settings()), route_cache=get_route_cache())
