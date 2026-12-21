@@ -78,7 +78,7 @@ describe('MakeAccessibleScreen', () => {
     expect(screen.queryByText('Organise the book')).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Upload' }))
 
-    expect(createRemediationJob).toHaveBeenCalledWith(file, '')
+    expect(createRemediationJob).toHaveBeenCalledWith(file, '', '')
     expect(createBook).not.toHaveBeenCalled()
   })
 

@@ -40,6 +40,7 @@ steps:
   - agent: ocr
     description: "Read page text with the configured OCR model"
     config:
+      task: ocr
       engine: ${.config.ocr_engine}
       src_lang: ${.config.language}
       foreach: '.items[] | select(.metadata.kind != "image" and .metadata.kind != "page_image")'
@@ -63,6 +64,7 @@ steps:
       foreach: '.items[] | select(.metadata.kind == "image")'
       input: "[.id]"
       path: ".metadata.figure_kind"
+      task: verify
       model: ${.config.verify_model}
       concurrency: ${.config.page_concurrency}
       retries: 3
@@ -102,6 +104,7 @@ steps:
       foreach: '[.items[] | select(.metadata.kind != "image" and .metadata.kind != "page_image")] | sort_by(.metadata.page) | length as $n | ([${.config.profile_pages}, $n] | min) as $k | [range(0; $k) as $i | .[($i * $n / $k | floor)] | .text] | {text: join("\n\n")}'
       input: ".text"
       path: ".metadata.book"
+      task: verify
       model: ${.config.verify_model}
       retries: 3
       prompt: |
@@ -134,6 +137,7 @@ steps:
       input: "[.page_image_id]"
       context: '"Book facts: " + (.book | tojson) + "\n\nRecovered figure blocks: " + (.recovered | tojson) + "\n\nBlocks: " + (.metadata.blocks | tojson)'
       path: ".metadata.decisions"
+      task: block_tree
       model: ${.config.verify_model}
       concurrency: ${.config.page_concurrency}
       retries: 3
@@ -242,6 +246,7 @@ steps:
       input: "[.id]"
       context: '"Book language: " + .language + "\n\nPrinted label of the figure: " + .label'
       path: ".metadata.accessibility"
+      task: alt_text
       model: ${.config.verify_model}
       concurrency: ${.config.page_concurrency}
       retries: 3
@@ -297,6 +302,7 @@ steps:
       input: "[.id]"
       context: '"Alt text:\n" + .metadata.accessibility.alt_text'
       path: ".metadata.alt_text_check"
+      task: alt_text
       model: ${.config.verify_model}
       concurrency: ${.config.page_concurrency}
       retries: 3

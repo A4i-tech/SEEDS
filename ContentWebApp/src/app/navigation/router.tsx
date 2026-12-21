@@ -35,6 +35,7 @@ import { LocalizeAddScreen } from '@features/localize/screens/LocalizeAddScreen'
 import { LocalizeReviewScreen } from '@features/localize/screens/LocalizeReviewScreen';
 import { MakeAccessibleScreen } from '@features/make-accessible/screens/MakeAccessibleScreen';
 import { MakeAccessibleJobScreen } from '@features/make-accessible/screens/MakeAccessibleJobScreen';
+import { ModelConfigScreen } from '@features/model-config/screens/ModelConfigScreen';
 import { HomeScreen } from '@features/home/screens/HomeScreen';
 import { volunteerRole } from '@shared/utils/jwt';
 import { redirectSearchSchema } from './redirectSearch';
@@ -129,6 +130,7 @@ const routeTree = rootRoute.addChildren([
     protectedRoute('/create/source', CreateSourceScreen),
     protectedRoute('/make-accessible', MakeAccessibleScreen),
     protectedRoute('/make-accessible/$jobId', MakeAccessibleJobScreen),
+    protectedRoute('/model-config', ModelConfigScreen),
     protectedRoute('/localize', LocalizeSitesScreen),
     protectedRoute('/localize/add', LocalizeAddScreen),
     protectedRoute('/localize/sites/$siteId/edit', LocalizeAddScreen),

@@ -8,34 +8,24 @@ from typing import Any
 
 from app.platform.settings import get_settings
 
-# The only platform secrets the remediation/translation pipelines actually
-# read (OCR + chat-completion model credentials). omni_ingest reads them from
-# the environment when it is first imported, so set them before the imports below.
-_REMEDIATION_SETTINGS_KEYS = (
-    "openai_api_key",
+_SDK_ENV_KEYS = ("openai_api_key", "azure_openai_api_key", "azure_openai_endpoint", "openai_api_version")
+_OMNI_SETTINGS_KEYS = (
     "mistral_ocr_api_key",
     "mistral_ocr_endpoint",
     "mistral_ocr_model",
-    "azure_openai_api_key",
-    "azure_openai_endpoint",
-    "openai_api_version",
     "default_chat_completion_model",
     "azure_translation_key",
     "azure_translation_region",
 )
 _settings = get_settings()
-os.environ.update(
-    {
-        name.upper(): str(value)
-        for name in _REMEDIATION_SETTINGS_KEYS
-        if (value := getattr(_settings, name))
-    }
-)
+os.environ.update({name.upper(): str(value) for name in _SDK_ENV_KEYS if (value := getattr(_settings, name))})
 
 from collections.abc import Awaitable, Callable  # noqa: E402
 
 from omni_ingest.core import event  # noqa: E402
+from omni_ingest.core.config import Settings as OmniSettings  # noqa: E402
 from omni_ingest.core.config import settings as omni_settings  # noqa: E402, F401
+from omni_ingest.core.credentials import CredentialResolver  # noqa: E402
 from omni_ingest.core.model import Resource, StepStatus  # noqa: E402
 from omni_ingest.core.output import json_dump_context  # noqa: E402
 from omni_ingest.core.pipeline import IngestionContext, create_pipeline_from_config  # noqa: E402
@@ -48,6 +38,10 @@ from app.remediation import (  # noqa: E402, F401
 from app.remediation.tracing import setup_tracing  # noqa: E402
 
 logger = logging.getLogger(__name__)
+
+for _name in _OMNI_SETTINGS_KEYS:
+    if _value := getattr(_settings, _name):
+        setattr(omni_settings, _name, TypeAdapter(OmniSettings.model_fields[_name].annotation).validate_python(_value))
 
 
 def _progress_event(e: event.Event) -> dict[str, object] | None:
@@ -75,6 +69,7 @@ async def run_pipeline(
     timeout: float | None = None,
     *,
     job_id: str,
+    resolver: CredentialResolver | None,
 ) -> dict[str, Any]:
     """Run an omni_ingest pipeline in this process and return its dumped context."""
     setup_tracing()
@@ -82,6 +77,7 @@ async def run_pipeline(
     root = IngestionContext(
         resource=TypeAdapter(Resource).validate_python(str(resource)),
         store=NullMetadataStore(),
+        resolver=resolver,
         metadata={"workspace": str(workspace), "trace_session": job_id},
     )
     [ctx] = [child async for child in runner.flatten(root)]

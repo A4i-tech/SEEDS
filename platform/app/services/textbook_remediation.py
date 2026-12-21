@@ -39,9 +39,11 @@ from app.providers.blob_storage import BlobStorageProvider, get_blob_storage_pro
 from app.remediation.accuracy import score_edit
 from app.remediation.edit_diff import edit_diff_pairs
 from app.remediation.render import compile_docx_tex_pdf
+from app.remediation.run_pipeline import omni_settings
 from app.remediation.translate import run_translation
 from app.repositories.textbook_remediation_repository import TextbookRemediationRepository
 from app.repositories.user_repository import UserRepository
+from app.services.model_config_service import ModelConfigService
 from app.services.textbook_upload_validation import validate_language, validate_pdf_upload
 
 logger = logging.getLogger(__name__)
@@ -60,6 +62,7 @@ class TextbookRemediationService:
         self._repo = TextbookRemediationRepository(db)
         self._users = UserRepository(db)
         self._blob = blob_provider
+        self._model_configs = ModelConfigService(db)
 
     @staticmethod
     def serialize_job(job: RemediationJob) -> RemediationJobResponse:
@@ -67,6 +70,7 @@ class TextbookRemediationService:
             job_id=job.job_id,
             source_name=job.source_name,
             language=job.language,
+            subject=job.subject,
             detected_language=job.detected_language,
             status=job.status,
             stage=job.stage,
@@ -194,6 +198,7 @@ class TextbookRemediationService:
         language: str,
         target_language: str | None,
         book_id: str | None = None,
+        subject: str | None = None,
     ) -> RemediationJob:
         await validate_pdf_upload(file)
 
@@ -216,12 +221,14 @@ class TextbookRemediationService:
             language=language,
             target_language=target_language,
             book_id=book_id,
+            subject=subject,
         )
 
     async def create(self, tenant_id: str, file: UploadFile, payload: CreateJobRequest) -> CreateRemediationJobResponse:
         job = await self.create_job(
             tenant_id=tenant_id, file=file,
             language=payload.language,
+            subject=payload.subject,
             target_language=payload.target_language if payload.target_language != "" else None,
         )
         return CreateRemediationJobResponse(job_id=job.job_id)
@@ -411,12 +418,15 @@ class TextbookRemediationService:
             with tempfile.TemporaryDirectory() as workspace:
                 remediated_path = Path(workspace) / "remediated.md"
                 remediated_path.write_bytes(remediated_bytes)
+                resolver = await self._model_configs.resolver_for(str(user["tenant_id"]), job.language, job.subject)
                 translated_urls = await run_translation(
-                    job.job_id, remediated_path, target_language, job.language, self._blob
+                    job.job_id, remediated_path, target_language, job.language, self._blob, resolver
                 )
 
             if not translated_urls:
                 raise ValidationError("Translation produced no downloadable file. Try again, or pick a different target language.")
+            models = job.models.model_copy(update={"translation": omni_settings.default_translation_model})
+            await self._repo.update_models(job.job_id, resolver.apply_to(models) if resolver else models)
         except ValueError as exc:
             await self._repo.set_translation_error(job.job_id, str(exc))
             raise ValidationError(str(exc)) from exc

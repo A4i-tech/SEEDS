@@ -115,6 +115,8 @@ class Settings(BaseSettings):
     openai_api_key: str = Field(default="", repr=False)
     openai_org_id: str = ""
 
+    byok_encryption_key: str = Field(default="", repr=False)
+
     mistral_ocr_api_key: str = Field(default="", repr=False)
     mistral_ocr_endpoint: str = ""
     mistral_ocr_model: str = ""

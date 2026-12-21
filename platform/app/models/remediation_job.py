@@ -116,6 +116,7 @@ class RemediationJob(BaseModel):
     source_name: str
     source_url: str
     language: str
+    subject: str | None = None
     status: JobStatus
     stage: JobStage | None
     detected_language: str | None = None

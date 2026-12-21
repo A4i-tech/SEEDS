@@ -63,7 +63,7 @@ class TextbookRemediationRepository:
 
     async def create(
         self, *, job_id: ObjectId, tenant_id: str, source_name: str, source_url: str, language: str,
-        target_language: str | None = None, book_id: str | None = None,
+        target_language: str | None = None, book_id: str | None = None, subject: str | None = None,
     ) -> RemediationJob:
         initial_lang = "detecting" if language in AUTO_LANGUAGES else language
         doc: dict[str, object] = {
@@ -75,6 +75,8 @@ class TextbookRemediationRepository:
             doc["target_language"] = target_language
         if book_id:
             doc["book_id"] = book_id
+        if subject:
+            doc["subject"] = subject
         await self._col.insert_one(doc)
         return RemediationJob.from_doc(doc)
 
