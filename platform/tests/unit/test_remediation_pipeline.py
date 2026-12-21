@@ -111,6 +111,17 @@ def test_markdown_to_format_keeps_the_alt_text_in_the_word_file(tmp_path, line, 
     assert re.findall(r'<wp:docPr[^>]*descr="([^"]*)"', xml) == [alt_text]
 
 
+def test_markdown_to_format_keeps_a_qr_link_as_a_working_link_in_the_word_file(tmp_path):
+    import re
+    import zipfile
+
+    out = tmp_path / "out.docx"
+    render.markdown_to_format("[Scan for more](http://epathshala.nic.in/QR/?id=0680CH19)", "docx", out)
+    archive = zipfile.ZipFile(out)
+    assert re.findall(r"<w:hyperlink [^>]*>", archive.read("word/document.xml").decode())
+    assert "http://epathshala.nic.in/QR/?id=0680CH19" in archive.read("word/_rels/document.xml.rels").decode()
+
+
 def _plain_docx(tmp_path):
     out = tmp_path / "plain.docx"
     render.markdown_to_format("# Title\n\nHello world", "docx", out)
@@ -297,17 +308,14 @@ async def test_run_pipeline_times_out(tmp_path, monkeypatch):
         await pipeline_mod.run_pipeline(tmp_path / "p.yaml", tmp_path / "in.txt", tmp_path, {}, timeout=0.2, job_id="j")
 
 
-def test_figure_block_with_mangled_id_uses_next_unused_page_figure():
-    figures = {
-        "fig-a": {"page": 1, "src": "images/a.png", "alt_text": "A"},
-        "fig-b": {"page": 1, "src": "images/b.png", "alt_text": "B"},
-    }
-    builder = render._MarkdownBuilder(figures, [], [])
-    builder.emit_block_figure(1, "fig- b", "")
+def test_figure_block_with_an_unknown_id_is_recorded_as_missing_and_no_other_figure_is_guessed():
+    figures = {"fig-a": {"page": 1, "src": "images/a.png", "alt_text": "A"}}
+    unresolved = []
+    builder = render._MarkdownBuilder(figures, [], unresolved)
     builder.emit_block_figure(1, "garbled-id", "")
-    builder.emit_page_figures(1)
 
-    assert builder.body("") == '![](images/b.png){alt="B"}\n\n![](images/a.png){alt="A"}\n'
+    assert [record["type"] for record in unresolved] == ["missing_figure"]
+    assert "images/a.png" not in builder.body("")
 
 
 def test_page_without_ocr_text_drops_invented_text_blocks():
@@ -377,3 +385,83 @@ def test_unreadable_mathml_with_no_spoken_note_keeps_its_words(tmp_path):
     text = out.read_text(encoding="utf-8")
     assert "<" not in text
     assert "Speed = Total distance Time required" in text
+
+
+def _cell_figure_corpus(header: list[str], cells: list[tuple[int, int]]) -> render._Corpus:
+    corpus = render._Corpus()
+    corpus.raw_pages.append((1, "Tools\n\nspade\n\nrake"))
+    corpus.figures = {
+        "fig-1": {"page": 1, "src": "images/1.png", "image_name": "1.png", "alt_text": "A spade", "kind": "figure"},
+        "fig-2": {"page": 1, "src": "images/2.png", "image_name": "2.png", "alt_text": "A rake", "kind": "figure"},
+    }
+    corpus.pages.append((1, {"blocks": [
+        {"id": "b1", "type": "table", "header": header, "rows": [["1. spade", "", "digs"], ["2. rake", "", "rakes"]]},
+        {"id": "b2", "type": "figure", "image_id": "fig-1", "table_of": "b1", "row": cells[0][0], "col": cells[0][1]},
+        {"id": "b3", "type": "figure", "image_id": "fig-2", "table_of": "b1", "row": cells[1][0], "col": cells[1][1]},
+    ]}))
+    return corpus
+
+
+def test_a_figure_placed_in_a_table_cell_is_rendered_in_that_cell():
+    body = render._build_remediated_body(_cell_figure_corpus(["Tool", "Picture", "Use"], [(1, 1), (2, 1)]), [], "")
+
+    assert '| 1. spade | ![](images/1.png){alt="A spade"} | digs |' in body
+    assert '| 2. rake | ![](images/2.png){alt="A rake"} | rakes |' in body
+    assert body.count("images/1.png") == 1
+
+
+def test_a_table_without_a_header_row_is_still_a_markdown_table_with_a_blank_header():
+    body = render._build_remediated_body(_cell_figure_corpus([], [(0, 1), (1, 1)]), [], "")
+
+    assert "<table" not in body
+    assert "|  |  |  |\n| --- | --- | --- |" in body
+    assert '| 1. spade | ![](images/1.png){alt="A spade"} | digs |' in body
+    assert '| 2. rake | ![](images/2.png){alt="A rake"} | rakes |' in body
+
+
+def test_a_figure_keeps_the_text_already_in_its_cell():
+    corpus = _cell_figure_corpus(["Tool", "Picture", "Use"], [(1, 0), (2, 1)])
+
+    body = render._build_remediated_body(corpus, [], "")
+
+    assert '| 1. spade ![](images/1.png){alt="A spade"} |  | digs |' in body
+
+
+def test_a_qr_link_placed_in_a_table_cell_is_rendered_in_that_cell():
+    corpus = _cell_figure_corpus(["Tool", "Picture", "Use"], [(1, 1), (2, 1)])
+    corpus.pages[0][1]["blocks"][2] = {"id": "b3", "type": "paragraph", "text": "[Scan](http://a.example)\n[http://b.example](http://b.example)", "image_id": "", "table_of": "b1", "row": 2, "col": 2}
+
+    body = render._build_remediated_body(corpus, [], "")
+
+    assert "| 2. rake |  | rakes [Scan](http://a.example) [http://b.example](http://b.example) |" in body
+    assert body.count("http://a.example") == 1
+
+
+def test_a_figure_that_points_at_a_missing_table_stays_loose():
+    corpus = _cell_figure_corpus(["Tool", "Picture", "Use"], [(1, 1), (2, 1)])
+    corpus.pages[0][1]["blocks"][1]["table_of"] = "gone"
+
+    body = render._build_remediated_body(corpus, [], "")
+
+    assert "| 1. spade |  | digs |" in body
+    assert body.count("images/1.png") == 1
+
+
+def test_decorative_figure_is_kept_with_empty_alt_and_recorded():
+    figures = {"fig-a": {"page": 3, "src": "images/a.png", "image_name": "a.png", "alt_text": "A banner", "kind": "decorative"}}
+    records: list[dict[str, object]] = []
+    builder = render._MarkdownBuilder(figures, records, [])
+    builder.emit_block_figure(3, "fig-a", "")
+
+    assert builder.body("") == '![](images/a.png){alt=""}\n'
+    assert records == [{"page": 3, "rule": "decorative_figure", "image_id": "fig-a", "image_name": "a.png"}]
+
+
+def test_table_with_one_repeated_cell_text_is_flagged_as_possibly_invented():
+    corpus = render._Corpus()
+    corpus.raw_pages.append((1, "Braille"))
+    corpus.pages.append((1, {"blocks": [{"type": "table", "header": ["a", "b"], "rows": [["• ○", "• ○"], ["• ○", "• ○"], ["• ○", "x"]]}]}))
+
+    render._build_remediated_body(corpus, [], "")
+
+    assert [r["type"] for r in corpus.unresolved_records if r["type"] == "table"] == ["table"]

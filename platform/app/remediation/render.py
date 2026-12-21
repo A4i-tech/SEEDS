@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import functools
 import hashlib
-import html
 import io
 import json
 import logging
@@ -27,10 +26,12 @@ from app.remediation.review_compare import compare_pages
 
 logger = logging.getLogger(__name__)
 
+MIN_FIGURE_SIDE = 24
+MAX_ASPECT = 8
+REPEATED_ON_PAGES = 3
+
 
 def md_table(header: list[str], rows: list[list[str]]) -> str:
-    if not any(str(cell or "").strip() for cell in header):
-        return html_table([], rows)
     width = max([len(header), *(len(row) for row in rows)])
     header = list(header) + [""] * (width - len(header))
     lines = [
@@ -41,12 +42,6 @@ def md_table(header: list[str], rows: list[list[str]]) -> str:
         padded = list(row) + [""] * (width - len(row))
         lines.append("| " + " | ".join(str(c).replace("|", "\\|") for c in padded) + " |")
     return "\n".join(lines)
-
-
-def html_table(header: list[str], rows: list[list[str]]) -> str:
-    head = f"<thead><tr>{''.join(f'<th>{html.escape(str(c))}</th>' for c in header)}</tr></thead>" if header else ""
-    body = "".join("<tr>" + "".join(f"<td>{html.escape(str(c))}</td>" for c in row) + "</tr>" for row in rows)
-    return f'<table border="1">{head}<tbody>{body}</tbody></table>'
 
 
 def _sniff_image_ext(raw: bytes) -> str | None:
@@ -266,6 +261,16 @@ def _strip_garbled(
     return _CONTROL_CHARS_RE.sub("", text).strip()
 
 
+def _bbox_points(meta: dict[str, object]) -> list[float] | None:
+    bbox = meta.get("bbox")
+    if not bbox:
+        return None
+    if meta.get("source") == "pdf":
+        return [float(v) for v in bbox]
+    dpi = (meta.get("page_dimensions") or {}).get("dpi")
+    return [float(v) * 72 / dpi for v in bbox] if dpi else None
+
+
 def _collect_image(
     item: dict[str, object], meta: dict[str, object], page_num: int, images_dir: Path, corpus: _Corpus
 ) -> None:
@@ -276,6 +281,8 @@ def _collect_image(
     data, ext = as_jpeg(raw_bytes)
 
     access = meta.get("accessibility") or {}
+    with Image.open(io.BytesIO(data)) as picture:
+        width, height = picture.size
 
     item_id = str(item.get("id") or "")
     fname = f"{hashlib.md5(raw_bytes).hexdigest()[:12]}_{page_num}_img.{ext}"
@@ -296,7 +303,8 @@ def _collect_image(
         "image_name": fname,
         "src": f"images/{fname}",
         "page": page_num,
-        "kind": access.get("kind", "figure"),
+        "kind": "decorative" if min(width, height) < MIN_FIGURE_SIDE or max(width, height) > MAX_ASPECT * min(width, height) else "figure",
+        "hash": hashlib.md5(raw_bytes).hexdigest(),
         "alt_text": _strip_garbled(str(access.get("alt_text", "")), corpus.unresolved_records, page_num, item_id),
         "observed_result": _strip_garbled(str(access.get("observed_result", "")), corpus.unresolved_records, page_num, item_id),
         "visible_labels": labels,
@@ -313,6 +321,7 @@ def _collect_image(
             "alt_text": fig_data["alt_text"],
             "observed_result": fig_data["observed_result"],
             "status": "described" if not fig_data["review_needed"] else "needs_check",
+            "bbox_points": _bbox_points(meta),
         }
     )
     if fig_data["review_needed"]:
@@ -358,6 +367,12 @@ def _collect_corpus(ctx: dict[str, object], images_dir: Path) -> _Corpus:
             _collect_image(item, meta, page_num, images_dir, corpus)
         else:
             _collect_page(item, meta, page_num, corpus)
+    pages_of_hash: dict[str, set[int]] = {}
+    for figure in corpus.figures.values():
+        pages_of_hash.setdefault(str(figure["hash"]), set()).add(int(figure["page"]))
+    for figure in corpus.figures.values():
+        if len(pages_of_hash[str(figure["hash"])]) >= REPEATED_ON_PAGES:
+            figure["kind"] = "decorative"
     corpus.raw_pages.sort(key=lambda p: p[0])
     corpus.pages.sort(key=lambda p: p[0])
     return corpus
@@ -376,27 +391,29 @@ class _MarkdownBuilder:
         self._used_figures: set[str] = set()
         self._blocks: list[str] = []
 
-    def emit_figure(self, figure_id: str, label: str) -> bool:
+    def figure_markdown(self, figure_id: str, label: str) -> str:
         fig = self._figures.get(figure_id)
-        if not fig or figure_id in self._used_figures or fig.get("kind") == "decorative":
-            return False
+        if not fig or figure_id in self._used_figures:
+            return ""
         self._used_figures.add(figure_id)
-        alt = " ".join(str(fig["alt_text"]).split())
+        decorative = fig.get("kind") == "decorative"
+        if decorative:
+            self._remediation_records.append({"page": fig["page"], "rule": "decorative_figure", "image_id": figure_id, "image_name": fig["image_name"]})
+        alt = "" if decorative else " ".join(str(fig["alt_text"]).split())
         caption = " ".join(label.split())
         quoted = alt.replace("\\", "\\\\").replace('"', '\\"')
-        self._blocks.append(f'![{caption}]({fig["src"]}){{alt="{quoted}"}}')
-        return True
+        return f'![{caption}]({fig["src"]}){{alt="{quoted}"}}'
+
+    def emit_figure(self, figure_id: str, label: str) -> bool:
+        markdown = self.figure_markdown(figure_id, label)
+        if markdown:
+            self._blocks.append(markdown)
+        return bool(markdown)
 
     def emit_block_figure(self, page_num: int, image_id: str, label: str) -> None:
         figure_id = "".join(image_id.split())
         if figure_id not in self._figures or figure_id in self._used_figures:
-            figure_id = next(
-                (
-                    fid for fid, fig in self._figures.items()
-                    if fig["page"] == page_num and fid not in self._used_figures and fig.get("kind") != "decorative"
-                ),
-                "",
-            )
+            figure_id = ""
         if not figure_id:
             self._unresolved_records.append({
                 "page": page_num,
@@ -417,6 +434,9 @@ class _MarkdownBuilder:
     def add_removed_artifact(self, page_num: int, artifact: dict[str, object]) -> None:
         self._remediation_records.append({"page": page_num, "rule": "removed_artifact", **artifact})
 
+    def add_unresolved(self, record: dict[str, object]) -> None:
+        self._unresolved_records.append(record)
+
     def add_remediation_record(self, record: dict[str, object]) -> None:
         self._remediation_records.append(record)
 
@@ -433,6 +453,8 @@ class _MarkdownBuilder:
                     "needs_check": True,
                 }
             )
+        if block.get("in_table_cell"):
+            return
         renderer = BLOCK_RENDERERS.get(str(block.get("type") or ""))
         if renderer is not None:
             renderer(self, page_num, block, b_text)
@@ -441,7 +463,7 @@ class _MarkdownBuilder:
 
     def emit_page_figures(self, page_num: int) -> None:
         for figure_id, fig in self._figures.items():
-            if fig["page"] == page_num and figure_id not in self._used_figures and fig.get("kind") != "decorative":
+            if fig["page"] == page_num and figure_id not in self._used_figures:
                 self.emit_figure(figure_id, "")
 
     def emit_remaining_figures(self) -> None:
@@ -478,18 +500,42 @@ def _render_list(builder: _MarkdownBuilder, page_num: int, block: dict[str, obje
         markers = block.get("markers") or ["-"] * len(items)
         depths = block.get("depths") or [0] * len(items)
         lines = [
-            f"{'    ' * depth}{marker if marker[0].isdigit() else '-'} {_LIST_MARKER_LOOKALIKE.sub(_escape_marker, item)}"
+            f"{'    ' * depth}{marker or '-'} {_LIST_MARKER_LOOKALIKE.sub(_escape_marker, item)}"
             for item, marker, depth in zip(items, markers, depths, strict=True)
         ]
-        builder.append("\n".join(lines))
+        builder.append("\n\n".join(lines))
     elif b_text:
         builder.append(b_text)
+
+
+def _attach_cell_figures(blocks: list[dict[str, object]]) -> None:
+    tables = {str(block.get("id")): block for block in blocks if block.get("type") == "table"}
+    for block in blocks:
+        table = tables.get(str(block.get("table_of") or ""))
+        if table is not None:
+            table.setdefault("cell_figures", []).append(block)
+            block["in_table_cell"] = True
 
 
 def _render_table(builder: _MarkdownBuilder, page_num: int, block: dict[str, object], b_text: str) -> None:
     header = [str(c) for c in (block.get("header") or [])]
     rows = [[str(c) for c in row] for row in (block.get("rows") or [])]
+    grid = ([header] if header else []) + rows
+    for figure in block.get("cell_figures") or []:
+        row, column = int(figure["row"]), int(figure["col"])
+        if row >= len(grid):
+            continue
+        grid[row].extend([""] * (column + 1 - len(grid[row])))
+        content = builder.figure_markdown("".join(str(figure["image_id"]).split()), "") if figure.get("image_id") else " ".join(str(figure.get("text") or "").split())
+        grid[row][column] = f"{grid[row][column]} {content}".strip()
+    if header:
+        header, rows = grid[0], grid[1:]
+    else:
+        rows = grid
     builder.add_remediation_record({"page": page_num, "rule": "table_summary", "rows": len(rows)})
+    cells = [cell.strip() for row in rows for cell in row if cell.strip()]
+    if cells and (max(cells.count(cell) for cell in set(cells)) * 2 > len(cells) and len(cells) > 3 or any(set(cell) <= set("-•○●| ") for cell in cells)):
+        builder.add_unresolved({"page": page_num, "type": "table", "text": cells[0][:80], "reason": "Most cells hold the same text or a placeholder, so the table may be invented. Check the page image.", "needs_check": True})
     if header or rows:
         builder.append(md_table(header, rows))
     else:
@@ -542,6 +588,7 @@ def _build_remediated_body(corpus: _Corpus, remediation_records: list[dict[str, 
             blocks = [b for b in blocks if b.get("type") == "figure"]
         else:
             corpus.unresolved_records.extend(compare_pages(raw_by_page[page_num], blocks, page_num, rem.get("removed_artifacts", [])))
+        _attach_cell_figures(blocks)
         for block in blocks:
             builder.render_block(page_num, block)
         builder.emit_page_figures(page_num)
