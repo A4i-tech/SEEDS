@@ -74,7 +74,6 @@ def test_render_remediation_generates_all_artifacts(tmp_path):
                     "accessibility": {
                         "kind": "diagram",
                         "alt_text": "A simple pixel diagram",
-                        "long_description": "Full explanation of the diagram.",
                         "observed_result": "Shows test diagram output",
                         "review_needed": False,
                     },
@@ -102,7 +101,7 @@ def test_render_remediation_generates_all_artifacts(tmp_path):
 
     md_content = (out_dir / "raw.corrected.remediated.md").read_text(encoding="utf-8")
     assert "# Clean Heading" in md_content
-    assert "![A simple pixel diagram](images/" in md_content
+    assert '{alt="A simple pixel diagram"}' in md_content
     assert "| Col A | Col B |" in md_content
 
     assert res["pages"] == 1
@@ -125,7 +124,7 @@ async def test_run_translation_uploads_translated_artifacts(monkeypatch, tmp_pat
 
     translated = "translated heading and body"
 
-    async def fake_run_pipeline(pipeline_path, resource, workspace, params, on_progress=None, timeout=None):
+    async def fake_run_pipeline(pipeline_path, resource, workspace, params, on_progress=None, timeout=None, *, job_id):
         return {"metadata": {"translated_text": translated}}
 
     def fake_compile(markdown, out_dir, out_docx, out_tex, resource_root=None):
@@ -149,72 +148,6 @@ async def test_run_translation_uploads_translated_artifacts(monkeypatch, tmp_pat
     assert blob.uploaded["textbook-remediation/job-1/translated.md"].decode("utf-8").strip() == translated
 
 
-def _block_tree_assertion(expr_substring: str) -> str:
-    import yaml
-
-    yaml_path = Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation.yaml"
-    doc = yaml.safe_load(yaml_path.read_text(encoding="utf-8"))
-    block_step = next(
-        s for s in doc["steps"]
-        if s["agent"] == "safe_extract" and "block tree" in s["description"]
-    )
-    return next(a["expr"] for a in block_step["config"]["assertions"] if expr_substring in a["expr"])
-
-
-def test_control_char_assertion_passes_clean_inline_math():
-    import jq
-
-    expr = _block_tree_assertion("\\u0000")
-    good = {"blocks": [{"text": "△ABC ≅ △PQR, ∠ACP + ∠BCP = 180°"}]}
-    assert jq.compile(expr).input_value(good).first() is True
-
-
-def test_control_char_assertion_fails_on_control_bytes():
-    import jq
-
-    expr = _block_tree_assertion("\\u0000")
-    bad = {"blocks": [{"text": "180^\x02"}]}
-    assert jq.compile(expr).input_value(bad).first() is False
-
-
-def _alt_text_assertion(expr_substring: str) -> str:
-    import yaml
-
-    yaml_path = Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation.yaml"
-    doc = yaml.safe_load(yaml_path.read_text(encoding="utf-8"))
-    alt_step = next(
-        s for s in doc["steps"]
-        if s["agent"] == "safe_extract" and "alt text" in s["description"]
-    )
-    return next(a["expr"] for a in alt_step["config"]["assertions"] if expr_substring in a["expr"])
-
-
-def test_alt_text_control_char_assertion_passes_clean_unicode():
-    import jq
-
-    expr = _alt_text_assertion("\\u0000")
-    good = {
-        "alt_text": "A right triangle marked 90°",
-        "long_description": "△ABC with the right angle at C",
-        "observed_result": "",
-        "visible_labels": [{"label": "A", "gloss": "vertex A", "points_at": "top-left corner"}],
-    }
-    assert jq.compile(expr).input_value(good).first() is True
-
-
-def test_alt_text_control_char_assertion_fails_on_control_bytes():
-    import jq
-
-    expr = _alt_text_assertion("\\u0000")
-    bad = {
-        "alt_text": "The angle is 90\x00B4\x00",
-        "long_description": "",
-        "observed_result": "",
-        "visible_labels": [],
-    }
-    assert jq.compile(expr).input_value(bad).first() is False
-
-
 def test_render_remediation_flags_unknown_figure_marker(tmp_path):
     ctx = {
         "items": [
@@ -226,6 +159,7 @@ def test_render_remediation_flags_unknown_figure_marker(tmp_path):
                     "page": 1,
                     "remediation": {
                         "blocks": [
+                            {"type": "paragraph", "text": "text"},
                             {"type": "figure", "image_id": "img-unknown", "text": ""},
                         ],
                         "removed_artifacts": [],
@@ -293,7 +227,6 @@ def test_render_remediation_flags_and_strips_garbled_figure_text(tmp_path):
                     "accessibility": {
                         "kind": "diagram",
                         "alt_text": "The angle is 90\x00B4\x00",
-                        "long_description": "Clean description",
                         "observed_result": "",
                         "visible_labels": [{"label": "A\x02", "gloss": "vertex A", "points_at": "corner"}],
                         "review_needed": False,
@@ -325,7 +258,7 @@ async def test_run_translation_maps_source_language_name_to_code(monkeypatch, tm
 
     captured_params = {}
 
-    async def fake_run_pipeline(pipeline_path, resource, workspace, params, on_progress=None, timeout=None):
+    async def fake_run_pipeline(pipeline_path, resource, workspace, params, on_progress=None, timeout=None, *, job_id):
         captured_params["params"] = params
         return {"metadata": {"translated_text": "x"}}
 
@@ -351,7 +284,7 @@ async def test_run_translation_maps_source_language_name_to_code(monkeypatch, tm
 async def test_run_translation_raises_clear_error_when_no_text(monkeypatch, tmp_path):
     import app.remediation.translate as translate_mod
 
-    async def fake_run_pipeline(pipeline_path, resource, workspace, params, on_progress=None, timeout=None):
+    async def fake_run_pipeline(pipeline_path, resource, workspace, params, on_progress=None, timeout=None, *, job_id):
         return {"metadata": {"translated_text": None}}
 
     monkeypatch.setattr(translate_mod, "run_pipeline", fake_run_pipeline)
@@ -380,7 +313,6 @@ async def test_translate_agent_translates_figure_accessibility(monkeypatch):
         return_value={
             "kind": "figure",
             "alt_text": "परीक्षण चित्र",
-            "long_description": "परीक्षण विस्तृत विवरण",
         }
     )
 
@@ -399,7 +331,6 @@ async def test_translate_agent_translates_figure_accessibility(monkeypatch):
             "accessibility": {
                 "kind": "figure",
                 "alt_text": "Test diagram",
-                "long_description": "Test description",
             },
         },
         items=[
@@ -422,6 +353,38 @@ async def test_translate_agent_translates_figure_accessibility(monkeypatch):
     assert ctx.metadata["accessibility"]["alt_text"] == "परीक्षण चित्र"
 
 
+def _list_markdown(tmp_path, **fields):
+    block = {"id": "b1", "type": "list", "level": 0, "text": "", "items": [], "header": [], "rows": [], "image_id": "", **fields}
+    page = {"id": "page-1", "content": "x", "encoding": "utf-8", "metadata": {"kind": "page", "page": 1, "remediation": {"blocks": [block], "removed_artifacts": []}}}
+
+    render_remediation({"items": [page]}, tmp_path / "artifacts")
+
+    return (tmp_path / "artifacts" / "raw.corrected.remediated.md").read_text(encoding="utf-8")
+
+
+def test_render_list_writes_one_marker_per_item(tmp_path):
+    md = _list_markdown(tmp_path, items=["one", "two"], markers=["-", "-"], depths=[0, 0])
+
+    assert "- one\n- two" in md
+    assert "- - " not in md
+
+
+def test_render_list_ordered_items_use_their_numbers_and_unordered_use_a_dash(tmp_path):
+    md = _list_markdown(tmp_path, items=["Read", "first", "bullet"], markers=["4.", "1)", "•"], depths=[0, 0, 0])
+
+    assert "4. Read\n1) first\n- bullet" in md
+
+
+def test_render_list_indents_four_spaces_per_depth(tmp_path):
+    md = _list_markdown(tmp_path, items=["Read", "first", "Which"], markers=["1.", "1.", "2."], depths=[0, 1, 0])
+
+    assert "1. Read\n    1. first\n2. Which" in md
+
+
+def test_render_list_without_markers_renders_as_before(tmp_path):
+    md = _list_markdown(tmp_path, items=["one", "two"])
+
+    assert "- one\n- two" in md
 
 
 def test_repair_image_markup_restores_syntax_and_original_paths():
@@ -478,3 +441,379 @@ def test_render_remediation_keeps_a_question_stem_above_its_options(tmp_path):
     assert "The SI unit of temperature is\n\n- Kelvin\n- Joule" in md
     assert md.count("Heat") == 1
     assert "Which of 2 and 3 is prime?\n\n- 2\n- 3" in md
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "தாவரங்கள் உணவைத் தயாரிக்கின்றன.\nஒளிச்சேர்க்கை க\u200dஷ க\u200cஷ 5 cm ஆழத்தில் நடைபெறுகிறது.",
+        "पौधे भोजन बनाते हैं।\nक्\u200dष और क\u200cष 5 cm गहराई पर।",
+        "গাছ খাবার তৈরি করে।\nর\u200dয এবং র\u200cয ৫ cm গভীরে।",
+    ],
+    ids=["tamil", "hindi", "bengali"],
+)
+def test_render_remediation_keeps_indic_text_unchanged(tmp_path, text):
+    block = {
+        "id": "b1", "type": "paragraph", "level": 0, "text": text, "items": [], "header": [], "rows": [],
+        "image_id": "", "markers": [], "depths": [], "review_needed": False, "review_reason": "",
+    }
+    metadata = {"kind": "page", "remediation": {"blocks": [block], "removed_artifacts": []}, "verified": {"corrections": []}}
+    ctx = {"items": [{"id": "page-1", "content": text, "encoding": "utf-8", "metadata": metadata}]}
+
+    render_remediation(ctx, tmp_path / "artifacts")
+
+    md = (tmp_path / "artifacts" / "raw.corrected.remediated.md").read_text(encoding="utf-8")
+    assert text in md
+
+
+def test_yaml_builds_a_pipeline_with_all_steps_registered():
+    from omni_ingest.core.pipeline import create_pipeline_from_config, get_step_class
+
+    from app.remediation import detach_content  # noqa: F401
+
+    yaml_path = Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation.yaml"
+    runner = create_pipeline_from_config(yaml_path)
+
+    names = [
+        "page_chunking",
+        "page_image",
+        "ocr",
+        "transform",
+        "recover_figures",
+        "extract",
+        "drop_text_figures",
+        "parse_page",
+        "extract",
+        "extract",
+        "build_page",
+        "decode_codes",
+        "extract",
+        "extract",
+        "transform",
+        "transform",
+        "lineage",
+        "detach_content",
+    ]
+    assert [type(step) for step in runner.steps] == [get_step_class(name) for name in names]
+
+
+def _decide_assertions():
+    import yaml
+
+    steps = yaml.safe_load((Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation.yaml").read_text())["steps"]
+    return next(s for s in steps if s.get("description", "").startswith("Decide for every block"))["config"]["assertions"]
+
+
+def _decide_assertion():
+    return _decide_assertions()[0]["expr"]
+
+
+def test_decide_prompt_keeps_a_chapter_word_that_is_its_own_block():
+    import yaml
+
+    steps = yaml.safe_load((Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation.yaml").read_text())["steps"]
+    prompt = next(s for s in steps if s.get("description", "").startswith("Decide for every block"))["config"]["prompt"]
+
+    assert "even when the word and the number are\nseparate blocks" in prompt
+
+
+_PAGE_BLOCKS = {
+    "recovered": ["b1"],
+    "metadata": {
+        "blocks": [
+            {"id": "b1", "type": "figure"},
+            {"id": "b2", "type": "paragraph"},
+            {"id": "b3", "type": "list"},
+        ]
+    }
+}
+
+
+@pytest.mark.parametrize(
+    ("decisions", "valid"),
+    [
+        ([("b1", "keep", ""), ("b2", "drop", ""), ("b3", "flag", "")], True),
+        ([("b1", "keep", ""), ("b2", "keep", "b1"), ("b3", "keep", "")], True),
+        ([("b1", "keep", ""), ("b2", "keep", "")], False),
+        ([("b1", "keep", ""), ("b2", "keep", ""), ("b2", "keep", ""), ("b3", "keep", "")], False),
+        ([("b1", "keep", ""), ("b2", "keep", "b3"), ("b3", "keep", "")], True),
+        ([("b1", "keep", ""), ("b2", "keep", ""), ("b3", "keep", "b1")], True),
+        ([("b1", "keep", ""), ("b2", "keep", "missing"), ("b3", "keep", "")], False),
+    ],
+)
+def test_decide_assertion_accepts_only_decisions_build_page_can_use(decisions, valid):
+    import jq
+
+    output = [{"id": i, "action": a, "reason": "", "label_of": label, "box_of": "", "after_of": "", "colour_use": "none", "colour_hint": ""} for i, a, label in decisions]
+    assert jq.compile(_decide_assertion(), args={"item": _PAGE_BLOCKS}).input_value(output).first() is valid
+
+
+@pytest.mark.parametrize(
+    ("decisions", "valid"),
+    [
+        ([("b1", "keep", ""), ("b2", "keep", ""), ("b3", "keep", "b2")], True),
+        ([("b1", "keep", "b2"), ("b2", "keep", ""), ("b3", "keep", "b1")], True),
+        ([("b1", "keep", ""), ("b2", "keep", ""), ("b3", "keep", "missing")], False),
+    ],
+)
+def test_decide_assertion_accepts_only_known_box_ids(decisions, valid):
+    import jq
+
+    output = [{"id": i, "action": a, "reason": "", "label_of": "", "box_of": box, "after_of": "", "colour_use": "none", "colour_hint": ""} for i, a, box in decisions]
+    assert jq.compile(_decide_assertion(), args={"item": _PAGE_BLOCKS}).input_value(output).first() is valid
+
+
+@pytest.mark.parametrize(
+    ("drops", "valid"),
+    [
+        ({"b1": "drop"}, True),
+        ({"b2": "drop"}, True),
+        ({"b1": "keep"}, True),
+    ],
+)
+def test_decide_assertion_lets_a_recovered_figure_be_dropped(drops, valid):
+    import jq
+
+    output = [{"id": i, "action": drops.get(i, "keep"), "reason": "", "label_of": "", "box_of": "", "after_of": "", "colour_use": "none", "colour_hint": ""} for i in ("b1", "b2", "b3")]
+    assert jq.compile(_decide_assertion(), args={"item": _PAGE_BLOCKS}).input_value(output).first() is valid
+
+
+def test_decide_assertion_rejects_dropping_a_figure_the_ocr_returned():
+    import jq
+
+    blocks = {"recovered": [], "metadata": _PAGE_BLOCKS["metadata"]}
+    output = [{"id": i, "action": "drop" if i == "b1" else "keep", "reason": "", "label_of": "", "box_of": "", "after_of": "", "colour_use": "none", "colour_hint": ""} for i in ("b1", "b2", "b3")]
+    assert jq.compile(_decide_assertion(), args={"item": blocks}).input_value(output).first() is False
+
+
+@pytest.mark.parametrize(
+    ("moves", "valid"),
+    [
+        ({"b1": "b2"}, True),
+        ({"b1": "b3"}, True),
+        ({"b1": ""}, True),
+        ({"b1": "start"}, True),
+        ({"b1": "b1"}, False),
+        ({"b1": "missing"}, False),
+        ({"b2": "b1"}, False),
+    ],
+)
+def test_decide_assertion_lets_only_a_recovered_figure_follow_another_block(moves, valid):
+    import jq
+
+    output = [
+        {"id": i, "action": "keep", "reason": "", "label_of": "", "box_of": "", "after_of": moves.get(i, ""), "colour_use": "none", "colour_hint": ""} for i in ("b1", "b2", "b3")
+    ]
+    assert jq.compile(_decide_assertion(), args={"item": _PAGE_BLOCKS}).input_value(output).first() is valid
+
+
+def _colour_transform():
+    import yaml
+
+    steps = yaml.safe_load((Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation.yaml").read_text())["steps"]
+    return next(s for s in steps if s.get("description", "").startswith("Use the alt text without colour words"))["config"]["value"]
+
+
+def _apply_colour_transform(accessibility, check):
+    import jq
+
+    doc = {"items": [{"metadata": {"kind": "image", "accessibility": accessibility, "alt_text_check": check}}]}
+    return jq.compile(_colour_transform()).input_value(doc).first()["items"][0]["metadata"]
+
+
+def test_the_rewritten_alt_text_replaces_the_original_when_it_had_a_colour():
+    metadata = _apply_colour_transform(
+        {"alt_text": "A red line.", "review_needed": False, "review_reason": ""},
+        {"had_colour": True, "alt_text": "A line labelled A.", "still_names_colour": False},
+    )
+
+    assert metadata["accessibility"] == {"alt_text": "A line labelled A.", "review_needed": False, "review_reason": ""}
+    assert "alt_text_check" not in metadata
+
+
+def test_the_original_alt_text_is_kept_when_it_had_no_colour_even_if_the_model_changed_it():
+    metadata = _apply_colour_transform(
+        {"alt_text": "A line labelled A.", "review_needed": False, "review_reason": ""},
+        {"had_colour": False, "alt_text": "A line labelled A", "still_names_colour": False},
+    )
+
+    assert metadata["accessibility"]["alt_text"] == "A line labelled A."
+
+
+def test_a_figure_is_flagged_when_the_rewritten_alt_text_still_names_a_colour():
+    metadata = _apply_colour_transform(
+        {"alt_text": "A red line.", "review_needed": False, "review_reason": ""},
+        {"had_colour": True, "alt_text": "A red-labelled line.", "still_names_colour": True},
+    )
+
+    assert metadata["accessibility"]["review_needed"] is True
+    assert metadata["accessibility"]["review_reason"] == "alt text may still name a colour"
+
+
+def test_the_colour_flag_is_added_to_an_existing_review_reason():
+    metadata = _apply_colour_transform(
+        {"alt_text": "A red line.", "review_needed": True, "review_reason": "part of it is unreadable"},
+        {"had_colour": True, "alt_text": "A red-labelled line.", "still_names_colour": True},
+    )
+
+    assert metadata["accessibility"]["review_reason"] == "part of it is unreadable; alt text may still name a colour"
+
+
+def test_md_table_keeps_a_cell_beyond_the_header_width():
+    from app.remediation import render
+
+    assert "| 3 | 4 | 5 | 6 |" in render.md_table(["a", "b", "c"], [["3", "4", "5", "6"]])
+
+
+def test_a_table_with_a_header_and_no_rows_renders_its_header(tmp_path):
+    block = {"id": "b1", "type": "table", "level": 0, "text": "", "items": [], "header": ["Root", "Stem"], "rows": [], "image_id": ""}
+    page = {"id": "page-1", "content": "x", "encoding": "utf-8", "metadata": {"kind": "page", "page": 1, "remediation": {"blocks": [block], "removed_artifacts": []}}}
+
+    render_remediation({"items": [page]}, tmp_path / "artifacts")
+
+    assert "| Root | Stem |" in (tmp_path / "artifacts" / "raw.corrected.remediated.md").read_text(encoding="utf-8")
+
+
+def test_alt_text_step_selects_only_figures_without_decoded_alt_text():
+    import jq
+    import yaml
+
+    steps = yaml.safe_load((Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation.yaml").read_text())["steps"]
+    foreach = next(s for s in steps if s.get("description", "").startswith("Write alt text"))["config"]["foreach"]
+    doc = {
+        "metadata": {"book": {"language": "English"}},
+        "items": [
+            {"id": "code", "metadata": {"kind": "image", "accessibility": {"alt_text": "QR code: x"}}},
+            {"id": "drawing", "metadata": {"kind": "image"}},
+        ],
+    }
+    assert [row["id"] for row in jq.compile(foreach).input_value(doc).all()] == ["drawing"]
+
+
+def _alt_text_assertions():
+    import yaml
+
+    steps = yaml.safe_load((Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation.yaml").read_text())["steps"]
+    return next(s for s in steps if s.get("description", "").startswith("Write alt text"))["config"]["assertions"]
+
+
+def _alt_text_is_accepted(alt_text):
+    import jq
+
+    output = {"alt_text": alt_text, "review_needed": False, "review_reason": ""}
+    return all(jq.compile(a["expr"]).input_value(output).first() for a in _alt_text_assertions())
+
+
+@pytest.mark.parametrize(
+    "alt_text",
+    [
+        "A tape that looks like a disk.",
+        "The hand appears to rest on a table.",
+        "A bar that resembles a ruler.",
+        "A shape similar to a circle.",
+        "A disk approximately three times the width of the tape.",
+        "A rod about 2 times as long as the tape.",
+        "A rod ABOUT 2 TIMES as long as the tape.",
+    ],
+)
+def test_alt_text_assertion_rejects_looks_like_wording(alt_text):
+    assert not _alt_text_is_accepted(alt_text)
+
+
+def test_alt_text_assertion_accepts_a_plain_description():
+    assert _alt_text_is_accepted("A hand with five fingers spread flat on the edge of a table. The thumb is on the left.")
+    assert _alt_text_is_accepted("A scale marked from 0 to 15 cm. Each division is 1 cm.")
+
+
+_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+
+
+def _figure_markdown(tmp_path, label, alt, kind="figure"):
+    import base64
+
+    image = tmp_path / "img-1.bin"
+    image.write_bytes(base64.b64decode(_PNG))
+    block = {"id": "b1", "type": "figure", "level": 0, "text": label, "items": [], "header": [], "rows": [], "image_id": "img-1"}
+    page = {
+        "id": "page-1",
+        "content": "x",
+        "encoding": "utf-8",
+        "metadata": {"kind": "page", "page": 1, "remediation": {"blocks": [block], "removed_artifacts": []}},
+    }
+    figure = {
+        "id": "img-1",
+        "metadata": {"kind": "image", "page": 1, "content_path": str(image), "accessibility": {"kind": kind, "alt_text": alt}},
+    }
+
+    render_remediation({"items": [page, figure]}, tmp_path / "artifacts")
+
+    return (tmp_path / "artifacts" / "raw.corrected.remediated.md").read_text(encoding="utf-8")
+
+
+def test_render_figure_with_label_is_one_markdown_block_with_caption_and_alt(tmp_path):
+    md = _figure_markdown(tmp_path, "Fig. 5.1: Use of handspan", "A hand on a table edge")
+    import re
+
+    assert re.search(r'^!\[Fig\. 5\.1: Use of handspan\]\(images/[^)]+\)\{alt="A hand on a table edge"\}$', md, re.MULTILINE)
+
+
+def test_render_figure_label_is_not_repeated_as_a_paragraph(tmp_path):
+    md = _figure_markdown(tmp_path, "Fig. 5.1: Use of handspan", "A hand on a table edge")
+    assert md.count("Fig. 5.1: Use of handspan") == 1
+
+
+def test_render_figure_without_label_uses_the_same_form_with_an_empty_label(tmp_path):
+    import re
+
+    md = _figure_markdown(tmp_path, "", "A hand on a table edge")
+    assert re.search(r'^!\[\]\(images/[^)]+\)\{alt="A hand on a table edge"\}$', md, re.MULTILINE)
+
+
+def test_render_figure_with_a_quote_in_alt_escapes_it(tmp_path):
+    md = _figure_markdown(tmp_path, "Fig. 1", 'The word "scale" is printed')
+    assert '{alt="The word \\"scale\\" is printed"}' in md
+
+
+def test_render_figure_with_a_backslash_in_alt_escapes_it(tmp_path):
+    md = _figure_markdown(tmp_path, "Fig. 1", "The path C:\\dir ends with a backslash\\")
+    assert '{alt="The path C:\\\\dir ends with a backslash\\\\"}' in md
+
+
+def test_render_figure_label_is_kept_as_text_when_the_figure_is_not_emitted(tmp_path):
+    md = _figure_markdown(tmp_path, "Fig. 1: A seal", "ignored", kind="decorative")
+    assert "Fig. 1: A seal" in md
+    assert "images/" not in md
+
+
+def test_render_lists_a_dropped_figure_in_the_unresolved_records(tmp_path):
+    page = {
+        "id": "page-1",
+        "content": "x",
+        "encoding": "utf-8",
+        "metadata": {
+            "kind": "page",
+            "page": 3,
+            "remediation": {"blocks": [], "removed_artifacts": []},
+            "dropped_figures": [{"id": "fig-1", "reason": "only repeats the page text"}],
+        },
+    }
+
+    render_remediation({"items": [page]}, tmp_path / "artifacts")
+
+    records = [json.loads(line) for line in (tmp_path / "artifacts" / "remediated.unresolved.jsonl").read_text().splitlines()]
+    assert [(r["page"], r["type"], r["reason"]) for r in records] == [(3, "dropped_figure", "only repeats the page text")]
+
+
+def test_render_list_escapes_item_text_that_starts_like_a_list_marker(tmp_path):
+    md = _list_markdown(tmp_path, items=["(i) first", "ii) second", "A. third", "plain"], markers=["1.", "1.", "-", "-"], depths=[0, 0, 0, 0])
+
+    assert "1. \\(i) first\n1. ii\\) second\n- A\\. third\n- plain" in md
+
+
+def test_a_figure_is_not_flagged_for_colour_when_the_original_alt_text_had_none():
+    metadata = _apply_colour_transform(
+        {"alt_text": "A grid of squares.", "review_needed": False, "review_reason": ""},
+        {"had_colour": False, "alt_text": "A grid of squares.", "still_names_colour": True},
+    )
+
+    assert metadata["accessibility"]["review_needed"] is False

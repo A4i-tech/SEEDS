@@ -42,7 +42,7 @@ function languageName(code: string): string {
 }
 
 function contentRow(item: ContentItem): LibraryRow {
-  const uploaded = [item.is_teacher_app && 'TA', (item.is_pull_model || CONTENT_UI[item.type].preview === 'quiz') && 'IVR']
+  const uploaded = [(item.is_pull_model || CONTENT_UI[item.type].preview === 'quiz') && 'IVR']
     .filter(Boolean)
     .join(', ');
   return {

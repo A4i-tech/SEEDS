@@ -290,6 +290,7 @@ async def _process_job(
             {"language": pipeline_lang},
             on_progress=make_progress_handler(JobStage.OCR),
             timeout=JOB_TIMEOUT_SECONDS,
+            job_id=str(job.job_id),
         )
         await service.set_stage(job.job_id, JobStage.REVIEW)
 

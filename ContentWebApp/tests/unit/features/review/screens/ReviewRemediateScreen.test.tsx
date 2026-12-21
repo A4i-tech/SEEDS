@@ -1,9 +1,10 @@
-import { fireEvent, screen } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { renderWithProviders } from '../../../test-utils/renderWithProviders'
 import { useAuthStore } from '@features/auth/store/useAuthStore'
-import { getArtifactMarkdown, getReviewJob, getReviewSummary } from '@features/review/api/review'
+import { approveReview, getArtifactMarkdown, getReviewJob, getReviewSummary } from '@features/review/api/review'
+import { loadResumePage, saveResumePage } from '@shared/services/resumePages'
 import { useBlocker } from '@tanstack/react-router'
 import { ReviewRemediateScreen } from '@features/review/screens/ReviewRemediateScreen'
 
@@ -15,6 +16,7 @@ vi.mock('@tanstack/react-router', () => ({
 }))
 vi.mock('@features/review/api/review', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@features/review/api/review')>()),
+  approveReview: vi.fn(),
   getArtifactMarkdown: vi.fn(),
   getReviewJob: vi.fn(),
   getReviewSummary: vi.fn(),
@@ -58,6 +60,7 @@ const summary = {
 describe('ReviewRemediateScreen', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    localStorage.clear()
     Object.defineProperty(document, 'fonts', {
       value: { addEventListener: vi.fn(), removeEventListener: vi.fn() },
       configurable: true,
@@ -179,5 +182,25 @@ describe('ReviewRemediateScreen header', () => {
     vi.mocked(getArtifactMarkdown).mockResolvedValue('<!-- page 1 -->\n\nBody')
     renderWithProviders(<ReviewRemediateScreen />)
     expect(await screen.findByText('Incomplete text: cut off')).toBeTruthy()
+  })
+
+  it('reopens on the page the volunteer left', async () => {
+    saveResumePage('job-1', 1)
+    vi.mocked(getReviewJob).mockResolvedValue(job)
+    vi.mocked(getArtifactMarkdown).mockResolvedValue('<!-- page 1 -->\n\nFirst body\n\n<!-- page 2 -->\n\nSecond body')
+    renderWithProviders(<ReviewRemediateScreen />)
+    expect(await screen.findByText(/Second body/)).toBeTruthy()
+    expect(screen.queryByText(/First body/)).toBeNull()
+  })
+
+  it('forgets only this job once it is published', async () => {
+    saveResumePage('job-1', 1)
+    saveResumePage('job-2', 1)
+    vi.mocked(getReviewJob).mockResolvedValue(job)
+    vi.mocked(approveReview).mockResolvedValue()
+    renderWithProviders(<ReviewRemediateScreen />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Verify & publish' }))
+    await waitFor(() => expect(loadResumePage('job-1')).toBe(0))
+    expect(loadResumePage('job-2')).toBe(1)
   })
 })

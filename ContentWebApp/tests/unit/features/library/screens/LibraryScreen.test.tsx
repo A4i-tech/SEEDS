@@ -24,7 +24,6 @@ function item(overrides: Record<string, unknown>): ContentItem {
     title: { english: 'River Song', local: '' },
     theme: { english: 'Nature', local: '' },
     is_pull_model: false,
-    is_teacher_app: false,
     is_deleted: false,
     description: '',
     created_by: '',

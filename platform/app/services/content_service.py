@@ -20,7 +20,7 @@ from app.models.responses.content import AudioContent, QuizContent, WebsiteExtra
 from app.platform.auth.dependencies import get_db
 from app.platform.error_handling import NotFoundError
 from app.providers.blob_storage import blob_url, get_blob_storage_provider, parse_blob_url
-from app.repositories.content_job_repository import ContentJobRepository
+from app.repositories.content_job_repository import ContentJobRepository, ContentJobType
 from app.repositories.content_repository import ContentRepository
 from app.repositories.quiz_repository import QuizRepository
 from app.services.website_extractor import WebsiteExtractor
@@ -62,7 +62,10 @@ class ContentService:
         self._website_extractor = WebsiteExtractor()
 
     async def enqueue_content_job(self, content_id: str) -> str:
-        return await self._job_repo.create(content_id)
+        return await self._job_repo.create(content_id, ContentJobType.CONTENT)
+
+    async def enqueue_quiz_job(self, quiz_id: str) -> str:
+        return await self._job_repo.create(quiz_id, ContentJobType.QUIZ)
 
     async def get_job(self, job_id: str) -> dict[str, Any] | None:
         return await self._job_repo.find_by_id(job_id)
@@ -86,7 +89,6 @@ class ContentService:
         language: str | None,
         theme: str | None,
         exp_name: str | None,
-        only_teacher_app: bool,
         cursor: str | None,
         limit: int,
     ) -> list[AudioContent | QuizContent]:
@@ -109,14 +111,14 @@ class ContentService:
         contents = (
             await self._content_repo.list_paginated(
                 tenant_id, school_id, language, theme, exp_name,
-                only_teacher_app, after_ct, fetch_limit,
+                after_ct, fetch_limit,
             )
             if fetch_content else []
         )
         quizzes = (
             await self._quiz_repo.list_paginated(
                 tenant_id, school_id, language, theme, exp_name,
-                only_teacher_app, after_ct, fetch_limit,
+                after_ct, fetch_limit,
             )
             if fetch_quizzes else []
         )
@@ -179,7 +181,7 @@ class ContentService:
         school_id: str | None,
         is_audio_uploaded: bool,
     ) -> AudioContent | QuizContent | None:
-        allowed = {"title", "theme", "description", "type", "language", "is_pull_model", "is_teacher_app"}
+        allowed = {"title", "theme", "description", "type", "language", "is_pull_model"}
         body_dict = body.model_dump(exclude_unset=True)
         updates: dict[str, Any] = {k: v for k, v in body_dict.items() if k in allowed}
 

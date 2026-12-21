@@ -242,7 +242,6 @@ async def list_content(
     theme: str | None = None,
     exp_name: str | None = Query(None),
     ids: list[str] | None = Query(None),
-    only_teacher_app: bool | None = Query(None),
     limit: int = Query(20, ge=1, le=200),
     cursor: str | None = None,
     user: dict[str, Any] = Depends(_require_content_read),
@@ -271,7 +270,6 @@ async def list_content(
         language=language,
         theme=theme,
         exp_name=exp_name,
-        only_teacher_app=bool(only_teacher_app),
         cursor=cursor,
         limit=limit,
     )
@@ -404,7 +402,7 @@ async def create_quiz(
     school_id = _write_school_id(user)
 
     quiz_id = await service.create_quiz(body, tenant_id, user_id, school_id)
-    job_id = await service.enqueue_content_job(quiz_id)
+    job_id = await service.enqueue_quiz_job(quiz_id)
     return JobScheduledResponse(message="Processing New Content job scheduled!", job_id=job_id)
 
 

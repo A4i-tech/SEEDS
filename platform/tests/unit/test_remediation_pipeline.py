@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import re
 from pathlib import Path
 
 import pytest
@@ -89,6 +90,67 @@ def test_markdown_to_format_passes_standalone_and_resource_path(monkeypatch, tmp
     assert f"--reference-doc={ref}" in captured["extra_args"]
 
 
+@pytest.mark.parametrize(
+    ("line", "alt_text"),
+    [
+        ('![](images/a.png){alt="Long alt"}', "Long alt"),
+        ('![Fig. 5.1: Cap](images/a.png){alt="Long alt"}', "Long alt"),
+    ],
+)
+def test_markdown_to_format_keeps_the_alt_text_in_the_word_file(tmp_path, line, alt_text):
+    import re
+    import zipfile
+
+    from PIL import Image
+
+    (tmp_path / "images").mkdir()
+    Image.new("RGB", (20, 20), "red").save(tmp_path / "images" / "a.png")
+    out = tmp_path / "out.docx"
+    render.markdown_to_format(line, "docx", out, resource_root=tmp_path)
+    xml = zipfile.ZipFile(out).read("word/document.xml").decode()
+    assert re.findall(r'<wp:docPr[^>]*descr="([^"]*)"', xml) == [alt_text]
+
+
+def _plain_docx(tmp_path):
+    out = tmp_path / "plain.docx"
+    render.markdown_to_format("# Title\n\nHello world", "docx", out)
+    return out
+
+
+def test_add_page_numbers_puts_a_centred_page_field_in_the_footer(tmp_path):
+    from docx import Document
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+
+    path = _plain_docx(tmp_path)
+    render.add_page_numbers(path)
+    footer = Document(str(path)).sections[0].footer.paragraphs[0]
+    assert footer.alignment == WD_ALIGN_PARAGRAPH.CENTER
+    assert "PAGE" in footer._p.xml
+
+
+def test_add_page_numbers_leaves_the_body_unchanged(tmp_path):
+    from docx import Document
+
+    path = _plain_docx(tmp_path)
+    before = [paragraph.text for paragraph in Document(str(path)).paragraphs]
+    render.add_page_numbers(path)
+    assert [paragraph.text for paragraph in Document(str(path)).paragraphs] == before == ["Title", "Hello world"]
+
+
+def test_add_page_numbers_fails_when_there_is_no_section_to_hold_the_footer(tmp_path):
+    import zipfile
+
+    path = _plain_docx(tmp_path)
+    with zipfile.ZipFile(path) as source:
+        parts = {name: source.read(name) for name in source.namelist()}
+    parts["word/document.xml"] = re.sub(rb"<w:sectPr>.*?</w:sectPr>", b"", parts["word/document.xml"], flags=re.DOTALL)
+    with zipfile.ZipFile(path, "w") as target:
+        for name, data in parts.items():
+            target.writestr(name, data)
+    with pytest.raises(RuntimeError, match="no section properties"):
+        render.add_page_numbers(path)
+
+
 def test_markdown_to_format_omits_resource_path_when_absent(monkeypatch, tmp_path):
     captured: dict[str, object] = {}
 
@@ -166,10 +228,11 @@ async def test_run_pipeline_forwards_progress_and_returns_context(tmp_path, monk
     async def on_progress(evt):
         seen.append(evt)
 
-    out = await pipeline_mod.run_pipeline(tmp_path / "p.yaml", tmp_path / "in.txt", tmp_path, {}, on_progress=on_progress)
+    out = await pipeline_mod.run_pipeline(tmp_path / "p.yaml", tmp_path / "in.txt", tmp_path, {}, on_progress=on_progress, job_id="j")
 
     assert [e["step_name"] for e in seen] == ["ocr"]
     assert out["metadata"]["workspace"] == str(tmp_path)
+    assert out["metadata"]["trace_session"] == "j"
 
 
 @pytest.mark.asyncio
@@ -178,14 +241,14 @@ async def test_run_pipeline_failure_names_step_and_run_id(tmp_path, monkeypatch)
     from omni_ingest.core.model import StepResult, StepStatus
 
     async def run(ctx):
-        event.publish(event.PipelineStepBeginEvent(run_id=ctx.run_id, tenant_id=ctx.tenant_id, step_name="safe_extract", step=object()))
+        event.publish(event.PipelineStepBeginEvent(run_id=ctx.run_id, tenant_id=ctx.tenant_id, step_name="extract", step=object()))
         await asyncio.sleep(0)
         return [StepResult(status=StepStatus.FAILURE, error="boom")]
 
     pipeline_mod = _patch_runner(monkeypatch, run)
 
-    with pytest.raises(RuntimeError, match=r"safe_extract.*boom.*run ID"):
-        await pipeline_mod.run_pipeline(tmp_path / "p.yaml", tmp_path / "in.txt", tmp_path, {})
+    with pytest.raises(RuntimeError, match=r"extract.*boom.*run ID"):
+        await pipeline_mod.run_pipeline(tmp_path / "p.yaml", tmp_path / "in.txt", tmp_path, {}, job_id="j")
 
 
 @pytest.mark.asyncio
@@ -197,7 +260,7 @@ async def test_run_pipeline_cancel_stops_run(tmp_path, monkeypatch):
         await asyncio.sleep(30)
 
     pipeline_mod = _patch_runner(monkeypatch, run)
-    task = asyncio.create_task(pipeline_mod.run_pipeline(tmp_path / "p.yaml", tmp_path / "in.txt", tmp_path, {}))
+    task = asyncio.create_task(pipeline_mod.run_pipeline(tmp_path / "p.yaml", tmp_path / "in.txt", tmp_path, {}, job_id="j"))
     await started.wait()
     task.cancel()
 
@@ -231,7 +294,7 @@ async def test_run_pipeline_times_out(tmp_path, monkeypatch):
     pipeline_mod = _patch_runner(monkeypatch, run)
 
     with pytest.raises(RuntimeError, match="timed out"):
-        await pipeline_mod.run_pipeline(tmp_path / "p.yaml", tmp_path / "in.txt", tmp_path, {}, timeout=0.2)
+        await pipeline_mod.run_pipeline(tmp_path / "p.yaml", tmp_path / "in.txt", tmp_path, {}, timeout=0.2, job_id="j")
 
 
 def test_figure_block_with_mangled_id_uses_next_unused_page_figure():
@@ -240,11 +303,11 @@ def test_figure_block_with_mangled_id_uses_next_unused_page_figure():
         "fig-b": {"page": 1, "src": "images/b.png", "alt_text": "B"},
     }
     builder = render._MarkdownBuilder(figures, [], [])
-    builder.emit_block_figure(1, "fig- b")
-    builder.emit_block_figure(1, "garbled-id")
+    builder.emit_block_figure(1, "fig- b", "")
+    builder.emit_block_figure(1, "garbled-id", "")
     builder.emit_page_figures(1)
 
-    assert builder.body("") == "![B](images/b.png)\n\n![A](images/a.png)\n"
+    assert builder.body("") == '![](images/b.png){alt="B"}\n\n![](images/a.png){alt="A"}\n'
 
 
 def test_page_without_ocr_text_drops_invented_text_blocks():
@@ -259,6 +322,17 @@ def test_page_without_ocr_text_drops_invented_text_blocks():
 
     assert "Physical Quantities" not in body
     assert corpus.unresolved_records[0]["type"] == "invented_text"
+
+
+def test_page_missing_a_raw_line_gets_missing_content_record():
+    corpus = render._Corpus()
+    corpus.raw_pages.append((1, "Water is a liquid at room temperature.\n\nBoil the water first."))
+    corpus.pages.append((1, {"blocks": [{"type": "paragraph", "text": "Water is a liquid at room temperature."}]}))
+
+    render._build_remediated_body(corpus, [], "")
+
+    assert [r["type"] for r in corpus.unresolved_records] == ["missing_content"]
+    assert "Boil" in corpus.unresolved_records[0]["text"]
 
 
 def test_page_markers_and_spoken_notes_do_not_reach_the_document(tmp_path):

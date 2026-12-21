@@ -67,7 +67,13 @@ cp env.example .env
 | `VONAGE_CONFERENCE_APPLICATION_PRIVATE_KEY64` | for calls | Base64-encoded private key for the Conference application |
 | `VONAGE_IVR_APPLICATION_ID` | for calls | Vonage application ID for the IVR application |
 | `VONAGE_IVR_APPLICATION_PRIVATE_KEY64` | for calls | Base64-encoded private key for the IVR application |
-| `AZURE_SERVICE_BUS_CONNECTION_STRING` | for consumers | Azure Service Bus connection string |
+| `QUEUE_PROVIDER` | no | `nats` \| `azure_service_bus` (default: `azure_service_bus`) |
+| `NATS_URL` | for `nats` | NATS server URL with JetStream (default: `nats://localhost:4222`) |
+| `NATS_STREAM` | no | JetStream stream that holds all four queues (default: `SEEDS`) |
+| `NATS_ACK_WAIT_SECONDS` | no | Seconds before an unacknowledged message is redelivered (default: `60`) |
+| `NATS_MAX_DELIVERIES` | no | Max handles per message on `nats` before dead-letter (default: `3`) |
+| `AZURE_SERVICE_BUS_QUEUE_NAME` | no | Queue-name suffix for both providers |
+| `AZURE_SERVICE_BUS_CONNECTION_STRING` | for `azure_service_bus` | Azure Service Bus connection string |
 | `STORAGE_BACKEND` | no | `azure` \| `s3` (default: `azure`). Any other value stops start-up |
 | `AZURE_STORAGE_CONNECTION_STRING` | on Azure, unless `AZURE_STORAGE_ACCOUNT_NAME` is set | Azure Blob Storage connection string. It must contain `AccountName` and `AccountKey` |
 | `AZURE_STORAGE_ACCOUNT_NAME` | on Azure, unless the connection string is set | Storage account name. Without an account key, the platform signs links with a user delegation key from `DefaultAzureCredential` |

@@ -127,7 +127,6 @@ Project slash-commands live in `.claude/commands/`.
 | Directory | Service |
 |---|---|
 | `platform/` | Unified FastAPI backend (Python 3.12, MongoDB/Motor); api + consumer tiers via `APP_MODE` |
-| `Teacher-App/` | Android app (Kotlin, MVVM, Hilt) |
 | `teacher-webapp/` | React web app for teachers |
 | `websocket-service/` | Node.js WebSocket audio streaming (standalone, not absorbed into platform) |
 | `ContentWebApp/` | React admin/content dashboard |
