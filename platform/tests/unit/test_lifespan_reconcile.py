@@ -21,6 +21,7 @@ ENSURE_INDEXES_TARGETS = [
     "app.repositories.device_integration_repository.DeviceIntegrationRepository",
     "app.repositories.device_push_repository.DevicePushRepository",
     "app.repositories.textbook_remediation_repository.TextbookRemediationRepository",
+    "app.repositories.model_config_repository.ModelConfigRepository",
     "app.repositories.integration_client_repository.IntegrationClientRepository",
     "app.repositories.user_refresh_token_repository.UserRefreshTokenRepository",
     "app.repositories.integration_token_repository.IntegrationTokenRepository",
