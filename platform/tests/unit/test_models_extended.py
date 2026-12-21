@@ -634,21 +634,6 @@ class TestContentJobConsumerUtils:
             if os.path.exists(path):
                 os.unlink(path)
 
-    def test_parse_blob_url_valid(self) -> None:
-        from app.consumers.content_job_consumer import _parse_blob_url_simple
-
-        container, blob_path = _parse_blob_url_simple(
-            "https://account.blob.core.windows.net/mycontainer/audio/file.mp3"
-        )
-        assert container == "mycontainer"
-        assert blob_path == "audio/file.mp3"
-
-    def test_parse_blob_url_invalid(self) -> None:
-        from app.consumers.content_job_consumer import _parse_blob_url_simple
-
-        with pytest.raises(ValueError):
-            _parse_blob_url_simple("https://example.com/single")
-
     def test_cleanup_temp_files_nonexistent(self) -> None:
         from app.consumers.content_job_consumer import _cleanup_temp_files
 

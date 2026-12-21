@@ -18,7 +18,8 @@ from app.models.requests.content_requests import (
 )
 from app.models.responses.content import AudioContent, QuizContent, WebsiteExtractResponse
 from app.platform.auth.dependencies import get_db
-from app.providers.blob_storage import get_blob_storage_provider
+from app.platform.error_handling import NotFoundError
+from app.providers.blob_storage import blob_url, get_blob_storage_provider, parse_blob_url
 from app.repositories.content_job_repository import ContentJobRepository, ContentJobType
 from app.repositories.content_repository import ContentRepository
 from app.repositories.quiz_repository import QuizRepository
@@ -247,6 +248,14 @@ class ContentService:
         doc: dict[str, Any] = dto.model_dump()
         return await self._quiz_repo.insert(doc)
 
+
+    async def require_tenant_blob(self, url: str, tenant_id: str, school_id: str | None) -> None:
+        try:
+            container, blob_path = parse_blob_url(url)
+        except ValueError as exc:
+            raise NotFoundError("Blob") from exc
+        if not await self._content_repo.find_by_blob_path(tenant_id, school_id, blob_url(container, ""), blob_path):
+            raise NotFoundError("Blob")
 
     async def get_raw_content_by_id(self, content_id: str) -> dict[str, Any] | None:
         return await self._content_repo.find_raw_by_id(content_id)

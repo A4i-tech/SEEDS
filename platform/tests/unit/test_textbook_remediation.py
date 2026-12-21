@@ -4,7 +4,6 @@ import json
 from types import SimpleNamespace
 
 import pytest
-from azure.core.exceptions import ResourceNotFoundError
 from bson import ObjectId
 from pydantic import ValidationError as PydanticValidationError
 
@@ -206,12 +205,12 @@ class _StubBlob:
 
     async def download_file(self, container, blob_path):
         if blob_path not in self._downloads:
-            raise ResourceNotFoundError(blob_path)
+            raise FileNotFoundError(blob_path)
         return self._downloads[blob_path]
 
     async def download_chunks(self, container, blob_path):
         if blob_path not in self._downloads:
-            raise ResourceNotFoundError(blob_path)
+            raise FileNotFoundError(blob_path)
         return _chunked(self._downloads[blob_path])
 
     async def download_chunks_from_url(self, url):
@@ -219,7 +218,7 @@ class _StubBlob:
 
     async def blob_size(self, container, blob_path):
         if blob_path not in self._downloads:
-            raise ResourceNotFoundError(blob_path)
+            raise FileNotFoundError(blob_path)
         return len(self._downloads[blob_path])
 
 

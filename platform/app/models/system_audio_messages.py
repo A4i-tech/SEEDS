@@ -8,23 +8,14 @@ from __future__ import annotations
 import logging
 from enum import StrEnum
 
+from app.providers.blob_storage import blob_url
+
 logger = logging.getLogger(__name__)
 
 
 def _base_url() -> str:
     """Return the Azure Blob base URL for conference audio messages."""
-    try:
-        from app.platform.settings import get_settings  # noqa: PLC0415
-
-        name = get_settings().azure_storage_account_name
-        if name:
-            return (
-                f"https://{name}.blob.core.windows.net"
-                "/conference/conferenceMessagesWav/english/"
-            )
-    except Exception:
-        pass
-    return "https://placeholder.blob.core.windows.net/conference/conferenceMessagesWav/english/"
+    return blob_url("conference", "conferenceMessagesWav/english/")
 
 
 class SystemAudioMessages(StrEnum):

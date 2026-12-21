@@ -16,6 +16,7 @@ python-jose = {extras = ["cryptography"], version = ">=3.3"}
 passlib = {extras = ["bcrypt"], version = ">=1.7"}
 nats-py = ">=2.10"
 azure-storage-blob = ">=12.19"
+obstore = ">=0.12.1,<0.13"
 azure-identity = ">=1.15"
 azure-monitor-opentelemetry = ">=1.2"
 opentelemetry-instrumentation-fastapi = ">=0.44b0"

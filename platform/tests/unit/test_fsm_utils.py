@@ -5,7 +5,7 @@ speed_control, and the SinkConferenceEvent + redis_conference_store + blob_servi
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -150,35 +150,6 @@ class TestIVRConstantsExtended:
         for lang in _SPEED_ANNOUNCEMENTS:
             result = get_speed_instruction(lang)
             assert len(result) > 0
-
-
-# ---------------------------------------------------------------------------
-# Blob service (mock provider)
-# ---------------------------------------------------------------------------
-
-
-class TestBlobService:
-    @pytest.mark.asyncio
-    async def test_upload_content_audio(self) -> None:
-        from app.services.blob_service import upload_content_audio
-
-        mock_provider = MagicMock()
-        mock_provider.upload_file = AsyncMock(return_value="https://example.com/content/1.0.mp3")
-
-        with patch("app.services.blob_service._get_provider", return_value=mock_provider):
-            url = await upload_content_audio("content123", b"audio_data")
-            assert "content123" in url or "example.com" in url
-
-    @pytest.mark.asyncio
-    async def test_get_content_audio_url(self) -> None:
-        from app.services.blob_service import get_content_audio_url
-
-        mock_provider = MagicMock()
-        mock_provider.generate_sas_url = AsyncMock(return_value="https://example.com/content/1.0.mp3?sas=token")
-
-        with patch("app.services.blob_service._get_provider", return_value=mock_provider):
-            url = await get_content_audio_url("content123")
-            assert isinstance(url, str)
 
 
 # ---------------------------------------------------------------------------

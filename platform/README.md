@@ -74,10 +74,59 @@ cp env.example .env
 | `NATS_MAX_DELIVERIES` | no | Max handles per message on `nats` before dead-letter (default: `3`) |
 | `AZURE_SERVICE_BUS_QUEUE_NAME` | no | Queue-name suffix for both providers |
 | `AZURE_SERVICE_BUS_CONNECTION_STRING` | for `azure_service_bus` | Azure Service Bus connection string |
-| `AZURE_STORAGE_CONNECTION_STRING` | for content/audio | Azure Blob Storage connection string |
+| `STORAGE_BACKEND` | no | `azure` \| `s3` (default: `azure`). Any other value stops start-up |
+| `AZURE_STORAGE_CONNECTION_STRING` | on Azure, unless `AZURE_STORAGE_ACCOUNT_NAME` is set | Azure Blob Storage connection string. It must contain `AccountName` and `AccountKey` |
+| `AZURE_STORAGE_ACCOUNT_NAME` | on Azure, unless the connection string is set | Storage account name. Without an account key, the platform signs links with a user delegation key from `DefaultAzureCredential` |
+| `S3_ENDPOINT_URL` | when `s3` | Endpoint of the S3-compatible store, for example `http://objectnode:17410` |
+| `S3_ACCESS_KEY_ID` | when `s3` | Access key |
+| `S3_SECRET_ACCESS_KEY` | when `s3` | Secret key |
+| `S3_BUCKET_NAME` | when `s3` | Bucket that replaces `AZURE_STORAGE_CONTAINER` |
+| `S3_PUBLIC_ENDPOINT_URL` | no | Host in links for browsers and phones (default: `S3_ENDPOINT_URL`) |
+| `S3_REGION` | no | Signing region (default: `us-east-1`) |
 | `APPLICATIONINSIGHTS_CONNECTION_STRING` | no | App Insights (telemetry disabled if absent) |
 | `WS_CONTROL_SECRET` | for prod | Shared secret for websocket-service control channel |
 | `CORS_ALLOWED_ORIGINS` | for staging/prod | Comma-separated allowed origins (ignored in development; if unset, staging/prod reject all cross-origin requests) |
+
+## Blob storage
+
+The platform uses [obstore](https://developmentseed.org/obstore/) for blob storage. Azure Blob is the default. Set `STORAGE_BACKEND=s3` to use any S3-compatible store: MinIO, CubeFS ObjectNode, RustFS, AWS S3, or Ceph RGW.
+
+With `STORAGE_BACKEND=azure`, set `AZURE_STORAGE_CONNECTION_STRING` or `AZURE_STORAGE_ACCOUNT_NAME`. The platform stops at start-up when both are missing. The platform signs Azure links with `azure-storage-blob`, because obstore signs a percent-encoded blob name that Azure rejects.
+
+With `STORAGE_BACKEND=s3`, set `S3_ENDPOINT_URL`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, and `S3_BUCKET_NAME`. The platform stops at start-up and names each missing setting. Set `S3_PUBLIC_ENDPOINT_URL` when browsers and phones reach the store at a different host than the platform does.
+
+The platform never creates a container or a bucket. Ops must create all of these before the first start. A container name on Azure is a bucket name on S3:
+
+| Name | Source |
+|------|--------|
+| `input-container` | Browser uploads of MP3 and TXT files |
+| `output-container` | Processed content audio |
+| `experience-titles` | Title audio |
+| `theme-titles` | Theme audio |
+| `pull-model-menus` | IVR menu audio |
+| `conference` | Conference system audio |
+| `subodha` (`SUBODHA_ASSET_CONTAINER`) | Subodha course assets |
+| `seedsstagingblob` (`AZURE_STORAGE_CONTAINER`, or `S3_BUCKET_NAME` on S3) | Textbook remediation files |
+| `seedsstagingblob` (`AUDIO_CAPTURE_CONTAINER`) | Conference audio recordings |
+
+### Browser upload
+
+The browser sends a `PUT` request to a presigned link from `GET /content/sasToken`. Add this CORS rule to the `input-container` bucket on S3, and to the storage account on Azure:
+
+- Allowed methods: `GET`, `PUT`
+- Allowed headers: `Content-Type`, `x-ms-blob-type`
+- Allowed origins: the web app origins
+
+### CubeFS
+
+- A bucket is a CubeFS volume. Create it with `cfs-cli volume create <name> <owner>`.
+- ObjectNode uses path-style addressing. The platform uses it by default.
+- Set `S3_ENDPOINT_URL` to the ObjectNode address. Use the owner access key and secret key of the volume.
+- ObjectNode in CubeFS 3.5 ignores `If-None-Match`.
+
+### Known limits
+
+- A presigned upload link allows `PUT` only. It does not allow a read.
 
 ## Run
 

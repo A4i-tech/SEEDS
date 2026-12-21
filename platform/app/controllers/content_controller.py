@@ -173,9 +173,11 @@ async def list_jobs(
 async def get_sas_url(
     url: str = Query(..., description="Blob URL to generate SAS token for"),
     user: dict[str, Any] = Depends(_require_content_read),
+    service: ContentService = Depends(get_content_service),
 ) -> SasUrlResponse:
     if not url:
         raise HTTPException(status_code=400, detail="URL parameter is required.")
+    await service.require_tenant_blob(url, user.get("tenant_id", ""), _read_school_id(user))
     return SasUrlResponse(url=await _get_sas_url(url))
 
 
@@ -323,6 +325,8 @@ async def create_content(
     except ValueError as exc:
         logger.error("create_content failed", extra={"tenant_id": tenant_id, "user_id": user_id, "err": str(exc)})
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise NotFoundError("Uploaded file") from exc
 
     job_id = await service.enqueue_content_job(content_id)
     logger.info("content_controller: created content_id=%s job_id=%s", content_id, job_id)
@@ -351,6 +355,8 @@ async def update_content(
     except ValueError as exc:
         logger.error("update_content failed", extra={"tenant_id": tenant_id, "content_id": str(body.id), "err": str(exc)})
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise NotFoundError("Uploaded file") from exc
 
     if result is None:
         raise NotFoundError("Content", str(body.id))
