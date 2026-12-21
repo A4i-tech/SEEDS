@@ -4445,10 +4445,8 @@ description = "Universal knowledge ingestion framework for multi-modal AI system
 optional = false
 python-versions = ">=3.11"
 groups = ["main"]
-files = [
-    {file = "omni_ingest-2.0.2-py3-none-any.whl", hash = "sha256:5a7fba51f9610fd9928a6e18aca4b7afd514b772e7cc3a2bb1ca3729d988d414"},
-    {file = "omni_ingest-2.0.2.tar.gz", hash = "sha256:cc0d81f95facdea089af682f10160d2d4fb16dde59c08c3a3603f09256fef46a"},
-]
+files = []
+develop = false
 
 [package.dependencies]
 adlfs = ">=2026.5.0"
@@ -4476,7 +4474,7 @@ python-docx = ">=1.2.0"
 python-dotenv = ">=1.2.2"
 python-magic = ">=0.4.27"
 python-magic-bin = {version = ">=0.4.14", markers = "sys_platform == \"win32\""}
-pyyaml = ">=6.0.3"
+PyYAML = ">=6.0.3"
 qdrant-client = ">=1.18.0"
 rich = ">=15.0.0"
 sarvamai = ">=0.1.30"
@@ -4499,6 +4497,12 @@ sentence-transformers = ["pydantic-ai-slim[sentence-transformers] (>=2.0.0)"]
 storage = ["azure-search-documents (>=12.0.0)", "chromadb (>=1.5.9)", "neo4j (>=6.2.0)", "pymongo (>=4.17.0)"]
 voyageai = ["pydantic-ai-slim[voyageai] (>=2.0.0)"]
 xai = ["pydantic-ai-slim[xai] (>=2.0.0)"]
+
+[package.source]
+type = "git"
+url = "https://github.com/A4i-tech/OmniIngest.git"
+reference = "483dc08f6a8fd89fb6cdadc6f828ba6572136a18"
+resolved_reference = "483dc08f6a8fd89fb6cdadc6f828ba6572136a18"
 
 [[package]]
 name = "openai"
@@ -8285,4 +8289,4 @@ langfuse = ["langfuse"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<4.0"
-content-hash = "9a2b3c73fb6937e054ba09478d398d7d4dcb2e4b2e79227932d781491f447646"
+content-hash = "c64b0659ca2789fe1fef8c47520a4483fea7a3c165b79bcbc9db010895b131ae"
