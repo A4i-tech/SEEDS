@@ -15,7 +15,7 @@ from app.models.requests.user_requests import TeacherUpdateRequest
 from app.models.responses.login import MessageResponse
 from app.models.responses.user import UserPublicResponse
 from app.models.user import TimetableSlot
-from app.platform.auth.dependencies import get_db, require_role, require_school_teacher
+from app.platform.auth.dependencies import get_db, require_role, require_teacher
 from app.platform.auth.hashing import hash_password
 from app.platform.settings import get_settings
 from app.repositories.classroom_repository import ClassroomRepository
@@ -45,7 +45,7 @@ async def list_teachers_by_school(
 
 @router.get("/class-profile", summary="Class profile for the calling teacher", status_code=status.HTTP_200_OK)
 async def get_class_profile(
-    current_user: dict[str, Any] = Depends(require_school_teacher),
+    current_user: dict[str, Any] = Depends(require_teacher),
     db: AsyncDatabase = Depends(get_db),  # type: ignore[type-arg]
 ) -> dict[str, Any]:
     teacher_id = current_user["sub"]
@@ -59,6 +59,7 @@ async def get_class_profile(
             "classes": [
                 {
                     "sectionId": c.section_id,
+                    "name": c.name,
                     "board": c.board,
                     "medium": c.medium,
                     "class": c.grade,
@@ -86,7 +87,7 @@ async def _section_ids(db: AsyncDatabase, teacher_id: str, school_id: str) -> di
 
 @router.get("/timetable", summary="Timetable of the calling teacher", status_code=status.HTTP_200_OK)
 async def get_timetable(
-    current_user: dict[str, Any] = Depends(require_school_teacher),
+    current_user: dict[str, Any] = Depends(require_teacher),
     db: AsyncDatabase = Depends(get_db),  # type: ignore[type-arg]
 ) -> dict[str, Any]:
     teacher_id = current_user["sub"]
@@ -105,7 +106,7 @@ async def get_timetable(
 @router.put("/timetable", summary="Replace the timetable of the calling teacher", status_code=status.HTTP_200_OK)
 async def put_timetable(
     body: list[TimetableSlot],
-    current_user: dict[str, Any] = Depends(require_school_teacher),
+    current_user: dict[str, Any] = Depends(require_teacher),
     db: AsyncDatabase = Depends(get_db),  # type: ignore[type-arg]
 ) -> dict[str, Any]:
     teacher_id = current_user["sub"]
@@ -157,7 +158,7 @@ async def put_timetable(
 @router.get("/schedule/now", summary="Whether the calling teacher is in class now", status_code=status.HTTP_200_OK)
 async def get_schedule_now(
     now: str | None = None,
-    current_user: dict[str, Any] = Depends(require_school_teacher),
+    current_user: dict[str, Any] = Depends(require_teacher),
     db: AsyncDatabase = Depends(get_db),  # type: ignore[type-arg]
 ) -> dict[str, Any]:
     if now is None:
@@ -219,11 +220,6 @@ async def update_teacher(
     current_user: dict[str, Any] = Depends(require_role("school_admin")),
     service: UserService = Depends(get_user_service),
 ) -> UserPublicResponse:
-    if not body.name and not body.phone_number and not body.password:
-        raise HTTPException(
-            status_code=400, detail="At least one field (name, phone_number, password) is required"
-        )
-
     caller_school = current_user.get("school_id", "")
     updates: dict[str, Any] = {}
     if body.name:
@@ -233,6 +229,14 @@ async def update_teacher(
     if body.password:
         updates["hashed_password"] = await hash_password(body.password)
 
+    if "board" in body.model_fields_set:
+        updates["board"] = body.board
+    if "grades" in body.model_fields_set:
+        updates["grades"], updates["subjects"] = body.grades, body.subjects
+    if not updates:
+        raise HTTPException(
+            status_code=400, detail="At least one field (name, phone_number, password, board, grades and subjects) is required"
+        )
     updated = await service.update_teacher(teacher_id, updates, caller_school)
     return UserPublicResponse.from_domain(updated)
 

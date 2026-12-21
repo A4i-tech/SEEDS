@@ -20,6 +20,7 @@ from app.platform.auth.dependencies import get_db
 from app.platform.authz.ownership import assert_conference_owner
 from app.platform.authz.tenant_scope import assert_same_tenant
 from app.platform.error_handling import ConflictError, ForbiddenError, NotFoundError
+from app.repositories.classroom_repository import ClassroomRepository
 from app.repositories.user_repository import UserRepository
 
 logger = logging.getLogger(__name__)
@@ -238,6 +239,8 @@ class UserService:
         updated = await self._repo.update(teacher_id, updates)
         if updated is None:
             raise NotFoundError("Teacher", teacher_id)
+        if "grades" in updates:
+            await ClassroomRepository(self._db).assign(teacher_id, caller_school_id, updated.board, updated.grades, updated.subjects)
         return updated
 
     async def delete_teacher(self, teacher_id: str, caller_school_id: str) -> None:

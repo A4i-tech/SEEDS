@@ -96,7 +96,13 @@ class TeacherCreate:
         school_id: str | None = None,
         phone: str | None = None,
         language_preference: str | None = None,
+        board: str | None = None,
+        grades: list[int] | None = None,
+        subjects: list[str] | None = None,
     ) -> None:
+        self.board = board
+        self.grades = grades or []
+        self.subjects = subjects or []
         self.name = name
         self.email = email
         self.password = password
@@ -230,17 +236,14 @@ async def login_teacher(
         if "@" in identifier
         else repo.find_by_phone(identifier)
     )
-    if (
-        user is None
-        or user.role != UserRole.TEACHER
-        or not user.school_id
-        or not user.hashed_password
-        or not await verify_password(password, user.hashed_password)
-        or not user.is_active
-    ):
+    if user is None or not user.hashed_password or not await verify_password(password, user.hashed_password):
         logger.warning("auth: journey teacher login failed")
         auth_failures.add(1, {"reason": "invalid_credentials"})
         raise UnauthorizedError("Invalid credentials")
+    if user.role != UserRole.TEACHER:
+        raise AppError("NOT_A_TEACHER", "The agentic journey is for teacher accounts. Sign in with your teacher account.", 403)
+    if not user.is_active:
+        raise AppError("ACCOUNT_OFF", "Your account is switched off. Ask your school admin to switch it on, then sign in again.", 403)
 
     access_token, _ = _make_access_token(str(user.id), _user_claims(user), get_settings())
     return {"access_token": access_token, "user": user}
@@ -284,8 +287,12 @@ async def register_teacher(
             school_id=data.school_id,
             phone=data.phone,
             language_preference=data.language_preference,
+            board=data.board,
+            grades=data.grades,
+            subjects=data.subjects,
         )
     )
+    await ClassroomRepository(db).assign(str(user.id), data.school_id or "", data.board, data.grades, data.subjects)
     return user
 
 
@@ -480,7 +487,7 @@ class AuthService:
 
     async def get_journey_teacher(self, user_id: str) -> User:
         user = await self.get_user_profile(user_id, "Teacher")
-        if not user.is_active or not user.school_id:
+        if not user.is_active:
             raise UnauthorizedError("Invalid credentials")
         return user
 

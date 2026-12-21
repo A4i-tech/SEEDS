@@ -6,6 +6,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints
 
+from app.models.requests.user_requests import TeacherAssignment
+
 
 class TeacherLoginRequest(BaseModel):
     phone_number: str
@@ -17,7 +19,7 @@ class JourneyLoginRequest(BaseModel):
     secret: str
 
 
-class TeacherRegisterRequest(BaseModel):
+class TeacherRegisterRequest(TeacherAssignment):
     phone_number: str
     password: str
     name: str
