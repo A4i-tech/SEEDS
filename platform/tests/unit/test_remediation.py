@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -469,16 +470,16 @@ def test_render_remediation_keeps_indic_text_unchanged(tmp_path, text):
 def test_yaml_builds_a_pipeline_with_all_steps_registered():
     from omni_ingest.core.pipeline import create_pipeline_from_config, get_step_class
 
-    from app.remediation import detach_content  # noqa: F401
+    from app.remediation import detach_content, simplify_math  # noqa: F401
 
     yaml_path = Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation.yaml"
     runner = create_pipeline_from_config(yaml_path)
 
     names = [
         "page_chunking",
-        "page_image",
         "ocr",
         "transform",
+        "simplify_math",
         "recover_figures",
         "extract",
         "drop_text_figures",
@@ -488,8 +489,6 @@ def test_yaml_builds_a_pipeline_with_all_steps_registered():
         "build_page",
         "decode_codes",
         "extract",
-        "extract",
-        "transform",
         "transform",
         "lineage",
         "detach_content",
@@ -607,56 +606,72 @@ def test_decide_assertion_lets_only_a_recovered_figure_follow_another_block(move
     assert jq.compile(_decide_assertion(), args={"item": _PAGE_BLOCKS}).input_value(output).first() is valid
 
 
-def _colour_transform():
+@pytest.mark.parametrize(
+    ("latex", "plain"),
+    [
+        (r"F = G \frac{m_1 m_2}{r^2}", "F = G (m₁ m₂) / r²"),
+        (r"\frac{a+b}{c+d}", "(a+b) / (c+d)"),
+        (r"\sqrt{x^2 + y^2}", "√(x² + y²)"),
+        (r"1\frac{1}{2} \times 4", "1½ × 4"),
+        (r"5\frac{3}{7}", "5 3/7"),
+        (r"\Delta T = \frac{Q}{m c}", "ΔT = Q / (m c)"),
+        (r"A = \pi r^2", "A = πr²"),
+        (r"90^{\circ}", "90°"),
+        (r"\angle ABC = 90^\circ", "∠ABC = 90°"),
+        (r"AB = BC \text{ और } FE = ED", "AB = BC और FE = ED"),
+        (r"540 \times 40 = \text{Rs. } 21,600", "540 × 40 = Rs. 21,600"),
+    ],
+)
+def test_simplify_math_writes_inline_math_as_plain_text(latex, plain):
+    from app.remediation.simplify_math import simplify_math
+
+    assert simplify_math(f"is ${latex}$ here") == f"is {plain} here"
+
+
+def test_simplify_math_writes_a_working_as_one_plain_line_per_row():
+    from app.remediation.simplify_math import simplify_math
+
+    latex = r"$$\begin{aligned} &= 2 \times AB + 2 \times BC \\ &= 2 \times (12 \text{ cm} + 8 \text{ cm}) \\ &= 40 \text{ cm}. \end{aligned}$$"
+
+    assert simplify_math(f"Start\n\n{latex}\n\nEnd") == "Start\n\n= 2 × AB + 2 × BC\n\n= 2 × (12 cm + 8 cm)\n\n= 40 cm.\n\nEnd"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [r"$\sum_{i=1}^{n} x_i$", r"$\overline{AB}$", r"$x_{ab}$", r"$\int_0^1 x\,dx$", "$$- 64$$", "$1. 5$", r"$\frac{1}{2$", "costs $5 and $6"],
+)
+def test_simplify_math_leaves_what_it_cannot_write_plainly_and_prices_alone(text):
+    from app.remediation.simplify_math import simplify_math
+
+    assert simplify_math(text) == text
+
+
+def _flag_colour(alt_text, review_reason=""):
+    import jq
     import yaml
 
     steps = yaml.safe_load((Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation.yaml").read_text())["steps"]
-    return next(s for s in steps if s.get("description", "").startswith("Use the alt text without colour words"))["config"]["value"]
+    transform = next(s for s in steps if s.get("description", "").startswith("Flag an alt text that names a colour"))["config"]["value"]
+    doc = {"items": [{"metadata": {"kind": "image", "accessibility": {"alt_text": alt_text, "review_needed": False, "review_reason": review_reason}}}]}
+    return jq.compile(transform).input_value(doc).first()["items"][0]["metadata"]["accessibility"]
 
 
-def _apply_colour_transform(accessibility, check):
-    import jq
+@pytest.mark.parametrize("alt_text", ["A red line next to a blue line.", "The shaded area is a darker shade.", "ऊपर लाल रेखा है।", "चित्र में सफेद वृत्त है।"])
+def test_an_alt_text_that_names_a_colour_is_flagged_for_review(alt_text):
+    accessibility = _flag_colour(alt_text)
 
-    doc = {"items": [{"metadata": {"kind": "image", "accessibility": accessibility, "alt_text_check": check}}]}
-    return jq.compile(_colour_transform()).input_value(doc).first()["items"][0]["metadata"]
-
-
-def test_the_rewritten_alt_text_replaces_the_original_when_it_had_a_colour():
-    metadata = _apply_colour_transform(
-        {"alt_text": "A red line.", "review_needed": False, "review_reason": ""},
-        {"had_colour": True, "alt_text": "A line labelled A.", "still_names_colour": False},
-    )
-
-    assert metadata["accessibility"] == {"alt_text": "A line labelled A.", "review_needed": False, "review_reason": ""}
-    assert "alt_text_check" not in metadata
-
-
-def test_the_original_alt_text_is_kept_when_it_had_no_colour_even_if_the_model_changed_it():
-    metadata = _apply_colour_transform(
-        {"alt_text": "A line labelled A.", "review_needed": False, "review_reason": ""},
-        {"had_colour": False, "alt_text": "A line labelled A", "still_names_colour": False},
-    )
-
-    assert metadata["accessibility"]["alt_text"] == "A line labelled A."
-
-
-def test_a_figure_is_flagged_when_the_rewritten_alt_text_still_names_a_colour():
-    metadata = _apply_colour_transform(
-        {"alt_text": "A red line.", "review_needed": False, "review_reason": ""},
-        {"had_colour": True, "alt_text": "A red-labelled line.", "still_names_colour": True},
-    )
-
-    assert metadata["accessibility"]["review_needed"] is True
-    assert metadata["accessibility"]["review_reason"] == "alt text may still name a colour"
+    assert accessibility["review_needed"] is True
+    assert accessibility["review_reason"] == "alt text may name a colour"
+    assert accessibility["alt_text"] == alt_text
 
 
 def test_the_colour_flag_is_added_to_an_existing_review_reason():
-    metadata = _apply_colour_transform(
-        {"alt_text": "A red line.", "review_needed": True, "review_reason": "part of it is unreadable"},
-        {"had_colour": True, "alt_text": "A red-labelled line.", "still_names_colour": True},
-    )
+    assert _flag_colour("A red line.", "part of it is unreadable")["review_reason"] == "part of it is unreadable; alt text may name a colour"
 
-    assert metadata["accessibility"]["review_reason"] == "part of it is unreadable; alt text may still name a colour"
+
+def test_an_alt_text_without_a_colour_word_or_with_one_printed_in_the_figure_is_not_flagged():
+    assert _flag_colour("A line labelled A.")["review_needed"] is False
+    assert _flag_colour('A key with the printed label "Red area" beside it.')["review_needed"] is False
 
 
 def test_md_table_keeps_a_cell_beyond_the_header_width():
@@ -752,7 +767,6 @@ def _figure_markdown(tmp_path, label, alt, kind="figure"):
 
 def test_render_figure_with_label_is_one_markdown_block_with_caption_and_alt(tmp_path):
     md = _figure_markdown(tmp_path, "Fig. 5.1: Use of handspan", "A hand on a table edge")
-    import re
 
     assert re.search(r'^!\[Fig\. 5\.1: Use of handspan\]\(images/[^)]+\)\{alt="A hand on a table edge"\}$', md, re.MULTILINE)
 
@@ -763,7 +777,6 @@ def test_render_figure_label_is_not_repeated_as_a_paragraph(tmp_path):
 
 
 def test_render_figure_without_label_uses_the_same_form_with_an_empty_label(tmp_path):
-    import re
 
     md = _figure_markdown(tmp_path, "", "A hand on a table edge")
     assert re.search(r'^!\[\]\(images/[^)]+\)\{alt="A hand on a table edge"\}$', md, re.MULTILINE)
@@ -810,10 +823,3 @@ def test_render_list_escapes_item_text_that_starts_like_a_list_marker(tmp_path):
     assert "1. \\(i) first\n1. ii\\) second\n- A\\. third\n- plain" in md
 
 
-def test_a_figure_is_not_flagged_for_colour_when_the_original_alt_text_had_none():
-    metadata = _apply_colour_transform(
-        {"alt_text": "A grid of squares.", "review_needed": False, "review_reason": ""},
-        {"had_colour": False, "alt_text": "A grid of squares.", "still_names_colour": True},
-    )
-
-    assert metadata["accessibility"]["review_needed"] is False

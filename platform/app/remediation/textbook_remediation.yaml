@@ -34,15 +34,13 @@ steps:
     config:
       mode: pdf
 
-  - agent: page_image
-    description: "Keep a copy of each page PDF as its own item so the decide step can show the page to the model"
-
   - agent: ocr
     description: "Read page text with the configured OCR model"
     config:
       engine: ${.config.ocr_engine}
       src_lang: ${.config.language}
-      foreach: '.items[] | select(.metadata.kind != "image" and .metadata.kind != "page_image")'
+      foreach: '.items[] | select(.metadata.kind != "image")'
+      keep_source: true
       extract_images: true
       image_min_size: 40
       extract_header_footer: true
@@ -53,6 +51,9 @@ steps:
     config:
       update: [items]
       value: "."
+
+  - agent: simplify_math
+    description: "Write each formula in the OCR text as plain text, one line per row, when it needs no typesetting"
 
   - agent: recover_figures
     description: "Add figures that are in the PDF and that the OCR did not return, with a marker at the end of the page"
@@ -99,7 +100,7 @@ steps:
   - agent: extract
     description: "Build the book profile from pages sampled across the whole book"
     config:
-      foreach: '[.items[] | select(.metadata.kind != "image" and .metadata.kind != "page_image")] | sort_by(.metadata.page) | length as $n | ([${.config.profile_pages}, $n] | min) as $k | [range(0; $k) as $i | .[($i * $n / $k | floor)] | .text] | {text: join("\n\n")}'
+      foreach: '[.items[] | select(.metadata.kind != "image")] | sort_by(.metadata.page) | length as $n | ([${.config.profile_pages}, $n] | min) as $k | [range(0; $k) as $i | .[($i * $n / $k | floor)] | .text] | {text: join("\n\n")}'
       input: ".text"
       path: ".metadata.book"
       model: ${.config.verify_model}
@@ -130,8 +131,9 @@ steps:
   - agent: extract
     description: "Decide for every block of a page whether to keep it, drop it as non-subject print, or flag it for review"
     config:
-      foreach: '.metadata.book as $book | ([.items[] | select(.metadata.kind == "page_image") | {key: .metadata.page_item_id, value: .id}] | from_entries) as $images | .items[] | select(.metadata.kind != "image" and .metadata.kind != "page_image") | . + {book: $book, page_image_id: $images[.id], recovered: (.metadata.recovered_figures as $found | [.metadata.blocks[] | select(.type == "figure" and (.image_id | IN($found[]))) | .id])}'
-      input: "[.page_image_id]"
+      foreach: '.metadata.book as $book | .items[] | select(.metadata.kind != "image") | . + {book: $book, recovered: (.metadata.recovered_figures as $found | [.metadata.blocks[] | select(.type == "figure" and (.image_id | IN($found[]))) | .id])}'
+      input: "[.id]"
+      attach: source
       context: '"Book facts: " + (.book | tojson) + "\n\nRecovered figure blocks: " + (.recovered | tojson) + "\n\nBlocks: " + (.metadata.blocks | tojson)'
       path: ".metadata.decisions"
       model: ${.config.verify_model}
@@ -290,51 +292,11 @@ steps:
         - expr: '.alt_text | test("looks? like|appears?|resembl|similar to|approximate|\\babout [0-9]+ times"; "i") | not'
           feedback: "alt_text uses a word that compares looks or guesses a size: looks like, appears, resembles, similar to, approximately, about N times. Describe only what the figure shows, and give a size only when a number or scale in the figure states it."
 
-  - agent: extract
-    description: "Rewrite an alt text that names a colour so that it names none"
-    config:
-      foreach: '.items[] | select(.metadata.kind == "image" and .metadata.accessibility != null and (.metadata.accessibility.alt_text | length) > 0)'
-      input: "[.id]"
-      context: '"Alt text:\n" + .metadata.accessibility.alt_text'
-      path: ".metadata.alt_text_check"
-      model: ${.config.verify_model}
-      concurrency: ${.config.page_concurrency}
-      retries: 3
-      prompt: |
-        You are given the figure and its alt text from a school textbook. The alt text is for a
-        reader who has no sight, and that reader cannot use colour. Work from the alt text. Use
-        the figure only to check a label or a position that you keep. Never add anything the alt
-        text does not already say.
-
-        Read it. Set had_colour to true when it holds any word, in any language, that names a
-        colour or a shade, or says how light, dark or bright something is. When had_colour is
-        true, rewrite it without those words: keep every other fact and every printed label
-        exactly, and point at things by label, position, shape, pattern, count or order. When
-        a colour is the only thing that tells two parts apart, say that the parts are
-        different and keep their labels. Text inside quotation marks is printed in the figure:
-        keep it exactly, even when it names a colour. When had_colour is false, return the alt text
-        unchanged, character for character. Write in the language of the alt text. Set
-        still_names_colour to true when your alt_text still holds such a word.
-      schema:
-        type: object
-        properties:
-          had_colour: {type: boolean}
-          alt_text: {type: string}
-          still_names_colour: {type: boolean}
-        required: [had_colour, alt_text, still_names_colour]
-
-
   - agent: transform
-    description: "Use the alt text without colour words"
+    description: "Flag an alt text that names a colour for review"
     config:
       update: [items]
-      value: '.items |= map(if .metadata.alt_text_check != null then .metadata.alt_text_check as $c | .metadata.accessibility |= ((if $c.had_colour then .alt_text = $c.alt_text else . end) | (if ($c.had_colour and $c.still_names_colour) then .review_needed = true | .review_reason = ([.review_reason, "alt text may still name a colour"] | map(select(. != null and . != "")) | join("; ")) else . end)) | del(.metadata.alt_text_check) else . end)'
-
-  - agent: transform
-    description: "Remove the page copies so they are not rendered as pages"
-    config:
-      update: [items]
-      value: '.items |= map(select(.metadata.kind != "page_image"))'
+      value: '.items |= map(if .metadata.kind == "image" and .metadata.accessibility != null and (.metadata.accessibility.alt_text | gsub("\"[^\"]*\"|“[^”]*”"; "") | test("\\b(red|blue|green|yellow|orange|pink|purple|violet|brown|black|white|gr[ae]y|gold(en)?|silver|colou?r(s|ed|ful)?|shades?|dark|bright)\\b|लाल|नीला|नीली|हरा|हरी|पीला|पीली|नारंगी|गुलाबी|बैंगनी|भूरा|काला|काली|सफ़?ेद|सुनहरा|रंग"; "i")) then .metadata.accessibility |= (.review_needed = true | .review_reason = ([.review_reason, "alt text may name a colour"] | map(select(. != null and . != "")) | join("; "))) else . end)'
 
   - agent: lineage
     description: "Record the run for audit"
