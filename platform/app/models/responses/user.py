@@ -38,6 +38,9 @@ class UserPublicResponse(BaseModel):
     tenant_name: str | None = None
     organisation: str | None = None
     language_preference: str | None = None
+    board: str | None = None
+    grades: list[int] = []
+    subjects: list[str] = []
     is_active: bool = True
     created_at: datetime | None = None
     updated_at: datetime | None = None
@@ -55,6 +58,9 @@ class UserPublicResponse(BaseModel):
             tenant_name=user.tenant_name,
             organisation=user.organisation,
             language_preference=user.language_preference,
+            board=user.board,
+            grades=user.grades,
+            subjects=user.subjects,
             is_active=user.is_active,
             created_at=user.created_at,
             updated_at=user.updated_at,

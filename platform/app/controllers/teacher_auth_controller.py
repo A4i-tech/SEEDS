@@ -62,6 +62,9 @@ async def teacher_register(
         role=body.role,
         tenant_id=current_user.get("tenant_id"),
         school_id=current_user.get("school_id"),
+        board=body.board or None,
+        grades=body.grades,
+        subjects=body.subjects,
     )
     user = await service.register_teacher(data)
     return UserPublicResponse.from_domain(user)
