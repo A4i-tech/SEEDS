@@ -326,6 +326,40 @@ async def test_bulk_approve_pending_surfaces_partial_write_failures(
     assert res["skipped"] == 0
 
 
+async def test_ensure_indexes_adds_covered_site_route_updated_at_index():
+    client = AsyncMongoMockClient()
+    db = client["test_seeds"]
+
+    await TranslationRepository.ensure_indexes(db)
+
+    keys = [info["key"] for info in (await db[TranslationRepository.COLLECTION].index_information()).values()]
+    assert [("site_id", 1), ("route", 1), ("updated_at", 1)] in [list(k) for k in keys]
+    await client.close()
+
+
+async def test_list_routes_returns_each_route_once_sorted(translation_repo):
+    await translation_repo.upsert_source("site1", "/a", "k1", "en", "Three")
+    await translation_repo.upsert_source("site1", "/b", "k1", "en", "One")
+    await translation_repo.upsert_source("site1", "/b", "k2", "en", "Two")
+    await translation_repo.upsert_source("other", "/c", "k1", "en", "Four")
+
+    assert await translation_repo.list_routes("site1") == ["/a", "/b"]
+    assert await translation_repo.list_routes("empty") == []
+
+
+async def test_list_routes_uses_distinct_with_max_time_ms(translation_repo, monkeypatch):
+    seen = {}
+
+    async def fake_distinct(key, filter=None, **kwargs):
+        seen.update(key=key, filter=filter, **kwargs)
+        return ["/b", "/a"]
+
+    monkeypatch.setattr(translation_repo._col, "distinct", fake_distinct)
+
+    assert await translation_repo.list_routes("site1") == ["/a", "/b"]
+    assert seen == {"key": "route", "filter": {"site_id": "site1"}, "maxTimeMS": 30_000}
+
+
 async def test_reject_translation_after_approval_flips_status_and_metadata(
     translation_repo, translation_service
 ):

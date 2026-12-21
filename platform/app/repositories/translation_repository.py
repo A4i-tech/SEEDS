@@ -24,6 +24,7 @@ class TranslationRepository(BaseRepository):
     @classmethod
     async def ensure_indexes(cls, db: AsyncDatabase) -> None:
         await db[cls.COLLECTION].create_index([("site_id", 1), ("route", 1), ("key", 1)], unique=True)
+        await db[cls.COLLECTION].create_index([("site_id", 1), ("route", 1), ("updated_at", 1)])
 
     async def upsert_source(
         self,
@@ -103,14 +104,8 @@ class TranslationRepository(BaseRepository):
         return await self._col.find_one({"_id": self._to_id(translation_id)})
 
     async def list_routes(self, site_id: str) -> list[str]:
-        cursor = await self._col.aggregate(
-            [
-                {"$match": {"site_id": site_id}},
-                {"$group": {"_id": "$route", "updated_at": {"$max": "$updated_at"}}},
-                {"$sort": {"updated_at": -1}},
-            ]
-        )
-        return [doc["_id"] for doc in await cursor.to_list(length=None)]
+        routes = await self._col.distinct("route", {"site_id": site_id}, maxTimeMS=30_000)
+        return sorted(routes)
 
     async def update_translation_text(self, translation_id: str, lang: str, text: str) -> None:
         now = datetime.now(UTC)
