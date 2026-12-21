@@ -36,13 +36,8 @@ from app.remediation.render import render_remediation  # noqa: E402
 
 
 def test_render_remediation_generates_all_artifacts(tmp_path):
-    import base64
-
-    png_bytes = base64.b64decode(
-        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
-    )
     img_path = tmp_path / "img-1.bin"
-    img_path.write_bytes(png_bytes)
+    img_path.write_bytes(_png((64, 64)))
 
     ctx = {
         "items": [
@@ -209,13 +204,9 @@ def test_render_remediation_flags_a_garbled_block(tmp_path):
 
 
 def test_render_remediation_flags_and_strips_garbled_figure_text(tmp_path):
-    import base64
 
-    png_bytes = base64.b64decode(
-        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
-    )
     img_path = tmp_path / "img-1.bin"
-    img_path.write_bytes(png_bytes)
+    img_path.write_bytes(_png((64, 64)))
 
     ctx = {
         "items": [
@@ -366,26 +357,41 @@ def _list_markdown(tmp_path, **fields):
 def test_render_list_writes_one_marker_per_item(tmp_path):
     md = _list_markdown(tmp_path, items=["one", "two"], markers=["-", "-"], depths=[0, 0])
 
-    assert "- one\n- two" in md
+    assert "- one\n\n- two" in md
     assert "- - " not in md
 
 
 def test_render_list_ordered_items_use_their_numbers_and_unordered_use_a_dash(tmp_path):
-    md = _list_markdown(tmp_path, items=["Read", "first", "bullet"], markers=["4.", "1)", "•"], depths=[0, 0, 0])
+    md = _list_markdown(tmp_path, items=["Read", "first", "bullet"], markers=["4.", "(a)", ""], depths=[0, 0, 0])
 
-    assert "4. Read\n1) first\n- bullet" in md
+    assert "4. Read\n\n(a) first\n\n- bullet" in md
 
 
 def test_render_list_indents_four_spaces_per_depth(tmp_path):
     md = _list_markdown(tmp_path, items=["Read", "first", "Which"], markers=["1.", "1.", "2."], depths=[0, 1, 0])
 
-    assert "1. Read\n    1. first\n2. Which" in md
+    assert "1. Read\n\n    1. first\n\n2. Which" in md
 
 
 def test_render_list_without_markers_renders_as_before(tmp_path):
     md = _list_markdown(tmp_path, items=["one", "two"])
 
-    assert "- one\n- two" in md
+    assert "- one\n\n- two" in md
+
+
+@pytest.mark.parametrize("markers", [["a.", "b."], ["(a)", "(b)"], ["(i)", "(ii)"], ["2.", "3."], ["(क)", "(ख)"]])
+def test_render_list_writes_every_printed_label_as_printed(tmp_path, markers):
+    md = _list_markdown(tmp_path, items=["one", "two"], markers=markers, depths=[0, 0])
+
+    assert f"{markers[0]} one\n\n{markers[1]} two" in md
+
+
+def test_a_list_with_devanagari_labels_gives_one_paragraph_per_item_in_pandoc(tmp_path):
+    import pypandoc
+
+    out = pypandoc.convert_text("(क) एक\n\n(ख) दो", "plain", format="markdown+tex_math_dollars-raw_tex-raw_html")
+
+    assert out.strip() == "(क) एक\n\n(ख) दो"
 
 
 def test_repair_image_markup_restores_syntax_and_original_paths():
@@ -439,9 +445,9 @@ def test_render_remediation_keeps_a_question_stem_above_its_options(tmp_path):
     }
     render_remediation(ctx, tmp_path / "artifacts")
     md = (tmp_path / "artifacts" / "raw.corrected.remediated.md").read_text(encoding="utf-8")
-    assert "The SI unit of temperature is\n\n- Kelvin\n- Joule" in md
+    assert "The SI unit of temperature is\n\n- Kelvin\n\n- Joule" in md
     assert md.count("Heat") == 1
-    assert "Which of 2 and 3 is prime?\n\n- 2\n- 3" in md
+    assert "Which of 2 and 3 is prime?\n\n- 2\n\n- 3" in md
 
 
 @pytest.mark.parametrize(
@@ -484,11 +490,18 @@ def test_yaml_builds_a_pipeline_with_all_steps_registered():
         "extract",
         "drop_text_figures",
         "parse_page",
+        "place_table_figures",
+        "place_figures",
         "extract",
         "extract",
+        "extract",
+        "transform",
+        "transform",
         "build_page",
         "decode_codes",
         "extract",
+        "transform",
+        "transform",
         "transform",
         "lineage",
         "detach_content",
@@ -517,7 +530,6 @@ def test_decide_prompt_keeps_a_chapter_word_that_is_its_own_block():
 
 
 _PAGE_BLOCKS = {
-    "recovered": ["b1"],
     "metadata": {
         "blocks": [
             {"id": "b1", "type": "figure"},
@@ -529,81 +541,74 @@ _PAGE_BLOCKS = {
 
 
 @pytest.mark.parametrize(
-    ("decisions", "valid"),
-    [
-        ([("b1", "keep", ""), ("b2", "drop", ""), ("b3", "flag", "")], True),
-        ([("b1", "keep", ""), ("b2", "keep", "b1"), ("b3", "keep", "")], True),
-        ([("b1", "keep", ""), ("b2", "keep", "")], False),
-        ([("b1", "keep", ""), ("b2", "keep", ""), ("b2", "keep", ""), ("b3", "keep", "")], False),
-        ([("b1", "keep", ""), ("b2", "keep", "b3"), ("b3", "keep", "")], True),
-        ([("b1", "keep", ""), ("b2", "keep", ""), ("b3", "keep", "b1")], True),
-        ([("b1", "keep", ""), ("b2", "keep", "missing"), ("b3", "keep", "")], False),
-    ],
-)
-def test_decide_assertion_accepts_only_decisions_build_page_can_use(decisions, valid):
-    import jq
-
-    output = [{"id": i, "action": a, "reason": "", "label_of": label, "box_of": "", "after_of": "", "colour_use": "none", "colour_hint": ""} for i, a, label in decisions]
-    assert jq.compile(_decide_assertion(), args={"item": _PAGE_BLOCKS}).input_value(output).first() is valid
-
-
-@pytest.mark.parametrize(
-    ("decisions", "valid"),
-    [
-        ([("b1", "keep", ""), ("b2", "keep", ""), ("b3", "keep", "b2")], True),
-        ([("b1", "keep", "b2"), ("b2", "keep", ""), ("b3", "keep", "b1")], True),
-        ([("b1", "keep", ""), ("b2", "keep", ""), ("b3", "keep", "missing")], False),
-    ],
-)
-def test_decide_assertion_accepts_only_known_box_ids(decisions, valid):
-    import jq
-
-    output = [{"id": i, "action": a, "reason": "", "label_of": "", "box_of": box, "after_of": "", "colour_use": "none", "colour_hint": ""} for i, a, box in decisions]
-    assert jq.compile(_decide_assertion(), args={"item": _PAGE_BLOCKS}).input_value(output).first() is valid
-
-
-@pytest.mark.parametrize(
     ("drops", "valid"),
     [
-        ({"b1": "drop"}, True),
+        ({"b1": "drop"}, False),
         ({"b2": "drop"}, True),
         ({"b1": "keep"}, True),
     ],
 )
-def test_decide_assertion_lets_a_recovered_figure_be_dropped(drops, valid):
+def test_decide_assertion_never_lets_a_figure_be_dropped(drops, valid):
     import jq
 
-    output = [{"id": i, "action": drops.get(i, "keep"), "reason": "", "label_of": "", "box_of": "", "after_of": "", "colour_use": "none", "colour_hint": ""} for i in ("b1", "b2", "b3")]
+    output = [{"id": i, "action": drops.get(i, "keep"), "reason": "", "label_of": "", "labels": [], "colour_use": "none", "colour_hint": ""} for i in ("b1", "b2", "b3")]
     assert jq.compile(_decide_assertion(), args={"item": _PAGE_BLOCKS}).input_value(output).first() is valid
 
 
 def test_decide_assertion_rejects_dropping_a_figure_the_ocr_returned():
     import jq
 
-    blocks = {"recovered": [], "metadata": _PAGE_BLOCKS["metadata"]}
-    output = [{"id": i, "action": "drop" if i == "b1" else "keep", "reason": "", "label_of": "", "box_of": "", "after_of": "", "colour_use": "none", "colour_hint": ""} for i in ("b1", "b2", "b3")]
+    blocks = _PAGE_BLOCKS
+    output = [{"id": i, "action": "drop" if i == "b1" else "keep", "reason": "", "label_of": "", "labels": [], "colour_use": "none", "colour_hint": ""} for i in ("b1", "b2", "b3")]
     assert jq.compile(_decide_assertion(), args={"item": blocks}).input_value(output).first() is False
 
 
+def _list_label_step():
+    import yaml
+
+    steps = yaml.safe_load((Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation.yaml").read_text())["steps"]
+    return next(step["config"] for step in steps if step.get("description") == "Read the printed label of every list item from the page image")
+
+
+_LIST_PAGE = {"metadata": {"blocks": [{"id": "b1", "type": "figure"}, {"id": "b2", "type": "paragraph"}, {"id": "b3", "type": "list", "items": ["one", "two"]}, {"id": "b4", "type": "list", "items": ["three"]}]}}
+
+
 @pytest.mark.parametrize(
-    ("moves", "valid"),
+    ("ids", "valid"),
     [
-        ({"b1": "b2"}, True),
-        ({"b1": "b3"}, True),
-        ({"b1": ""}, True),
-        ({"b1": "start"}, True),
-        ({"b1": "b1"}, False),
-        ({"b1": "missing"}, False),
-        ({"b2": "b1"}, False),
+        (["b3.0", "b3.1", "b4.0"], True),
+        (["b4.0", "b3.1", "b3.0"], True),
+        (["b3.0", "b3.1"], False),
+        (["b3.0", "b3.1", "b4.0", "b4.1"], False),
+        (["b3.0", "b3.0", "b4.0"], False),
+        (["b2.0", "b3.0", "b3.1"], False),
     ],
 )
-def test_decide_assertion_lets_only_a_recovered_figure_follow_another_block(moves, valid):
+def test_list_label_assertion_accepts_exactly_one_label_per_list_item(ids, valid):
     import jq
 
-    output = [
-        {"id": i, "action": "keep", "reason": "", "label_of": "", "box_of": "", "after_of": moves.get(i, ""), "colour_use": "none", "colour_hint": ""} for i in ("b1", "b2", "b3")
-    ]
-    assert jq.compile(_decide_assertion(), args={"item": _PAGE_BLOCKS}).input_value(output).first() is valid
+    answer = [{"id": item_id, "label": "•"} for item_id in ids]
+    expr = _list_label_step()["assertions"][0]["expr"]
+    assert jq.compile(expr, args={"item": _LIST_PAGE}).input_value(answer).first() is valid
+
+
+def test_list_label_step_falls_back_to_the_ocr_numbering_with_bullets_as_empty_labels():
+    import jq
+
+    page = {"metadata": {"blocks": [{"id": "b1", "type": "paragraph"}, {"id": "b2", "type": "list", "markers": ["2.", "-", "(a)"], "items": ["x", "y", "z"]}]}}
+    result = jq.compile(_list_label_step()["on_error"]).input_value(page).first()
+
+    assert result == [{"id": "b2.0", "label": "2."}, {"id": "b2.1", "label": ""}, {"id": "b2.2", "label": "(a)"}]
+
+
+def test_list_label_step_asks_about_every_item_of_the_pages_that_have_a_list():
+    import jq
+
+    pages = {"items": [{"id": "p1", "metadata": {"blocks": [{"type": "paragraph"}]}}, {"id": "p2", "metadata": {"blocks": [{"id": "b1", "type": "list", "items": ["one", "two"]}]}}]}
+    selected = jq.compile(_list_label_step()["foreach"]).input_value(pages).all()
+
+    assert [item["id"] for item in selected] == ["p2"]
+    assert selected[0]["entries"] == [{"id": "b1.0", "text": "one"}, {"id": "b1.1", "text": "two"}]
 
 
 @pytest.mark.parametrize(
@@ -743,11 +748,19 @@ def test_alt_text_assertion_accepts_a_plain_description():
 _PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
 
 
-def _figure_markdown(tmp_path, label, alt, kind="figure"):
-    import base64
+def _png(size):
+    import io
 
+    from PIL import Image
+
+    out = io.BytesIO()
+    Image.new("RGB", size, "white").save(out, "PNG")
+    return out.getvalue()
+
+
+def _figure_markdown(tmp_path, label, alt, size=(64, 64)):
     image = tmp_path / "img-1.bin"
-    image.write_bytes(base64.b64decode(_PNG))
+    image.write_bytes(_png(size))
     block = {"id": "b1", "type": "figure", "level": 0, "text": label, "items": [], "header": [], "rows": [], "image_id": "img-1"}
     page = {
         "id": "page-1",
@@ -757,7 +770,7 @@ def _figure_markdown(tmp_path, label, alt, kind="figure"):
     }
     figure = {
         "id": "img-1",
-        "metadata": {"kind": "image", "page": 1, "content_path": str(image), "accessibility": {"kind": kind, "alt_text": alt}},
+        "metadata": {"kind": "image", "page": 1, "content_path": str(image), "accessibility": {"alt_text": alt}},
     }
 
     render_remediation({"items": [page, figure]}, tmp_path / "artifacts")
@@ -792,10 +805,10 @@ def test_render_figure_with_a_backslash_in_alt_escapes_it(tmp_path):
     assert '{alt="The path C:\\\\dir ends with a backslash\\\\"}' in md
 
 
-def test_render_figure_label_is_kept_as_text_when_the_figure_is_not_emitted(tmp_path):
-    md = _figure_markdown(tmp_path, "Fig. 1: A seal", "ignored", kind="decorative")
+def test_render_decorative_figure_is_kept_with_empty_alt_and_its_label(tmp_path):
+    md = _figure_markdown(tmp_path, "Fig. 1: A seal", "ignored", size=(8, 8))
     assert "Fig. 1: A seal" in md
-    assert "images/" not in md
+    assert 'alt=""' in md
 
 
 def test_render_lists_a_dropped_figure_in_the_unresolved_records(tmp_path):
@@ -820,6 +833,20 @@ def test_render_lists_a_dropped_figure_in_the_unresolved_records(tmp_path):
 def test_render_list_escapes_item_text_that_starts_like_a_list_marker(tmp_path):
     md = _list_markdown(tmp_path, items=["(i) first", "ii) second", "A. third", "plain"], markers=["1.", "1.", "-", "-"], depths=[0, 0, 0, 0])
 
-    assert "1. \\(i) first\n1. ii\\) second\n- A\\. third\n- plain" in md
+    assert "1. \\(i) first\n\n1. ii\\) second\n\n- A\\. third\n\n- plain" in md
 
 
+def test_a_page_whose_decision_failed_gets_every_block_flagged_and_other_pages_are_untouched():
+    import jq
+    import yaml
+
+    steps = yaml.safe_load((Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation.yaml").read_text())["steps"]
+    value = next(s for s in steps if s.get("description", "").startswith("Flag every block"))["config"]["value"]
+    decided = {"id": "p1", "metadata": {"blocks": [{"id": "b1"}], "decisions": [{"id": "b1", "action": "keep"}]}}
+    failed = {"id": "p2", "metadata": {"blocks": [{"id": "b1"}, {"id": "b2"}], "decisions": None}}
+
+    out = jq.compile(value).input_value({"metadata": {}, "items": [decided, failed]}).first()["items"]
+
+    assert out[0] == decided
+    assert [(d["id"], d["action"]) for d in out[1]["metadata"]["decisions"]] == [("b1", "flag"), ("b2", "flag")]
+    assert out[1]["metadata"]["degraded"] is True

@@ -59,22 +59,24 @@ steps:
     description: "Add figures that are in the PDF and that the OCR did not return, with a marker at the end of the page"
 
   - agent: extract
-    description: "Decide for every figure whether it holds only printed words or a picture that teaches something"
+    description: "Decide for every figure whether it holds only printed words, a QR code or barcode, or a picture that teaches something"
     config:
       foreach: '.items[] | select(.metadata.kind == "image")'
       input: "[.id]"
       path: ".metadata.figure_kind"
+      on_error: '{kind: "picture", reason: "classification unavailable"}'
       model: ${.config.verify_model}
       concurrency: ${.config.page_concurrency}
       retries: 3
       prompt: |
-        You are given one image cut from a page of a school textbook. Say whether it is text_only
-        or picture.
+        You are given one image cut from a page of a school textbook. Say whether it is text_only,
+        code or picture.
 
         text_only: the image holds printed words, and everything else in it is decoration, such
         as a background, a frame, a torn-paper edge, a bullet, or an icon or small drawing placed
         beside the words. A heading, title, or label on a decorative banner or ribbon is
         text_only, with or without an icon beside it.
+        code: the image is a QR code or a barcode, with or without a short printed code beside it.
         picture: the image holds a drawing, photograph, diagram, chart, graph, map, table,
         scale, or illustrated scene that shows something the words do not say, even when words
         are printed in it or beside it.
@@ -85,7 +87,7 @@ steps:
         properties:
           kind:
             type: string
-            enum: [text_only, picture]
+            enum: [text_only, code, picture]
           reason: {type: string}
         required: [kind, reason]
 
@@ -96,6 +98,12 @@ steps:
 
   - agent: parse_page
     description: "Cut each OCR page into ordered blocks with ids, copying the OCR text"
+
+  - agent: place_table_figures
+    description: "Put each figure that sits inside a ruled table of the source PDF into that table's cell"
+
+  - agent: place_figures
+    description: "Put every figure after the text block that precedes it on the source page"
 
   - agent: extract
     description: "Build the book profile from pages sampled across the whole book"
@@ -129,6 +137,41 @@ steps:
         required: [grade, subject, language, board, title, style_notes, evidence]
 
   - agent: extract
+    description: "Read the printed label of every list item from the page image"
+    config:
+      foreach: '.items[] | select(.metadata.blocks != null and any(.metadata.blocks[]; .type == "list")) | . + {entries: [.metadata.blocks[] | select(.type == "list") | . as $b | .items | to_entries[] | {id: ($b.id + "." + (.key | tostring)), text: .value[0:40]}]}'
+      input: "[.id]"
+      attach: source
+      context: '"List items: " + (.entries | tojson)'
+      path: ".metadata.list_labels"
+      on_error: '[.metadata.blocks[] | select(.type == "list") | . as $b | .markers | to_entries[] | {id: ($b.id + "." + (.key | tostring)), label: (.value | if IN("-", "*", "+", "•") then "" else . end)}]'
+      model: ${.config.verify_model}
+      concurrency: ${.config.page_concurrency}
+      retries: 3
+      prompt: |
+        You are given the image of one page of a school textbook and the list items of that
+        page. Each list item has an id and the start of its text, in reading order.
+
+        For every list item return its id and label: the label that item prints on the page
+        image, copied exactly as printed, such as 2. or (a) or (iii) or (क). The OCR often
+        renumbers a list or turns a letter into a digit, so read the page and not the OCR
+        numbering. Use an empty string for an item that is marked by a bullet, a dash, a tick
+        or a symbol, or by nothing. A label is only a number, a letter or a roman numeral
+        followed by a dot or a closing bracket. Return every item id once.
+        Never write or copy any item text.
+      schema:
+        type: array
+        items:
+          type: object
+          properties:
+            id: {type: string}
+            label: {type: string}
+          required: [id, label]
+      assertions:
+        - expr: '(map(.id) | sort) == ([$item.metadata.blocks[] | select(.type == "list") | . as $b | .items | to_entries[] | $b.id + "." + (.key | tostring)] | sort)'
+          feedback: "Return every list item id exactly once and no other id."
+
+  - agent: extract
     description: "Decide for every block of a page whether to keep it, drop it as non-subject print, or flag it for review"
     config:
       foreach: '.metadata.book as $book | .items[] | select(.metadata.kind != "image") | . + {book: $book, recovered: (.metadata.recovered_figures as $found | [.metadata.blocks[] | select(.type == "figure" and (.image_id | IN($found[]))) | .id])}'
@@ -136,6 +179,7 @@ steps:
       attach: source
       context: '"Book facts: " + (.book | tojson) + "\n\nRecovered figure blocks: " + (.recovered | tojson) + "\n\nBlocks: " + (.metadata.blocks | tojson)'
       path: ".metadata.decisions"
+      on_error: 'null'
       model: ${.config.verify_model}
       concurrency: ${.config.page_concurrency}
       retries: 3
@@ -148,11 +192,9 @@ steps:
           tables, figures, exercises, examples, and captions are subject matter.
         - drop: the block is print that is not subject matter: page numbers, running
           headers and footers, print-run and file marks, short links, and
-          registration marks. Never drop a figure block, except a recovered figure block
-          (see below) that repeats another block on the page, such as a picture of a table
-          whose text is already a block, or that is only a fragment of another figure block.
-          Give that reason. Keep every other figure, or flag it when you cannot tell what
-          it shows.
+          registration marks. Never drop a figure block. Keep every figure, even one that looks
+          like a picture of a table or a fragment of another figure, and flag it with that
+          reason when you cannot tell whether it is needed.
         A number, and the word for it, that numbers a chapter, a unit or a section and is printed
         with its title is subject matter. Keep it, even when the word and the number are
         separate blocks, and even when the word is printed small or turned sideways beside the
@@ -167,21 +209,6 @@ steps:
         page, pick the figure the label belongs to by its position on the page image, and
         flag the label when you are not sure. When the figure that a caption belongs to is not
         one of the blocks, leave label_of empty and flag the caption.
-
-        A box is a region set apart from the running text by a border, a frame or a shaded
-        background, such as a sidebar, a note, an activity or a summary. The first block of a
-        box is its title. Give every other block inside the box box_of set to the id of the
-        title block. The title block, and every block outside a box, gets an empty string.
-        Only paragraphs, headings and lists belong in a box: a figure or a table inside a box
-        stays outside it. A box title is subject matter, so never drop it. When you are not
-        sure where a box starts or ends, leave box_of empty and flag the block.
-
-        A recovered figure block is a figure that the OCR did not place, found in the PDF and
-        listed under Recovered figure blocks. It sits at the end of the blocks, not where
-        it is printed. Give it after_of set to the id of the block it follows on the page
-        image: the block just above it, or the block it sits beside. Use start when it is
-        above every block. For every other block, after_of is an empty string. Flag a
-        recovered figure when you are not sure where it belongs.
 
         Some blocks use a colour to tell the reader something. Set colour_use for every block:
         - pointer: the block uses a colour to say which thing is meant, such as which line,
@@ -214,22 +241,30 @@ steps:
               enum: [keep, drop, flag]
             reason: {type: string}
             label_of: {type: string}
-            box_of: {type: string}
-            after_of: {type: string}
             colour_use:
               type: string
               enum: [none, pointer, key, observation]
             colour_hint: {type: string}
-          required: [id, action, reason, label_of, box_of, after_of, colour_use, colour_hint]
+          required: [id, action, reason, label_of, colour_use, colour_hint]
       assertions:
         - expr: |
             ([$item.metadata.blocks[] | {key: .id, value: .type}] | from_entries) as $types
             | (map(.id) | sort) == ($types | keys | sort)
-            and all(.[]; . as $d | ($d.action != "drop" or $types[$d.id] != "figure" or (($item.recovered | index($d.id)) != null))
-              and ($d.label_of == "" or ($types | has($d.label_of)))
-              and ($d.box_of == "" or ($types | has($d.box_of)))
-              and ($d.after_of == "" or (($item.recovered | index($d.id)) != null and ($d.after_of == "start" or ($types | has($d.after_of))) and $d.after_of != $d.id)))
-          feedback: "Decide every block id exactly once and no other id. Never drop a figure block unless it is a recovered figure block. label_of must be empty, or the id of a block on the page. box_of must be empty, or the id of a block on the page. after_of must be empty, or start, or the id of another block on the page, and only a recovered figure block may carry it."
+            and all(.[]; . as $d | ($d.action != "drop" or $types[$d.id] != "figure")
+              and ($d.label_of == "" or ($types | has($d.label_of))))
+          feedback: "Decide every block id exactly once and no other id. Never drop a figure block. label_of must be empty, or the id of a block on the page."
+
+  - agent: transform
+    description: "Flag every block of a page whose decision failed, so a reviewer checks the whole page"
+    config:
+      update: [items]
+      value: '.items |= map(if .metadata.blocks != null and .metadata.decisions == null then .metadata.degraded = true | .metadata.decisions = [.metadata.blocks[] | {id: .id, action: "flag", reason: "page decision unavailable", label_of: "", colour_use: "none", colour_hint: ""}] else . end)'
+
+  - agent: transform
+    description: "Keep one top heading: every heading after the first block of page 1 is at least level 2"
+    config:
+      update: [items]
+      value: '.items |= map(. as $p | if .metadata.blocks != null then .metadata.blocks |= map(if .type == "heading" and (($p.metadata.page // 0) != 1 or .id != "b1") then .level = ([.level, 2] | max) else . end) else . end)'
 
   - agent: build_page
     description: "Build each page from its kept and flagged blocks and stop the job on a broken check"
@@ -244,6 +279,7 @@ steps:
       input: "[.id]"
       context: '"Book language: " + .language + "\n\nPrinted label of the figure: " + .label'
       path: ".metadata.accessibility"
+      on_error: '{alt_text: "", review_needed: true, review_reason: ("alt text unavailable: " + .error.error)}'
       model: ${.config.verify_model}
       concurrency: ${.config.page_concurrency}
       retries: 3
@@ -253,9 +289,9 @@ steps:
         sight and has never seen. That reader cannot use colour, shade, brightness, light,
         shadow, depth, perspective, texture, or how something looks.
 
-        Say what the figure is and what it teaches. Then describe how it is arranged, its
-        parts with every printed label copied exactly as printed, how the parts relate, and
-        the main point. Use:
+        Say what the figure is. Then describe how it is arranged, its parts with every printed
+        label copied exactly as printed, and how the parts relate. Do not say what it teaches or
+        means. Use:
         - position and arrangement: above, below, left of, right of, inside, touching,
           overlapping, in the middle;
         - size as a number, a unit, or a ratio, only when a number or a scale printed in the
@@ -274,11 +310,16 @@ steps:
         that it is one and copy any words printed in it. Never guess whom it stands for.
 
         Write only what the image shows. Never name an object, a place, a substance, or a
-        person that the image does not show. When you cannot tell what the figure shows, or
+        person that the image does not show. Never say a part is labeled, or quote a label,
+        unless the label is printed in the image and you can read it.
+
         part of it is unreadable, set review_needed with a short review_reason, and describe
-        only what you can tell. When the figure is a QR code or a barcode, its address could
-        not be read, so set review_needed with the reason that the code could not be read. The printed label tells you what the figure is. Do not
+        only what you can tell. The printed label tells you what the figure is. Do not
         repeat it in alt_text. Write alt_text in the language of the book.
+        Name an object, person, place or species only when its name is printed in the figure or
+        its label, otherwise describe its parts and shape. Use one sentence for a single object,
+        up to about 300 characters for a labelled diagram, and more only for a chart, graph or
+        table of values.
       schema:
         type: object
         properties:
@@ -289,14 +330,30 @@ steps:
       assertions:
         - expr: '.review_needed or (.alt_text | length) > 0'
           feedback: "alt_text is empty. Describe the figure, or set review_needed."
-        - expr: '.alt_text | test("looks? like|appears?|resembl|similar to|approximate|\\babout [0-9]+ times"; "i") | not'
-          feedback: "alt_text uses a word that compares looks or guesses a size: looks like, appears, resembles, similar to, approximately, about N times. Describe only what the figure shows, and give a size only when a number or scale in the figure states it."
+        - expr: '.alt_text | test("\\b(looks? like|appears?|seems?|resembl\\w*|similar to|approximate\\w*|teaches|demonstrates|illustrates|represents)\\b|\\.\\.\\.|…|\\babout [0-9]+ times|प्रतीत|लगता है|सिखाता है|दर्शाता है"; "i") | not'
+          feedback: "alt_text uses a hedge, an interpretation word or an ellipsis. Delete it. Describe only what the figure shows, and give a size only when a number or scale in the figure states it."
 
   - agent: transform
     description: "Flag an alt text that names a colour for review"
     config:
       update: [items]
       value: '.items |= map(if .metadata.kind == "image" and .metadata.accessibility != null and (.metadata.accessibility.alt_text | gsub("\"[^\"]*\"|“[^”]*”"; "") | test("\\b(red|blue|green|yellow|orange|pink|purple|violet|brown|black|white|gr[ae]y|gold(en)?|silver|colou?r(s|ed|ful)?|shades?|dark|bright)\\b|लाल|नीला|नीली|हरा|हरी|पीला|पीली|नारंगी|गुलाबी|बैंगनी|भूरा|काला|काली|सफ़?ेद|सुनहरा|रंग"; "i")) then .metadata.accessibility |= (.review_needed = true | .review_reason = ([.review_reason, "alt text may name a colour"] | map(select(. != null and . != "")) | join("; "))) else . end)'
+
+  - agent: transform
+    description: "Flag an alt text that compares looks or guesses a size"
+    config:
+      update: [items]
+      value: '.items |= map(if .metadata.kind == "image" and .metadata.accessibility != null and (.metadata.accessibility.alt_text | test("\\b(looks? like|appears?|seems?|resembl\\w*|similar to|approximate\\w*|teaches|demonstrates|illustrates|represents)\\b|\\.\\.\\.|…|\\babout [0-9]+ times|प्रतीत|लगता है|सिखाता है|दर्शाता है"; "i")) then .metadata.accessibility |= (.review_needed = true | .review_reason = ([.review_reason, "alt text may guess how the figure looks"] | map(select(. != null and . != "")) | join("; "))) else . end)'
+
+  - agent: transform
+    description: "Stop the job when too many pages or figures fell back"
+    config:
+      update: [metadata]
+      value: '.'
+    validation:
+      - mode: before
+        expr: '((.metadata.step_errors // []) | length) * 4 <= ([.items[] | select(.metadata.blocks != null or .metadata.kind == "image")] | length)'
+        message: "More than a quarter of the pages and figures fell back after a model error"
 
   - agent: lineage
     description: "Record the run for audit"
