@@ -106,6 +106,51 @@ steps:
     description: "Put every figure after the text block that precedes it on the source page"
 
   - agent: extract
+    description: "Read the page image and suggest a correction for a block whose OCR text differs from the print, for the reviewer to accept"
+    config:
+      foreach: '.items[] | select(.metadata.blocks != null)'
+      input: "[.id]"
+      attach: source
+      context: '"Blocks: " + (.metadata.blocks | map(select(.type != "figure") | {id, text, items}) | tojson)'
+      path: ".metadata.proposals"
+      on_error: "[]"
+      model: ${.config.verify_model}
+      concurrency: ${.config.page_concurrency}
+      retries: 3
+      prompt: |
+        You are given a page image and the OCR text of that page as blocks (id + text). Find places where the OCR text differs from what the page prints because the OCR misread glyphs. Your suggestions go to a human reviewer, so each one must be something you can verify by looking at the print.
+
+        For each suggestion:
+        - Locate the exact word in the printed page and read it glyph by glyph. Do not rely on meaning, frequency, or what the word "should" be. A word that is a valid, common word is still wrong if the print shows a different one.
+        - Quote in print_reading the printed word as you see it, and say in misread_kind what the OCR got wrong: letter_or_sign (a letter, vowel sign, or conjunct differs), digit_letter (a digit and a letter swapped), dropped_or_added_char (a character missing or extra), or other.
+        - The OCR word and the printed word must visibly differ in at least one character. If you cannot point to the glyph that differs, do not suggest.
+        - found: an exact copy of the shortest OCR span from the block, usually one word.
+        - replacement: exactly the printed characters.
+        - confidence: high only if the print is clear and the difference is unambiguous; otherwise low.
+
+        Never suggest:
+        - changes to spaces, joiners, or line breaks
+        - punctuation or quote style changes
+        - number, unit, or digit changes unless the print clearly shows a different digit
+        - spelling, grammar, or wording fixes of what the page itself prints
+        - filling blanks, or adding or removing sentences
+        - a change because the OCR word looks unusual, or because your replacement is more common
+
+        If the same misread repeats, give one suggestion per occurrence, each with its own block_id and quote. If unsure, return nothing. An empty list is a good answer.
+      schema:
+        type: array
+        items:
+          type: object
+          properties:
+            block_id: {type: string}
+            found: {type: string}
+            replacement: {type: string}
+            reason: {type: string}
+            print_reading: {type: string}
+            misread_kind: {type: string, enum: [letter_or_sign, digit_letter, dropped_or_added_char, other]}
+            confidence: {type: string, enum: [high, low]}
+          required: [block_id, found, replacement, reason, print_reading, misread_kind, confidence]
+  - agent: extract
     description: "Build the book profile from pages sampled across the whole book"
     config:
       foreach: '[.items[] | select(.metadata.kind != "image")] | sort_by(.metadata.page) | length as $n | ([${.config.profile_pages}, $n] | min) as $k | [range(0; $k) as $i | .[($i * $n / $k | floor)] | .text] | {text: join("\n\n")}'
@@ -269,6 +314,11 @@ steps:
   - agent: build_page
     description: "Build each page from its kept and flagged blocks and stop the job on a broken check"
 
+  - agent: transform
+    description: "Flag a block with the correction the model suggested, for the reviewer to accept"
+    config:
+      update: [items]
+      value: '([.items[] | select(.metadata.remediation != null) | .metadata.remediation.blocks[] | (.text, (.items | join(" ")))] | join(" ")) as $book | def inv: gsub("[\u200c\u200d\\s]"; ""); def core: gsub("[^\\p{L}\\p{N}\\p{M}]"; ""); def digs: [match("\\p{N}"; "g").string]; def newword($x): (($x.replacement | split(" ")) - ($x.found | split(" "))) | map(gsub("^[\\p{P}\\p{S}]+|[\\p{P}\\p{S}]+$"; "")) | map(select(length > 0)) | (.[0] // ""); .items |= map(if .metadata.proposals != null and .metadata.remediation != null then .metadata.proposals as $p | .metadata.remediation.blocks |= map(. as $b | ($b.text + " " + ($b.items | join(" "))) as $source | [$p[] | . as $x | select(($x.confidence == "high" and $x.print_reading == $x.replacement and $x.print_reading != $x.found) and $x.found != $x.replacement and ($x.block_id == $b.id) and ($source | contains($x.found)) and (($x.found | inv) != ($x.replacement | inv)) and (($x.found | core) != ($x.replacement | core)) and (($x.found | digs) == ($x.replacement | digs)) and (newword($x) as $w | $w != "" and ((($book | split($w) | length) - 1) >= 2)))] as $s | if ($s | length) > 0 then .review_needed = true | .review_reason = ([.review_reason] + [$s[] | "OCR may differ from the print: " + .found + " -> " + .replacement] | map(select(. != null and . != "")) | join("; ")) else . end) else . end)'
   - agent: decode_codes
     description: "Replace a figure that holds only QR codes with its links as text, and use other codes as the figure's alt text"
 
