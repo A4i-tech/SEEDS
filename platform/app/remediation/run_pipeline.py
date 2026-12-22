@@ -43,10 +43,6 @@ from omni_ingest.port.metadata_store import NullMetadataStore  # noqa: E402
 from opentelemetry import trace  # noqa: E402
 from pydantic import TypeAdapter  # noqa: E402
 
-from app.remediation import (  # noqa: E402, F401
-    detach_content,
-    simplify_math,
-)
 from app.remediation.tracing import setup_tracing  # noqa: E402
 
 logger = logging.getLogger(__name__)

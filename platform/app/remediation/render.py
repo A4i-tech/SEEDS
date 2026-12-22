@@ -26,9 +26,9 @@ from app.remediation.review_compare import compare_pages
 
 logger = logging.getLogger(__name__)
 
-MIN_FIGURE_SIDE = 24
-MAX_ASPECT = 8
-REPEATED_ON_PAGES = 3
+_MIN_FIGURE_SIDE = 24
+_MAX_ASPECT = 8
+_REPEATED_ON_PAGES = 3
 
 
 def md_table(header: list[str], rows: list[list[str]]) -> str:
@@ -285,7 +285,8 @@ def _collect_image(
         width, height = picture.size
 
     item_id = str(item.get("id") or "")
-    fname = f"{hashlib.md5(raw_bytes).hexdigest()[:12]}_{page_num}_img.{ext}"
+    digest = hashlib.md5(raw_bytes).hexdigest()
+    fname = f"{digest[:12]}_{page_num}_img.{ext}"
     (images_dir / fname).write_bytes(data)
 
     labels = []
@@ -303,8 +304,8 @@ def _collect_image(
         "image_name": fname,
         "src": f"images/{fname}",
         "page": page_num,
-        "kind": "decorative" if min(width, height) < MIN_FIGURE_SIDE or max(width, height) > MAX_ASPECT * min(width, height) else "figure",
-        "hash": hashlib.md5(raw_bytes).hexdigest(),
+        "kind": "decorative" if min(width, height) < _MIN_FIGURE_SIDE or max(width, height) > _MAX_ASPECT * min(width, height) else "figure",
+        "hash": digest,
         "alt_text": _strip_garbled(str(access.get("alt_text", "")), corpus.unresolved_records, page_num, item_id),
         "observed_result": _strip_garbled(str(access.get("observed_result", "")), corpus.unresolved_records, page_num, item_id),
         "visible_labels": labels,
@@ -371,7 +372,7 @@ def _collect_corpus(ctx: dict[str, object], images_dir: Path) -> _Corpus:
     for figure in corpus.figures.values():
         pages_of_hash.setdefault(str(figure["hash"]), set()).add(int(figure["page"]))
     for figure in corpus.figures.values():
-        if len(pages_of_hash[str(figure["hash"])]) >= REPEATED_ON_PAGES:
+        if len(pages_of_hash[str(figure["hash"])]) >= _REPEATED_ON_PAGES:
             figure["kind"] = "decorative"
     corpus.raw_pages.sort(key=lambda p: p[0])
     corpus.pages.sort(key=lambda p: p[0])
@@ -404,12 +405,6 @@ class _MarkdownBuilder:
         quoted = alt.replace("\\", "\\\\").replace('"', '\\"')
         return f'![{caption}]({fig["src"]}){{alt="{quoted}"}}'
 
-    def emit_figure(self, figure_id: str, label: str) -> bool:
-        markdown = self.figure_markdown(figure_id, label)
-        if markdown:
-            self._blocks.append(markdown)
-        return bool(markdown)
-
     def emit_block_figure(self, page_num: int, image_id: str, label: str) -> None:
         figure_id = "".join(image_id.split())
         if figure_id not in self._figures or figure_id in self._used_figures:
@@ -422,7 +417,9 @@ class _MarkdownBuilder:
                 "reason": "The page text refers to a figure that was not extracted from the PDF. Check the page image.",
                 "needs_check": True,
             })
-        if not self.emit_figure(figure_id, label) and label:
+        if markdown := self.figure_markdown(figure_id, label):
+            self._blocks.append(markdown)
+        elif label:
             self.append(label)
 
     def start_page(self, page_num: int) -> None:
@@ -463,13 +460,13 @@ class _MarkdownBuilder:
 
     def emit_page_figures(self, page_num: int) -> None:
         for figure_id, fig in self._figures.items():
-            if fig["page"] == page_num and figure_id not in self._used_figures:
-                self.emit_figure(figure_id, "")
+            if fig["page"] == page_num and figure_id not in self._used_figures and (markdown := self.figure_markdown(figure_id, "")):
+                self._blocks.append(markdown)
 
     def emit_remaining_figures(self) -> None:
         for figure_id in self._figures:
-            if figure_id not in self._used_figures:
-                self.emit_figure(figure_id, "")
+            if figure_id not in self._used_figures and (markdown := self.figure_markdown(figure_id, "")):
+                self._blocks.append(markdown)
 
     def body(self, fallback: str) -> str:
         return "\n\n".join(self._blocks) + "\n" if self._blocks else fallback + "\n"
