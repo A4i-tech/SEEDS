@@ -18,6 +18,7 @@ import {
   IconHomeFilled,
   IconIdFilled,
   IconListDetailsFilled,
+  IconAdjustmentsFilled,
   IconSquareCheckFilled,
   IconWorldFilled,
 } from '@tabler/icons-react';
@@ -40,6 +41,7 @@ const destinations = [
   { to: '/create', key: 'nav.create', Icon: IconCirclePlusFilled },
   { to: '/make-accessible', key: 'nav.makeAccessible', Icon: IconAccessibleFilled },
   { to: '/localize', key: 'nav.localize', Icon: IconWorldFilled },
+  { to: '/model-config', key: 'nav.modelConfig', Icon: IconAdjustmentsFilled },
   { to: '/review', key: 'nav.review', Icon: IconSquareCheckFilled },
 ] as const;
 

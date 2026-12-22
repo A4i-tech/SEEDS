@@ -130,8 +130,8 @@ async def _validation_error_handler(
     request: Request, exc: RequestValidationError
 ) -> JSONResponse:
     request_id = _get_request_id()
-    logger.warning("RequestValidationError (request_id=%s): %s", request_id, exc.errors())
-    safe_errors = jsonable_encoder(exc.errors(), custom_encoder={Exception: str})
+    safe_errors = jsonable_encoder([{"loc": e["loc"], "type": e["type"], "msg": e["msg"]} for e in exc.errors()])
+    logger.warning("RequestValidationError (request_id=%s): %s", request_id, safe_errors)
     return JSONResponse(
         status_code=422,
         content=_error_envelope(

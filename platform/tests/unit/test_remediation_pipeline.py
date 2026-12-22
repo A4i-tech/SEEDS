@@ -228,7 +228,7 @@ async def test_run_pipeline_forwards_progress_and_returns_context(tmp_path, monk
     async def on_progress(evt):
         seen.append(evt)
 
-    out = await pipeline_mod.run_pipeline(tmp_path / "p.yaml", tmp_path / "in.txt", tmp_path, {}, on_progress=on_progress, job_id="j")
+    out = await pipeline_mod.run_pipeline(tmp_path / "p.yaml", tmp_path / "in.txt", tmp_path, {}, on_progress=on_progress, job_id="j", resolver=None)
 
     assert [e["step_name"] for e in seen] == ["ocr"]
     assert out["metadata"]["workspace"] == str(tmp_path)
@@ -248,7 +248,7 @@ async def test_run_pipeline_failure_names_step_and_run_id(tmp_path, monkeypatch)
     pipeline_mod = _patch_runner(monkeypatch, run)
 
     with pytest.raises(RuntimeError, match=r"extract.*boom.*run ID"):
-        await pipeline_mod.run_pipeline(tmp_path / "p.yaml", tmp_path / "in.txt", tmp_path, {}, job_id="j")
+        await pipeline_mod.run_pipeline(tmp_path / "p.yaml", tmp_path / "in.txt", tmp_path, {}, job_id="j", resolver=None)
 
 
 @pytest.mark.asyncio
@@ -260,7 +260,7 @@ async def test_run_pipeline_cancel_stops_run(tmp_path, monkeypatch):
         await asyncio.sleep(30)
 
     pipeline_mod = _patch_runner(monkeypatch, run)
-    task = asyncio.create_task(pipeline_mod.run_pipeline(tmp_path / "p.yaml", tmp_path / "in.txt", tmp_path, {}, job_id="j"))
+    task = asyncio.create_task(pipeline_mod.run_pipeline(tmp_path / "p.yaml", tmp_path / "in.txt", tmp_path, {}, job_id="j", resolver=None))
     await started.wait()
     task.cancel()
 
@@ -294,7 +294,7 @@ async def test_run_pipeline_times_out(tmp_path, monkeypatch):
     pipeline_mod = _patch_runner(monkeypatch, run)
 
     with pytest.raises(RuntimeError, match="timed out"):
-        await pipeline_mod.run_pipeline(tmp_path / "p.yaml", tmp_path / "in.txt", tmp_path, {}, timeout=0.2, job_id="j")
+        await pipeline_mod.run_pipeline(tmp_path / "p.yaml", tmp_path / "in.txt", tmp_path, {}, timeout=0.2, job_id="j", resolver=None)
 
 
 def test_figure_block_with_mangled_id_uses_next_unused_page_figure():

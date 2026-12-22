@@ -42,7 +42,7 @@ nh3 = "^0.3.6"
 pypdf = ">=4.0"
 langdetect = "^1.0.9"
 pycountry = ">=24.6"
-omni-ingest = "2.0.2"
+omni-ingest = { git = "https://github.com/A4i-tech/OmniIngest.git", rev = "483dc08f6a8fd89fb6cdadc6f828ba6572136a18" }
 pypdfium2 = ">=4.30"
 pillow = ">=10.0"
 python-docx = ">=1.2.0"

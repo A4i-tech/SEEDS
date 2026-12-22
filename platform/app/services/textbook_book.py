@@ -98,6 +98,7 @@ class TextbookBookService:
             job = await self._remediation.create_job(
                 tenant_id=tenant_id, file=file,
                 language=payload.language,
+                subject=payload.subject,
                 target_language=payload.target_language if payload.target_language != "" else None,
                 book_id=str(book_id),
             )

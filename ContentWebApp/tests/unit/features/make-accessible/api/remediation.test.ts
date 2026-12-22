@@ -22,6 +22,15 @@ describe('remediation api', () => {
     })
   })
 
+  it('createRemediationJob sends subject only when set', async () => {
+    vi.mocked(apiClient.postForm).mockResolvedValue({ job_id: 'job-1' })
+    await createRemediationJob(new File(['x'], 'a.pdf'), '', 'science')
+    await createRemediationJob(new File(['x'], 'b.pdf'))
+    const forms = vi.mocked(apiClient.postForm).mock.calls.map((c) => c[1] as FormData)
+    expect(forms[0].get('subject')).toBe('science')
+    expect(forms[1].has('subject')).toBe(false)
+  })
+
   it('createBook sends every file in order with title and languages and parses the ids', async () => {
     vi.mocked(apiClient.postForm).mockResolvedValue({ book_id: 'book-1', job_ids: ['j1', 'j2'] })
     const [first, second, third] = [new File(['1'], 'a.pdf'), new File(['2'], 'b.pdf'), new File(['3'], 'c.pdf')]

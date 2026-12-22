@@ -47,8 +47,8 @@ def _svc(db, blob):
     return TextbookBookService(db, blob)
 
 
-def _payload(title="Science", language="ta", target_language=""):
-    return CreateBookRequest(title=title, language=language, target_language=target_language)
+def _payload(title="Science", language="ta", target_language="", subject=None):
+    return CreateBookRequest(title=title, language=language, target_language=target_language, subject=subject)
 
 
 @pytest.fixture
@@ -93,6 +93,15 @@ async def test_create_book_keeps_the_upload_order_and_tags_each_chapter(db, repo
     assert {j.book_id for j in jobs} == {out.book_id}
     assert {j.language for j in jobs} == {"ta"}
     assert (await books.get("tenant-a", out.book_id)).job_ids == out.job_ids
+
+
+@pytest.mark.asyncio
+async def test_create_book_passes_normalized_subject_to_each_chapter(db, repo, books):
+    out = await _svc(db, _StubBlob()).create_book(
+        "tenant-a", _payload(subject="  Science "), [_StubUpload(PDF, filename=n) for n in ("a.pdf", "b.pdf")]
+    )
+    jobs = [await repo.get("tenant-a", i) for i in out.job_ids]
+    assert {j.subject for j in jobs} == {"science"}
 
 
 @pytest.mark.asyncio

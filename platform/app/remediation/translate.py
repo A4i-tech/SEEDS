@@ -6,6 +6,8 @@ import re
 import tempfile
 from pathlib import Path
 
+from omni_ingest.core.credentials import CredentialResolver
+
 from app.models.remediation_job import ARTIFACTS, AUTO_LANGUAGES, ArtifactName, artifact_filename
 from app.platform.settings import get_settings
 from app.providers.blob_storage import BlobStorageProvider
@@ -50,6 +52,7 @@ async def run_translation(
     target_language: str,
     source_language: str,
     blob_provider: BlobStorageProvider,
+    resolver: CredentialResolver | None,
 ) -> dict[str, str]:
     if not remediated_path.exists() or not remediated_path.read_bytes().strip():
         raise ValueError("Remediation produced no text to translate. Re-run remediation, then try translating again.")
@@ -73,6 +76,7 @@ async def run_translation(
             {"source_language": source, "target_language": target_language},
             timeout=TRANSLATION_TIMEOUT_SECONDS,
             job_id=job_id,
+            resolver=resolver,
         )
 
         translated_text = str((ctx_data.get("metadata") or {}).get("translated_text") or "")

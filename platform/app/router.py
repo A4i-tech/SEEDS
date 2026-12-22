@@ -29,6 +29,7 @@ from app.controllers import (
     ivr_webhook_controller,
     journey_auth_controller,
     language_controller,
+    model_config_controller,
     # Onboarding
     onboarding_controller,
     participants_controller,
@@ -81,6 +82,7 @@ api_router.include_router(audit_controller.router)
 api_router.include_router(content_aggregator_controller.router)
 api_router.include_router(device_push_controller.router)
 api_router.include_router(textbook_remediation_controller.router)
+api_router.include_router(model_config_controller.router)
 api_router.include_router(textbook_book_controller.router)
 api_router.include_router(translation_controller.router)
 api_router.include_router(onboarding_controller.router)

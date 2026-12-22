@@ -4,23 +4,25 @@ import { remediationJobDetailSchema } from '../types/remediation.types';
 
 const createJobResponseSchema = z.object({ job_id: z.string() });
 
-export async function createRemediationJob(file: File, targetLanguage = '') {
+export async function createRemediationJob(file: File, targetLanguage = '', subject = '') {
   const body = new FormData();
   body.append('file', file);
   body.append('language', 'auto');
   body.append('target_language', targetLanguage);
+  if (subject) body.append('subject', subject);
   const data = await apiClient.postForm('/textbook-remediation/jobs', body, { timeoutMs: LONG_TIMEOUT_MS });
   return createJobResponseSchema.parse(data).job_id;
 }
 
 const createBookResponseSchema = z.object({ book_id: z.string(), job_ids: z.array(z.string()) });
 
-export async function createBook(files: File[], title: string, targetLanguage = '') {
+export async function createBook(files: File[], title: string, targetLanguage = '', subject = '') {
   const body = new FormData();
   for (const file of files) body.append('files', file);
   body.append('title', title);
   body.append('language', 'auto');
   body.append('target_language', targetLanguage);
+  if (subject) body.append('subject', subject);
   const data = await apiClient.postForm('/textbook-remediation/books', body, { timeoutMs: LONG_TIMEOUT_MS });
   return createBookResponseSchema.parse(data);
 }

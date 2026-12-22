@@ -15,8 +15,8 @@ export function useRemediationUpload() {
   const languagesError = languagesState.status === 'error' ? languagesState.error.message : '';
 
   const upload = useMutation({
-    mutationFn: ({ file, targetLanguage }: { file: File; targetLanguage: string }) =>
-      createRemediationJob(file, targetLanguage),
+    mutationFn: ({ file, targetLanguage, subject }: { file: File; targetLanguage: string; subject?: string }) =>
+      createRemediationJob(file, targetLanguage, subject),
     onSuccess: (_jobId, { file }) => {
       void queryClient.invalidateQueries({ queryKey: jobKeys.all });
       notifications.show({ message: t('makeAccessible.uploaded', { name: file.name }) });
@@ -26,8 +26,8 @@ export function useRemediationUpload() {
   });
 
   const uploadBook = useMutation({
-    mutationFn: ({ files, title, targetLanguage }: { files: File[]; title: string; targetLanguage: string }) =>
-      createBook(files, title, targetLanguage),
+    mutationFn: ({ files, title, targetLanguage, subject }: { files: File[]; title: string; targetLanguage: string; subject?: string }) =>
+      createBook(files, title, targetLanguage, subject),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: jobKeys.all });
       void navigate({ to: '/jobs' });

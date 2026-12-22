@@ -14,6 +14,7 @@ const ROLES_BY_SEGMENT: Record<string, readonly Role[]> = {
   analytics: ADMIN_ROLES,
   registration: ADMIN_ROLES,
   localize: tenantAdminRoles,
+  'model-config': WITH_VOLUNTEER,
 };
 
 export function canAccess(role: Role, path: string): boolean {

@@ -124,7 +124,7 @@ async def test_run_translation_uploads_translated_artifacts(monkeypatch, tmp_pat
 
     translated = "translated heading and body"
 
-    async def fake_run_pipeline(pipeline_path, resource, workspace, params, on_progress=None, timeout=None, *, job_id):
+    async def fake_run_pipeline(pipeline_path, resource, workspace, params, on_progress=None, timeout=None, *, job_id, resolver=None):
         return {"metadata": {"translated_text": translated}}
 
     def fake_compile(markdown, out_dir, out_docx, out_tex, resource_root=None):
@@ -141,7 +141,7 @@ async def test_run_translation_uploads_translated_artifacts(monkeypatch, tmp_pat
     remediated_path = tmp_path / "remediated.md"
     remediated_path.write_bytes(b"original heading and body")
     urls = await translate_mod.run_translation(
-        "job-1", remediated_path, "hi", "en", blob
+        "job-1", remediated_path, "hi", "en", blob, None
     )
 
     assert set(urls) == {"translated_md", "translated_docx", "translated_tex", "translated_pdf"}
@@ -258,7 +258,7 @@ async def test_run_translation_maps_source_language_name_to_code(monkeypatch, tm
 
     captured_params = {}
 
-    async def fake_run_pipeline(pipeline_path, resource, workspace, params, on_progress=None, timeout=None, *, job_id):
+    async def fake_run_pipeline(pipeline_path, resource, workspace, params, on_progress=None, timeout=None, *, job_id, resolver=None):
         captured_params["params"] = params
         return {"metadata": {"translated_text": "x"}}
 
@@ -268,23 +268,23 @@ async def test_run_translation_maps_source_language_name_to_code(monkeypatch, tm
     md = tmp_path / "r.md"
     md.write_bytes(b"hi")
 
-    await translate_mod.run_translation("job-1", md, "kn", "Hindi", _StubBlob())
+    await translate_mod.run_translation("job-1", md, "kn", "Hindi", _StubBlob(), None)
     params = captured_params["params"]
     assert params["source_language"] == "hi"
 
-    await translate_mod.run_translation("job-1", md, "kn", "auto", _StubBlob())
+    await translate_mod.run_translation("job-1", md, "kn", "auto", _StubBlob(), None)
     params = captured_params["params"]
     assert params["source_language"] == "auto"
 
     with pytest.raises(ValueError, match="not supported for translation"):
-        await translate_mod.run_translation("job-1", md, "kn", "Klingon", _StubBlob())
+        await translate_mod.run_translation("job-1", md, "kn", "Klingon", _StubBlob(), None)
 
 
 @pytest.mark.asyncio
 async def test_run_translation_raises_clear_error_when_no_text(monkeypatch, tmp_path):
     import app.remediation.translate as translate_mod
 
-    async def fake_run_pipeline(pipeline_path, resource, workspace, params, on_progress=None, timeout=None, *, job_id):
+    async def fake_run_pipeline(pipeline_path, resource, workspace, params, on_progress=None, timeout=None, *, job_id, resolver=None):
         return {"metadata": {"translated_text": None}}
 
     monkeypatch.setattr(translate_mod, "run_pipeline", fake_run_pipeline)
@@ -294,9 +294,9 @@ async def test_run_translation_raises_clear_error_when_no_text(monkeypatch, tmp_
     md.write_bytes(b"# text")
 
     with pytest.raises(ValueError, match="no text to translate"):
-        await translate_mod.run_translation("job-1", blank, "hi", "en", _StubBlob())
+        await translate_mod.run_translation("job-1", blank, "hi", "en", _StubBlob(), None)
     with pytest.raises(RuntimeError, match="no extractable text"):
-        await translate_mod.run_translation("job-1", md, "hi", "en", _StubBlob())
+        await translate_mod.run_translation("job-1", md, "hi", "en", _StubBlob(), None)
 
 
 @pytest.mark.asyncio

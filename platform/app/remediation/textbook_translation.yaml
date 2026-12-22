@@ -18,6 +18,7 @@ steps:
   - agent: translate
     description: "Translate the remediated Markdown into the target language"
     config:
+      task: translation
       src: ${if .config.source_language == "auto" then null else .config.source_language end}
       dst: ${.config.target_language}
       input: ".items[0].text"

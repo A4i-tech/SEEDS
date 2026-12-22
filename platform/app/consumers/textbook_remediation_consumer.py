@@ -35,10 +35,12 @@ from app.remediation.detect_language import (
     detect_language,
     normalize_language_name,
 )
+from app.remediation.model_resolver import ConfigResolver
 from app.remediation.render import render_remediation
 from app.remediation.run_pipeline import omni_settings, run_pipeline
 from app.remediation.translate import run_translation
 from app.repositories.textbook_remediation_repository import TextbookRemediationRepository
+from app.services.model_config_service import ModelConfigService
 
 logger = logging.getLogger(__name__)
 
@@ -72,7 +74,7 @@ def _step_model(steps: list[dict[str, object]], path: str, parameters: dict[str,
     return None
 
 
-def _resolve_models(job: RemediationJob) -> JobModels:
+def _resolve_models(job: RemediationJob, resolver: ConfigResolver | None) -> JobModels:
     settings = get_settings()
     ocr = os.environ.get("MISTRAL_OCR_MODEL") or settings.mistral_ocr_model or None
     pipeline = yaml.safe_load(PIPELINE_PATH.read_text(encoding="utf-8"))
@@ -82,7 +84,8 @@ def _resolve_models(job: RemediationJob) -> JobModels:
     alt_text = _step_model(steps, ".metadata.accessibility", parameters)
     block_tree = _step_model(steps, ".metadata.remediation", parameters)
     translation = omni_settings.default_translation_model if job.target_language else None
-    return JobModels(ocr=ocr, verify=verify, block_tree=block_tree, alt_text=alt_text, translation=translation)
+    models = JobModels(ocr=ocr, verify=verify, block_tree=block_tree, alt_text=alt_text, translation=translation)
+    return resolver.apply_to(models) if resolver else models
 
 
 REQUIRED_ARTIFACTS: tuple[ArtifactName, ...] = (
@@ -218,13 +221,14 @@ async def _translate_if_requested(
     service: TextbookRemediationRepository,
     blob_provider: BlobStorageProvider,
     out: Path,
+    resolver: ConfigResolver | None,
 ) -> str | None:
     if not job.target_language:
         return None
     remediated_path = out / artifact_filename(ArtifactName.REMEDIATED)
     try:
         translated_urls = await run_translation(
-            job.job_id, remediated_path, job.target_language, job.language, blob_provider
+            job.job_id, remediated_path, job.target_language, job.language, blob_provider, resolver
         )
         if not translated_urls:
             raise RuntimeError("Translation produced no downloadable file.")
@@ -241,7 +245,10 @@ async def _translate_if_requested(
 
 
 async def _process_job(
-    job: RemediationJob, service: TextbookRemediationRepository, blob_provider: BlobStorageProvider
+    job: RemediationJob,
+    service: TextbookRemediationRepository,
+    blob_provider: BlobStorageProvider,
+    model_configs: ModelConfigService,
 ) -> None:
     def make_progress_handler(stage: JobStage) -> Callable[[dict[str, object]], Awaitable[None]]:
         async def _handler(evt: dict[str, object]) -> None:
@@ -281,7 +288,8 @@ async def _process_job(
         )
         progress_msg = f"Remediating in {pipeline_lang}..." if not is_auto else "Remediating textbook..."
         await service.update_progress(job.job_id, JobProgress(stage=JobStage.OCR, message=progress_msg))
-        await service.update_models(job.job_id, _resolve_models(job))
+        resolver = await model_configs.resolver_for(job.tenant_id, job.language, job.subject)
+        await service.update_models(job.job_id, _resolve_models(job, resolver))
 
         docx_path = out / artifact_filename(ArtifactName.DOCX)
 
@@ -291,6 +299,7 @@ async def _process_job(
             on_progress=make_progress_handler(JobStage.OCR),
             timeout=JOB_TIMEOUT_SECONDS,
             job_id=str(job.job_id),
+            resolver=resolver,
         )
         await service.set_stage(job.job_id, JobStage.REVIEW)
 
@@ -334,7 +343,7 @@ async def _process_job(
         await service.update_metrics(job.job_id, metrics)
         await service.set_stage(job.job_id, JobStage.DOCX)
 
-        translation_error = await _translate_if_requested(job, service, blob_provider, out)
+        translation_error = await _translate_if_requested(job, service, blob_provider, out, resolver)
 
     await service.update_progress(job.job_id, JobProgress())
     error = " ".join(filter(None, (language_warning, translation_error))) or None
@@ -346,6 +355,7 @@ class TextbookRemediationConsumer(BaseConsumer):
 
     def __init__(self, db: AsyncDatabase) -> None:
         self._service = TextbookRemediationRepository(db)
+        self._model_configs = ModelConfigService(db)
         self._blob_provider: BlobStorageProvider | None = None
 
     async def _run_loop(self) -> None:
@@ -372,7 +382,7 @@ class TextbookRemediationConsumer(BaseConsumer):
             raise PermanentError("BlobStorageProvider unavailable")
         try:
             await asyncio.wait_for(
-                _process_job(job, self._service, self._blob_provider), timeout=JOB_TIMEOUT_SECONDS
+                _process_job(job, self._service, self._blob_provider, self._model_configs), timeout=JOB_TIMEOUT_SECONDS
             )
         except TimeoutError as exc:
             raise PermanentError(f"Remediation timed out after {JOB_TIMEOUT_SECONDS // 3600} hours. Upload a smaller PDF or try again.") from exc

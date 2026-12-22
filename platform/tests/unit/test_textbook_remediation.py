@@ -690,7 +690,7 @@ def test_resolve_models_falls_back_to_omni_default_when_block_tree_step_has_no_m
     job = RemediationJob(
         job_id="j", tenant_id="t", source_name="book.pdf", source_url="u", language="kn", status="running", stage="ocr",
     )
-    models = _resolve_models(job)
+    models = _resolve_models(job, None)
     assert models.verify == "azure-responses:gpt-4.1-mini"
     assert models.alt_text == "azure-responses:gpt-4.1-mini"
     assert models.block_tree == "omni-default"
@@ -704,7 +704,7 @@ def test_resolve_models_reads_block_tree_model_when_step_declares_it(monkeypatch
     job = RemediationJob(
         job_id="j", tenant_id="t", source_name="book.pdf", source_url="u", language="kn", status="running", stage="ocr",
     )
-    models = _resolve_models(job)
+    models = _resolve_models(job, None)
     assert models.block_tree == "azure-responses:gpt-4.1-mini"
 
 
@@ -715,7 +715,7 @@ def test_resolve_models_sets_translation_when_target_language_requested(monkeypa
         job_id="j", tenant_id="t", source_name="book.pdf", source_url="u", language="kn", status="running", stage="ocr",
         target_language="hi",
     )
-    models = _resolve_models(job)
+    models = _resolve_models(job, None)
     assert models.translation == "azure"
 
 
@@ -944,3 +944,4 @@ async def test_assign_allows_reassign_with_force(mock_db):
     await TextbookRemediationService(mock_db, _StubBlob()).assign_job("tenant-a", job.job_id, vid1)
     updated = await TextbookRemediationService(mock_db, _StubBlob()).assign_job("tenant-a", job.job_id, vid2, force=True)
     assert updated.assigned_to == vid2
+

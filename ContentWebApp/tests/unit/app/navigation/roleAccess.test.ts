@@ -28,6 +28,8 @@ describe('canAccess', () => {
     ['textbook_remediation_volunteer', '/library', false],
     ['textbook_remediation_volunteer', '/create', false],
     ['textbook_remediation_volunteer', '/registration', false],
+    ['textbook_remediation_volunteer', '/model-config', true],
+    ['content_creator', '/model-config', true],
     ['textbook_remediation_volunteer', '/account/profile', false],
     ['', '/library', false],
     ['', '/home', true],

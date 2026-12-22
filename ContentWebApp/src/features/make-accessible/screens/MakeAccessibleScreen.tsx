@@ -45,6 +45,7 @@ function UploadForm() {
   const [titleTouched, setTitleTouched] = useState(false);
   const [selectionError, setSelectionError] = useState('');
   const [targetLanguage, setTargetLanguage] = useState('');
+  const [subject, setSubject] = useState('');
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const browseRef = useRef<HTMLButtonElement>(null);
@@ -112,7 +113,7 @@ function UploadForm() {
   const handleUpload = async () => {
     if (!file) return;
     try {
-      await upload({ file, targetLanguage });
+      await upload({ file, targetLanguage, subject: subject.trim() });
     } catch {
       return;
     }
@@ -124,7 +125,7 @@ function UploadForm() {
     if (titleBlank) return;
     const count = items.length;
     uploadBook(
-      { files: bookFiles, title: title.trim(), targetLanguage },
+      { files: bookFiles, title: title.trim(), targetLanguage, subject: subject.trim() },
       {
         onSuccess: () => {
           clearBook();
@@ -219,6 +220,13 @@ function UploadForm() {
       )}
 
       <Group gap="md" align="flex-end">
+        <TextInput
+          aria-label={t('makeAccessible.subject')}
+          placeholder={t('makeAccessible.subject')}
+          maxLength={100}
+          value={subject}
+          onChange={(e) => setSubject(e.currentTarget.value)}
+        />
         <Select
           aria-label={t('makeAccessible.targetLanguage')}
           placeholder={t('makeAccessible.noTranslation')}

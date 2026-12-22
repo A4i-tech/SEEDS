@@ -16,6 +16,7 @@ class RemediationJobResponse(BaseModel):
     job_id: str
     source_name: str
     language: str
+    subject: str | None
     detected_language: str | None
     status: JobStatus
     stage: JobStage | None
