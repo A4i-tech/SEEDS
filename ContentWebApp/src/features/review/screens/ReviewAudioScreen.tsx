@@ -38,7 +38,7 @@ export function ReviewAudioScreen() {
           <Paper p="lg" radius="md">
             <Stack gap="xs">
               <Text variant="label">{t('review.script')}</Text>
-              <ScrollArea.Autosize mah="40vh" role="document" aria-label={t('review.script')} aria-readonly="true">
+              <ScrollArea.Autosize mah="40vh" role="document" aria-label={t('review.script')}>
                 <Text className={classes.script}>{state.data.content.description}</Text>
               </ScrollArea.Autosize>
               <Text size="sm" c="dimmed">

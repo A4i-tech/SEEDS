@@ -9,7 +9,7 @@ import { maskRaw, unmaskRaw } from '@features/review/utils/rawTokens'
 function roundTrip(markdown: string) {
   const { text, tokens } = maskRaw(markdown)
   const editor = new Editor({
-    extensions: [StarterKit.configure({ underline: false, link: false }), Markdown, TableKit],
+    extensions: [StarterKit.configure({ underline: false }), Markdown, TableKit],
     content: text,
     contentType: 'markdown',
   })
@@ -46,5 +46,13 @@ describe('tables through the editor', () => {
   it('keeps inline math inside a cell', () => {
     const md = '| A | B |\n| --- | --- |\n| $x^2$ | 10^3 |'
     expect(grid(roundTrip(md))[1]).toEqual(['$x^2$', '10^3'])
+  })
+})
+
+describe('markdown through the editor', () => {
+  it('keeps a link and literal < & characters', () => {
+    const out = roundTrip('See [NCERT](https://ncert.nic.in/) and a < b & c')
+    expect(out).toContain('[NCERT](https://ncert.nic.in/)')
+    expect(out).toContain('a < b & c')
   })
 })
