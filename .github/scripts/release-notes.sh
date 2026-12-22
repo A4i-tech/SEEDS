@@ -6,7 +6,7 @@ repo="${GITHUB_REPOSITORY:?}"
 case "${1:?}" in
   version)
     ym=$(date +%Y.%m)
-    last=$(git tag --list "v${ym}.*" | sed "s/^v${ym}\.//; s/-.*//" | sort -n | tail -1)
+    last=$(gh pr list -R "$repo" --base a4i/main --state merged --search "Release in:title" --limit 100 --json title --jq '.[].title' | sed -nE "s/^Release ${ym}\.([0-9]+)\$/\1/p" | sort -n | tail -1)
     printf '%s.%02d\n' "$ym" $((10#${last:-0} + 1))
     ;;
   notes)
@@ -22,7 +22,7 @@ case "${1:?}" in
                 closingIssuesReferences(first: 10) { nodes { url } }
               }
             }
-          }' --jq '.data.repository.pullRequest.closingIssuesReferences.nodes[].url'
+          }' --jq '.data.repository.pullRequest.closingIssuesReferences.nodes[].url' 2>/dev/null | grep '^https://' || true
       done | sort -u
     )
     echo "## Release $version"
