@@ -40,7 +40,7 @@ class _Unsupported(Exception):
 class _Parser:
     def __init__(self, latex: str) -> None:
         self._tokens = [
-            f"\\{match.group(1) or match.group(2)}" if match.group(1) or match.group(2) else match.group(0)
+            f"\\{command}" if (command := match.group(1) or match.group(2)) else match.group(0)
             for match in _TOKEN.finditer(latex)
         ]
         self._at = 0
@@ -128,16 +128,18 @@ def _rows(latex: str) -> list[str] | None:
     return rows if rows and not any(_LIST_MARKER.match(row) for row in rows) else None
 
 
+def _display(match: re.Match[str]) -> str:
+    rows = _rows(match.group(1))
+    return "\n\n".join(rows) if rows else match.group(0)
+
+
+def _inline(match: re.Match[str]) -> str:
+    rows = _rows(match.group(1))
+    return rows[0] if rows and len(rows) == 1 else match.group(0)
+
+
 def simplify_math(text: str) -> str:
-    def display(match: re.Match[str]) -> str:
-        rows = _rows(match.group(1))
-        return "\n\n".join(rows) if rows else match.group(0)
-
-    def inline(match: re.Match[str]) -> str:
-        rows = _rows(match.group(1))
-        return rows[0] if rows and len(rows) == 1 else match.group(0)
-
-    return _INLINE.sub(inline, _DISPLAY.sub(display, text))
+    return _INLINE.sub(_inline, _DISPLAY.sub(_display, text))
 
 
 class SimplifyMathAgent(Step):

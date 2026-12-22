@@ -4,7 +4,9 @@ import json
 import re
 from pathlib import Path
 
+import jq
 import pytest
+import yaml
 
 pytest.importorskip("omni_ingest")
 
@@ -511,11 +513,23 @@ def test_yaml_builds_a_pipeline_with_all_steps_registered():
     assert [type(step) for step in runner.steps] == [get_step_class(name) for name in names]
 
 
-def _decide_assertions():
-    import yaml
+def _png(size):
+    import io
 
+    from PIL import Image
+
+    out = io.BytesIO()
+    Image.new("RGB", size, "white").save(out, "PNG")
+    return out.getvalue()
+
+
+def _step(description_prefix):
     steps = yaml.safe_load((Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation.yaml").read_text())["steps"]
-    return next(s for s in steps if s.get("description", "").startswith("Decide for every block"))["config"]["assertions"]
+    return next(s for s in steps if s.get("description", "").startswith(description_prefix))
+
+
+def _decide_assertions():
+    return _step("Decide for every block")["config"]["assertions"]
 
 
 def _decide_assertion():
@@ -523,10 +537,7 @@ def _decide_assertion():
 
 
 def test_decide_prompt_keeps_a_chapter_word_that_is_its_own_block():
-    import yaml
-
-    steps = yaml.safe_load((Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation.yaml").read_text())["steps"]
-    prompt = next(s for s in steps if s.get("description", "").startswith("Decide for every block"))["config"]["prompt"]
+    prompt = _step("Decide for every block")["config"]["prompt"]
 
     assert "even when the word and the number are\nseparate blocks" in prompt
 
@@ -551,25 +562,12 @@ _PAGE_BLOCKS = {
     ],
 )
 def test_decide_assertion_never_lets_a_figure_be_dropped(drops, valid):
-    import jq
-
-    output = [{"id": i, "action": drops.get(i, "keep"), "reason": "", "label_of": "", "labels": [], "colour_use": "none", "colour_hint": ""} for i in ("b1", "b2", "b3")]
+    output = [{"id": i, "action": drops.get(i, "keep"), "reason": "", "label_of": "", "colour_use": "none", "colour_hint": ""} for i in ("b1", "b2", "b3")]
     assert jq.compile(_decide_assertion(), args={"item": _PAGE_BLOCKS}).input_value(output).first() is valid
 
 
-def test_decide_assertion_rejects_dropping_a_figure_the_ocr_returned():
-    import jq
-
-    blocks = _PAGE_BLOCKS
-    output = [{"id": i, "action": "drop" if i == "b1" else "keep", "reason": "", "label_of": "", "labels": [], "colour_use": "none", "colour_hint": ""} for i in ("b1", "b2", "b3")]
-    assert jq.compile(_decide_assertion(), args={"item": blocks}).input_value(output).first() is False
-
-
 def _list_label_step():
-    import yaml
-
-    steps = yaml.safe_load((Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation.yaml").read_text())["steps"]
-    return next(step["config"] for step in steps if step.get("description") == "Read the printed label of every list item from the page image")
+    return _step("Read the printed label of every list item from the page image")["config"]
 
 
 _LIST_PAGE = {"metadata": {"blocks": [{"id": "b1", "type": "figure"}, {"id": "b2", "type": "paragraph"}, {"id": "b3", "type": "list", "items": ["one", "two"]}, {"id": "b4", "type": "list", "items": ["three"]}]}}
@@ -587,16 +585,12 @@ _LIST_PAGE = {"metadata": {"blocks": [{"id": "b1", "type": "figure"}, {"id": "b2
     ],
 )
 def test_list_label_assertion_accepts_exactly_one_label_per_list_item(ids, valid):
-    import jq
-
     answer = [{"id": item_id, "label": "•"} for item_id in ids]
     expr = _list_label_step()["assertions"][0]["expr"]
     assert jq.compile(expr, args={"item": _LIST_PAGE}).input_value(answer).first() is valid
 
 
 def test_list_label_step_falls_back_to_the_ocr_numbering_with_bullets_as_empty_labels():
-    import jq
-
     page = {"metadata": {"blocks": [{"id": "b1", "type": "paragraph"}, {"id": "b2", "type": "list", "markers": ["2.", "-", "(a)"], "items": ["x", "y", "z"]}]}}
     result = jq.compile(_list_label_step()["on_error"]).input_value(page).first()
 
@@ -604,8 +598,6 @@ def test_list_label_step_falls_back_to_the_ocr_numbering_with_bullets_as_empty_l
 
 
 def test_list_label_step_asks_about_every_item_of_the_pages_that_have_a_list():
-    import jq
-
     pages = {"items": [{"id": "p1", "metadata": {"blocks": [{"type": "paragraph"}]}}, {"id": "p2", "metadata": {"blocks": [{"id": "b1", "type": "list", "items": ["one", "two"]}]}}]}
     selected = jq.compile(_list_label_step()["foreach"]).input_value(pages).all()
 
@@ -654,11 +646,7 @@ def test_simplify_math_leaves_what_it_cannot_write_plainly_and_prices_alone(text
 
 
 def _flag_colour(alt_text, review_reason=""):
-    import jq
-    import yaml
-
-    steps = yaml.safe_load((Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation.yaml").read_text())["steps"]
-    transform = next(s for s in steps if s.get("description", "").startswith("Flag an alt text that names a colour"))["config"]["value"]
+    transform = _step("Flag an alt text that names a colour")["config"]["value"]
     doc = {"items": [{"metadata": {"kind": "image", "accessibility": {"alt_text": alt_text, "review_needed": False, "review_reason": review_reason}}}]}
     return jq.compile(transform).input_value(doc).first()["items"][0]["metadata"]["accessibility"]
 
@@ -682,11 +670,7 @@ def test_an_alt_text_without_a_colour_word_or_with_one_printed_in_the_figure_is_
 
 
 def _flag_suggestions(blocks, proposals):
-    import jq
-    import yaml
-
-    steps = yaml.safe_load((Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation.yaml").read_text())["steps"]
-    transform = next(s for s in steps if s.get("description", "").startswith("Flag a block with the correction"))["config"]["value"]
+    transform = _step("Flag a block with the correction")["config"]["value"]
     doc = {"items": [{"metadata": {"proposals": proposals, "remediation": {"blocks": blocks}}}]}
     return jq.compile(transform).input_value(doc).first()["items"][0]["metadata"]["remediation"]["blocks"]
 
@@ -762,11 +746,7 @@ def test_a_table_with_a_header_and_no_rows_renders_its_header(tmp_path):
 
 
 def test_alt_text_step_selects_only_figures_without_decoded_alt_text():
-    import jq
-    import yaml
-
-    steps = yaml.safe_load((Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation.yaml").read_text())["steps"]
-    foreach = next(s for s in steps if s.get("description", "").startswith("Write alt text"))["config"]["foreach"]
+    foreach = _step("Write alt text")["config"]["foreach"]
     doc = {
         "metadata": {"book": {"language": "English"}},
         "items": [
@@ -778,15 +758,10 @@ def test_alt_text_step_selects_only_figures_without_decoded_alt_text():
 
 
 def _alt_text_assertions():
-    import yaml
-
-    steps = yaml.safe_load((Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation.yaml").read_text())["steps"]
-    return next(s for s in steps if s.get("description", "").startswith("Write alt text"))["config"]["assertions"]
+    return _step("Write alt text")["config"]["assertions"]
 
 
 def _alt_text_is_accepted(alt_text):
-    import jq
-
     output = {"alt_text": alt_text, "review_needed": False, "review_reason": ""}
     return all(jq.compile(a["expr"]).input_value(output).first() for a in _alt_text_assertions())
 
@@ -810,19 +785,6 @@ def test_alt_text_assertion_rejects_looks_like_wording(alt_text):
 def test_alt_text_assertion_accepts_a_plain_description():
     assert _alt_text_is_accepted("A hand with five fingers spread flat on the edge of a table. The thumb is on the left.")
     assert _alt_text_is_accepted("A scale marked from 0 to 15 cm. Each division is 1 cm.")
-
-
-_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
-
-
-def _png(size):
-    import io
-
-    from PIL import Image
-
-    out = io.BytesIO()
-    Image.new("RGB", size, "white").save(out, "PNG")
-    return out.getvalue()
 
 
 def _figure_markdown(tmp_path, label, alt, size=(64, 64)):
@@ -904,11 +866,7 @@ def test_render_list_escapes_item_text_that_starts_like_a_list_marker(tmp_path):
 
 
 def test_a_page_whose_decision_failed_gets_every_block_flagged_and_other_pages_are_untouched():
-    import jq
-    import yaml
-
-    steps = yaml.safe_load((Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation.yaml").read_text())["steps"]
-    value = next(s for s in steps if s.get("description", "").startswith("Flag every block"))["config"]["value"]
+    value = _step("Flag every block")["config"]["value"]
     decided = {"id": "p1", "metadata": {"blocks": [{"id": "b1"}], "decisions": [{"id": "b1", "action": "keep"}]}}
     failed = {"id": "p2", "metadata": {"blocks": [{"id": "b1"}, {"id": "b2"}], "decisions": None}}
 

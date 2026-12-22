@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import re
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -98,9 +99,6 @@ def test_markdown_to_format_passes_standalone_and_resource_path(monkeypatch, tmp
     ],
 )
 def test_markdown_to_format_keeps_the_alt_text_in_the_word_file(tmp_path, line, alt_text):
-    import re
-    import zipfile
-
     from PIL import Image
 
     (tmp_path / "images").mkdir()
@@ -112,9 +110,6 @@ def test_markdown_to_format_keeps_the_alt_text_in_the_word_file(tmp_path, line, 
 
 
 def test_markdown_to_format_keeps_a_qr_link_as_a_working_link_in_the_word_file(tmp_path):
-    import re
-    import zipfile
-
     out = tmp_path / "out.docx"
     render.markdown_to_format("[Scan for more](http://epathshala.nic.in/QR/?id=0680CH19)", "docx", out)
     archive = zipfile.ZipFile(out)
@@ -149,8 +144,6 @@ def test_add_page_numbers_leaves_the_body_unchanged(tmp_path):
 
 
 def test_add_page_numbers_fails_when_there_is_no_section_to_hold_the_footer(tmp_path):
-    import zipfile
-
     path = _plain_docx(tmp_path)
     with zipfile.ZipFile(path) as source:
         parts = {name: source.read(name) for name in source.namelist()}

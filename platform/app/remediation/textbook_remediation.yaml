@@ -53,7 +53,7 @@ steps:
       value: "."
 
   - agent: simplify_math
-    description: "Write each formula in the OCR text as plain text, one line per row, when it needs no typesetting"
+    description: "Rewrite each $..$ or $$..$$ formula built only from fractions, powers, subscripts, roots, Greek letters, common operators and aligned rows as plain text, one line per row, and leave any other formula as it is"
 
   - agent: recover_figures
     description: "Add figures that are in the PDF and that the OCR did not return, with a marker at the end of the page"
@@ -363,7 +363,7 @@ steps:
         person that the image does not show. Never say a part is labeled, or quote a label,
         unless the label is printed in the image and you can read it.
 
-        part of it is unreadable, set review_needed with a short review_reason, and describe
+        When you cannot tell what the figure shows, or part of it is unreadable, set review_needed with a short review_reason, and describe
         only what you can tell. The printed label tells you what the figure is. Do not
         repeat it in alt_text. Write alt_text in the language of the book.
         Name an object, person, place or species only when its name is printed in the figure or
