@@ -495,9 +495,11 @@ def test_yaml_builds_a_pipeline_with_all_steps_registered():
         "extract",
         "extract",
         "extract",
+        "extract",
         "transform",
         "transform",
         "build_page",
+        "transform",
         "decode_codes",
         "extract",
         "transform",
@@ -677,6 +679,71 @@ def test_the_colour_flag_is_added_to_an_existing_review_reason():
 def test_an_alt_text_without_a_colour_word_or_with_one_printed_in_the_figure_is_not_flagged():
     assert _flag_colour("A line labelled A.")["review_needed"] is False
     assert _flag_colour('A key with the printed label "Red area" beside it.')["review_needed"] is False
+
+
+def _flag_suggestions(blocks, proposals):
+    import jq
+    import yaml
+
+    steps = yaml.safe_load((Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation.yaml").read_text())["steps"]
+    transform = next(s for s in steps if s.get("description", "").startswith("Flag a block with the correction"))["config"]["value"]
+    doc = {"items": [{"metadata": {"proposals": proposals, "remediation": {"blocks": blocks}}}]}
+    return jq.compile(transform).input_value(doc).first()["items"][0]["metadata"]["remediation"]["blocks"]
+
+
+def _block(block_id, text="", items=(), reason=""):
+    return {"id": block_id, "type": "paragraph", "text": text, "items": list(items), "review_needed": False, "review_reason": reason}
+
+
+def _proposal(found, replacement, block_id="b1", confidence="high", print_reading=None):
+    return {
+        "block_id": block_id,
+        "found": found,
+        "replacement": replacement,
+        "reason": "x",
+        "print_reading": replacement if print_reading is None else print_reading,
+        "misread_kind": "letter_or_sign",
+        "confidence": confidence,
+    }
+
+
+_BOOK = [_block("b1", "एक प्रकार को रूलर और दूरी 100 cm"), _block("b2", "परकार से परकार बनाइए। The end.")]
+
+
+def test_a_suggestion_whose_new_word_is_seen_twice_elsewhere_flags_the_block_and_keeps_its_text():
+    blocks = _flag_suggestions(_BOOK, [_proposal("प्रकार को", "परकार को")])
+
+    assert blocks[0]["review_needed"] is True
+    assert blocks[0]["review_reason"] == "OCR may differ from the print: प्रकार को -> परकार को"
+    assert blocks[0]["text"] == _BOOK[0]["text"]
+    assert blocks[1] == _BOOK[1]
+
+
+def test_a_suggestion_is_added_to_an_existing_review_reason_and_found_in_a_list_item():
+    blocks = _flag_suggestions(
+        [{**_block("b1", "", ["a perimeter is sum"], "check"), "type": "list"}, _block("b2", "is the sum is the sum")],
+        [_proposal("is sum", "is the sum")],
+    )
+
+    assert blocks[0]["review_reason"] == "check; OCR may differ from the print: is sum -> is the sum"
+
+
+@pytest.mark.parametrize(
+    "proposal",
+    [
+        _proposal("दूरी", "दरू ी"),
+        _proposal("दूरी", "दू\u200dरी"),
+        _proposal("100 cm", "1000 cm"),
+        _proposal("The end.", "The end"),
+        _proposal("Plants", "Plant", block_id="b2"),
+        _proposal("प्रकार को", "परकार को", confidence="low"),
+        _proposal("प्रकार को", "परकार को", print_reading="प्रकार को"),
+        _proposal("प्रकार को", "प्रकार को"),
+        _proposal("रूलर", "रूलरें"),
+    ],
+)
+def test_a_suggestion_that_is_only_spacing_punctuation_digits_unseen_or_unverified_is_ignored(proposal):
+    assert _flag_suggestions(_BOOK, [proposal]) == _BOOK
 
 
 def test_md_table_keeps_a_cell_beyond_the_header_width():
