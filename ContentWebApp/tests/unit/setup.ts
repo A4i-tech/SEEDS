@@ -33,5 +33,7 @@ Object.defineProperty(document, 'fonts', {
   configurable: true,
 })
 window.HTMLElement.prototype.scrollIntoView = vi.fn()
+Range.prototype.getClientRects = () => Object.assign([], { item: () => null }) as unknown as DOMRectList
+Range.prototype.getBoundingClientRect = () => ({ top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 }) as DOMRect
 
 window.__ENV__ = { REACT_APP_API_BASE_URL: 'http://localhost:4000' };

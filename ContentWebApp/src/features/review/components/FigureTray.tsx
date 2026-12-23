@@ -1,8 +1,9 @@
 import { Button, Group, Paper, Stack, Text } from '@mantine/core';
 import { useTranslation } from 'react-i18next';
 import type { Diagram } from '../api/review';
-import { figureMarkdown } from '../utils/remediationFigures';
+import { diagramMarkdown, usesImage } from '../utils/remediationFigures';
 import { FigureImage } from './FigureBlock';
+import type { InsertMarkdown } from './MarkdownEditor';
 
 export function FigureTray({
   jobId,
@@ -15,15 +16,15 @@ export function FigureTray({
   page: number;
   markdown: string;
   figures: Diagram[];
-  onInsert: (markdown: string) => void;
+  onInsert?: InsertMarkdown;
 }) {
   const { t } = useTranslation();
-  const missing = figures.filter((figure) => figure.page === page && !markdown.includes(`](images/${figure.image_name}`));
+  const missing = figures.filter((figure) => figure.page === page && figure.image_name && !usesImage(markdown, figure.image_name));
   return missing.length > 0 && (
     <Stack gap="xs">
       <Text variant="label">{t('review.blocks.missingFigures')}</Text>
       {missing.map((figure) => (
-        <Paper key={figure.image_name} withBorder p="sm" radius="md">
+        <Paper key={figure.id} withBorder p="sm" radius="md">
           <Group wrap="nowrap" gap="md" align="flex-start">
             <FigureImage jobId={jobId} imageName={figure.image_name} alt={figure.alt_text} />
             <Stack gap="xs" flex={1}>
@@ -31,7 +32,8 @@ export function FigureTray({
               <Button
                 variant="default"
                 size="compact-sm"
-                onClick={() => onInsert(figureMarkdown(figure.image_name, { alt: figure.alt_text, label: '' }))}
+                disabled={!onInsert}
+                onClick={() => onInsert?.(diagramMarkdown(figure))}
               >
                 {t('review.blocks.addToPage')}
               </Button>

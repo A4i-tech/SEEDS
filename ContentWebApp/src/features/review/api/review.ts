@@ -25,36 +25,6 @@ export function getRemediationImage(jobId: string, imageName: string): Promise<B
   );
 }
 
-const imageUploadResponseSchema = z.object({ image_name: z.string() });
-
-function cropForm(blob: Blob): FormData {
-  const body = new FormData();
-  body.append('file', blob, 'crop.jpg');
-  return body;
-}
-
-export async function uploadFigure(jobId: string, page: number, blob: Blob): Promise<string> {
-  const body = cropForm(blob);
-  body.append('page', String(page));
-  const data = await apiClient.postForm(
-    `/textbook-remediation/jobs/${encodeURIComponent(jobId)}/images`,
-    body,
-    { timeoutMs: LONG_TIMEOUT_MS },
-  );
-  return imageUploadResponseSchema.parse(data).image_name;
-}
-
-const ocrRegionResponseSchema = z.object({ markdown: z.string() });
-
-export async function readRegion(jobId: string, blob: Blob): Promise<string> {
-  const data = await apiClient.postForm(
-    `/textbook-remediation/jobs/${encodeURIComponent(jobId)}/ocr-region`,
-    cropForm(blob),
-    { timeoutMs: LONG_TIMEOUT_MS },
-  );
-  return ocrRegionResponseSchema.parse(data).markdown;
-}
-
 export function getSourcePage(jobId: string, pageNum: number): Promise<Blob> {
   return apiClient.getBlob(
     `/textbook-remediation/jobs/${encodeURIComponent(jobId)}/pages/${encodeURIComponent(pageNum)}`,
@@ -100,6 +70,7 @@ const reviewSummarySchema = z.object({
   diagrams: z.array(diagramSchema),
   tables: z.array(z.record(z.string(), z.unknown())),
   flagged_items: z.array(flaggedItemSchema),
+  incomplete: z.boolean(),
 });
 
 export async function getReviewSummary(jobId: string) {

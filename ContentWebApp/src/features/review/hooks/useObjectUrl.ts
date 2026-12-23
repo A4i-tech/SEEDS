@@ -6,7 +6,10 @@ export function useObjectUrl(blob: Blob | undefined) {
     if (!blob) return undefined;
     const next = URL.createObjectURL(blob);
     setUrl(next);
-    return () => URL.revokeObjectURL(next);
+    return () => {
+      URL.revokeObjectURL(next);
+      setUrl('');
+    };
   }, [blob]);
   return url;
 }

@@ -1,4 +1,4 @@
-import { Button, Group, Image, Paper, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import { Button, Group, Image, Loader, Paper, Stack, Text, Textarea, TextInput } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toApiState } from '@shared/utils/apiState';
@@ -14,7 +14,7 @@ export function FigureImage({ jobId, imageName, alt }: { jobId: string; imageNam
   const url = useObjectUrl(image.data);
   const imageState = toApiState(image);
   if (imageState.status === 'error') return <Text c="red" role="alert">{imageState.error.message}</Text>;
-  if (!url) return <></>;
+  if (!url) return <Loader size="sm" />;
   return <Image src={url} alt={alt} radius="sm" maw={360} />;
 }
 
@@ -32,26 +32,23 @@ export function FigureBlock({
   onRemove: () => void;
 }) {
   const { t } = useTranslation();
-  const commit = (next: Partial<Figure>) => {
-    const merged = { ...figure, ...next };
-    if (merged.alt !== figure.alt || merged.label !== figure.label) onChange(merged);
-  };
   return (
     <Paper withBorder p="sm" radius="md">
-      <Stack gap="xs" key={`${figure.alt}\n${figure.label}`}>
+      <Stack gap="xs">
         <Group justify="flex-end">
           <Button variant="subtle" size="compact-sm" onClick={onRemove}>
             {t('review.blocks.remove')}
           </Button>
         </Group>
         <FigureImage jobId={jobId} imageName={imageName} alt={figure.alt} />
-        <TextInput label={t('review.figureLabel')} defaultValue={figure.label} onBlur={(e) => commit({ label: e.currentTarget.value })} />
+        <TextInput label={t('review.figureLabel')} value={figure.label} onChange={(e) => onChange({ ...figure, label: e.currentTarget.value })} />
         <Textarea
           label={t('review.figureAlt')}
+          error={!figure.alt.trim() && t('review.blocks.altRequired')}
           autosize
           minRows={3}
-          defaultValue={figure.alt}
-          onBlur={(e) => commit({ alt: e.currentTarget.value })}
+          value={figure.alt}
+          onChange={(e) => onChange({ ...figure, alt: e.currentTarget.value })}
         />
       </Stack>
     </Paper>

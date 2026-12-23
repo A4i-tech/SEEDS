@@ -43,9 +43,26 @@ describe('OriginalScan OCR text', () => {
     expect(onInsert).toHaveBeenCalledWith('![](images/a_1_img.jpg){alt="A circle"}')
   })
 
-  it('keeps a marker with no figure record as a plain block', async () => {
-    const onInsert = openOcr('<!-- page 1 -->\n\n<image id="gone"/>')
-    fireEvent.click(await screen.findByRole('button', { name: 'Insert below current block' }))
-    expect(onInsert).toHaveBeenCalledWith('<image id="gone"/>')
+  it('replaces every known image marker in a block and drops the unknown ones', async () => {
+    const figure = { id: 'fig-1', page: 1, image_name: 'a_1_img.jpg', alt_text: 'A circle', status: 'described', needs_check: false }
+    const raw = '<!-- page 1 -->\n\nFig. <image id="fig-1"/> and <image id=\'gone\' />\n\n<image id="gone"/>\n\n<image id="nameless"/>'
+    const onInsert = openOcr(raw, 1, [figure, { ...figure, id: 'nameless', image_name: '' }])
+    const button = await screen.findByRole('button', { name: 'Insert below current block' })
+    fireEvent.click(button)
+    expect(onInsert).toHaveBeenCalledWith('Fig. ![](images/a_1_img.jpg){alt="A circle"} and')
+  })
+
+  it('keeps a formula with a blank line in one block and shows what it inserts', async () => {
+    const onInsert = openOcr('<!-- page 1 -->\n\n$$\na\n\nb\n$$\n\n<b>x</b> <!-- note -->')
+    const [math, tags] = await screen.findAllByRole('button', { name: 'Insert below current block' })
+    expect(math).toHaveAccessibleDescription(/^\$\$\s+a\s+b\s+\$\$$/)
+    expect(tags).toHaveAccessibleDescription('<b>x</b> <!-- note -->')
+    fireEvent.click(math)
+    expect(onInsert).toHaveBeenCalledWith('$$\na\n\nb\n$$')
+  })
+
+  it('says when the page has no OCR text', async () => {
+    openOcr('<!-- page 1 -->\n\nText', 2)
+    expect(await screen.findByText('No OCR text for this page.')).toBeTruthy()
   })
 })

@@ -1,15 +1,11 @@
 from __future__ import annotations
 
-import io
-
 from fastapi import UploadFile
-from PIL import Image, UnidentifiedImageError
 
 from app.platform.error_handling import ValidationError
 from app.services.language_registry import SUPPORTED_LANGUAGES
 
 MAX_PDF_BYTES = 10 * 1024 * 1024
-MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
 _LANGUAGE_CODES = frozenset(lang["code"] for lang in SUPPORTED_LANGUAGES)
 
@@ -37,20 +33,6 @@ async def validate_pdf_upload(file: UploadFile) -> None:
         )
 
     await file.seek(0)
-
-
-async def validate_jpeg_upload(file: UploadFile) -> bytes:
-    data = await file.read()
-
-    if len(data) > MAX_IMAGE_BYTES:
-        raise ValidationError(f"{file.filename} is larger than {MAX_IMAGE_BYTES // (1024 * 1024)} MB.")
-
-    try:
-        Image.open(io.BytesIO(data), formats=["JPEG"])
-    except UnidentifiedImageError:
-        raise ValidationError(f"File {file.filename} is not a JPEG image") from None
-
-    return data
 
 
 async def validate_book_files(files: list[UploadFile], limit: int) -> None:

@@ -1,15 +1,10 @@
 from __future__ import annotations
 
-import hashlib
-import io
 import json
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
 
 import pytest
 from bson import ObjectId
-from omni_ingest.core.pipeline import create_pipeline_from_config, get_step_class
-from PIL import Image
 from pydantic import ValidationError as PydanticValidationError
 
 from app.consumers.textbook_remediation_consumer import _resolve_models
@@ -41,8 +36,7 @@ from app.repositories.textbook_remediation_repository import TextbookRemediation
 from app.repositories.user_repository import UserRepository
 from app.services.auth_service import AuthService
 from app.services.textbook_book import TextbookBookService
-from app.services.textbook_remediation import REGION_OCR_PIPELINE_PATH, TextbookRemediationService
-from app.services.textbook_upload_validation import validate_jpeg_upload
+from app.services.textbook_remediation import TextbookRemediationService
 from app.services.volunteer_service import VolunteerService
 from tests.support.mongomock_async import AsyncMongoMockClient
 
@@ -355,67 +349,6 @@ async def test_get_remediation_image_blocks_a_different_tenant(repo, db):
         await get_remediation_image(
             created.job_id, "fig1.png",
             user={"tenant_id": "tenant-b"}, service=service,
-        )
-
-
-def _jpeg_bytes() -> bytes:
-    buffer = io.BytesIO()
-    Image.new("RGB", (10, 10), "red").save(buffer, format="JPEG")
-    return buffer.getvalue()
-
-
-@pytest.mark.asyncio
-async def test_upload_image_builds_the_name_from_the_file_hash(repo, db):
-    created = await _create(repo)
-    data = _jpeg_bytes()
-    blob = _StubBlob()
-
-    result = await TextbookRemediationService(db, blob).upload_image({"tenant_id": "tenant-a"}, created.job_id, 2, data)
-
-    assert result.image_name == f"{hashlib.sha256(data).hexdigest()[:12]}_2_img.jpg"
-    assert f"textbook-remediation/{created.job_id}/images/{result.image_name}" in blob.uploaded
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("data", "message"), [(b"not an image", "not a JPEG"), (b"0" * (5 * 1024 * 1024 + 1), "larger than 5 MB")]
-)
-async def test_validate_jpeg_upload_rejects_bad_files(data, message):
-    with pytest.raises(ValidationError, match=message):
-        await validate_jpeg_upload(_StubUpload(data, content_type="image/jpeg", filename="fig.jpg"))
-
-
-@pytest.mark.asyncio
-async def test_upload_image_blocks_a_different_tenant(repo, db):
-    created = await _create(repo)
-    with pytest.raises(NotFoundError):
-        await TextbookRemediationService(db, _StubBlob()).upload_image(
-            {"tenant_id": "tenant-b"}, created.job_id, 1, _jpeg_bytes()
-        )
-
-
-@pytest.mark.asyncio
-async def test_read_region_returns_the_text_without_image_references(repo, db, monkeypatch):
-    created = await _create(repo)
-    run = AsyncMock(return_value={"items": [{"content": "# Region text\n\nWrite ![alt](path).\n\n![img-0.jpeg](img-0.jpeg)"}]})
-    monkeypatch.setattr("app.services.textbook_remediation.run_pipeline", run)
-
-    result = await TextbookRemediationService(db, _StubBlob()).read_region(
-        {"tenant_id": "tenant-a"}, created.job_id, _jpeg_bytes()
-    )
-
-    assert result.markdown == "# Region text\n\nWrite ![alt](path)."
-
-
-@pytest.mark.asyncio
-async def test_read_region_stops_at_the_per_job_limit(repo, db, monkeypatch):
-    created = await _create(repo)
-    assert await repo.increment_region_ocr_calls(created.job_id, 1)
-    monkeypatch.setattr("app.services.textbook_remediation.REGION_OCR_LIMIT", 1)
-
-    with pytest.raises(AppError, match="limit of 1 region OCR"):
-        await TextbookRemediationService(db, _StubBlob()).read_region(
-            {"tenant_id": "tenant-a"}, created.job_id, _jpeg_bytes()
         )
 
 
@@ -1019,9 +952,3 @@ async def test_assign_allows_reassign_with_force(mock_db):
     await TextbookRemediationService(mock_db, _StubBlob()).assign_job("tenant-a", job.job_id, vid1)
     updated = await TextbookRemediationService(mock_db, _StubBlob()).assign_job("tenant-a", job.job_id, vid2, force=True)
     assert updated.assigned_to == vid2
-
-
-def test_region_ocr_yaml_builds_a_pipeline_with_the_ocr_step():
-    runner = create_pipeline_from_config(REGION_OCR_PIPELINE_PATH)
-
-    assert [type(step) for step in runner.steps] == [get_step_class("ocr")]

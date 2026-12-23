@@ -1,93 +1,156 @@
+import { Alert } from '@mantine/core';
 import { Crepe } from '@milkdown/crepe';
-import '@milkdown/crepe/theme/common/style.css';
-import '@milkdown/crepe/theme/frame.css';
 import { editorViewCtx, parserCtx } from '@milkdown/kit/core';
-import { htmlSchema } from '@milkdown/kit/preset/commonmark';
-import { Plugin } from '@milkdown/kit/prose/state';
-import { $prose, $view } from '@milkdown/kit/utils';
-import { useEffect, useEffectEvent, useImperativeHandle, useRef, useState, type Ref } from 'react';
+import { remarkPreserveEmptyLinePlugin } from '@milkdown/kit/preset/commonmark';
+import { Selection } from '@milkdown/kit/prose/state';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { PAGE_MARKER } from '../utils/remediationPages';
-import { FigureBlock } from './FigureBlock';
-import { figurePlugins, type FigurePortal } from '../utils/figurePlugins';
+import { maskInline, parseFigure, unmaskInline, type FigureAttrs } from '../utils/remediationFigures';
+import { editorPlugins, listEscapes, type PortalView } from './editorPlugins';
+import { FigureBlock, FigureImage } from './FigureBlock';
+import './crepe.css';
 import classes from './MarkdownEditor.module.css';
 
+const TOP_BAR_ITEMS = ['heading-selector', 'bold', 'italic', 'strikethrough', 'bullet-list', 'ordered-list'];
+
+export type InsertMarkdown = (markdown: string) => void;
+
+function createCrepe(root: HTMLElement, value: string, ariaLabel: string, locale: Record<string, string>) {
+  return new Crepe({
+    root,
+    defaultValue: maskInline(value),
+    preserveSource: true,
+    tabIndent: false,
+    ariaLabel,
+    locale,
+    features: {
+      [Crepe.Feature.ImageBlock]: false,
+      [Crepe.Feature.LinkTooltip]: false,
+      [Crepe.Feature.Toolbar]: false,
+      [Crepe.Feature.TopBar]: true,
+    },
+    featureConfigs: {
+      [Crepe.Feature.CodeMirror]: { languages: [] },
+      [Crepe.Feature.BlockEdit]: {
+        textGroup: { h4: null, h5: null, h6: null, quote: null, divider: null },
+        listGroup: { taskList: null },
+        advancedGroup: null,
+      },
+      [Crepe.Feature.TopBar]: {
+        headingOptions: [null, 1, 2, 3].map((level) => ({ level, label: locale[level ? `block.heading${level}` : 'block.paragraph'] })),
+        buildTopBar: (builder) => {
+          const groups = builder.build();
+          groups.forEach((group) => {
+            group.items = group.items.filter((item) => TOP_BAR_ITEMS.includes(item.key));
+          });
+          groups.splice(0, groups.length, ...groups.filter((group) => group.items.length > 0));
+        },
+      },
+    },
+  });
+}
+
+function inserter(crepe: Crepe): InsertMarkdown {
+  let focused = false;
+  crepe.editor.action((ctx) =>
+    ctx.get(editorViewCtx).dom.addEventListener('focus', () => {
+      focused = true;
+    }),
+  );
+  return (markdown) =>
+    crepe.editor.action((ctx) => {
+      const view = ctx.get(editorViewCtx);
+      const { doc, selection } = view.state;
+      const { $to } = selection;
+      const { lastChild } = doc;
+      const end = lastChild?.type.name === 'paragraph' && !lastChild.childCount ? doc.content.size - lastChild.nodeSize : doc.content.size;
+      const position = !focused ? end : $to.depth > 0 ? $to.after(1) : $to.pos;
+      const { content } = ctx.get(parserCtx)(maskInline(markdown));
+      const tr = view.state.tr.insert(position, content);
+      view.dispatch(tr.setSelection(Selection.near(tr.doc.resolve(position + content.size), -1)));
+      (view.nodeDOM(position) as HTMLElement).scrollIntoView({ block: 'nearest' });
+    });
+}
+
 export function MarkdownEditor({
-  ref,
   jobId,
   value,
   onChange,
+  onReady,
   ariaLabel,
 }: {
-  ref: Ref<(markdown: string) => void>;
   jobId: string;
   value: string;
   onChange: (markdown: string) => void;
+  onReady: (insert?: InsertMarkdown) => void;
   ariaLabel: string;
 }) {
   const { t } = useTranslation();
   const root = useRef<HTMLDivElement>(null);
-  const editor = useRef<Crepe>(null);
   const change = useEffectEvent(onChange);
-  const [figures, setFigures] = useState<FigurePortal[]>([]);
+  const ready = useEffectEvent(onReady);
+  const [portals, setPortals] = useState<PortalView[]>([]);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     const host = root.current!.appendChild(document.createElement('div'));
-    const crepe = new Crepe({
-      root: host,
-      defaultValue: value,
-      preserveSource: true,
-      ariaLabel,
-      features: { [Crepe.Feature.ImageBlock]: false, [Crepe.Feature.TopBar]: true },
-    });
-    const htmlView = $view(htmlSchema.node, () => (node) => {
-      const dom = document.createElement('span');
-      const match = PAGE_MARKER.exec(node.attrs.value);
-      const page = match?.[0] === node.attrs.value ? match![1] : undefined;
-      if (page) dom.className = classes.chip;
-      dom.textContent = page ? t('review.chips.page', { page }) : node.attrs.value;
-      return { dom };
-    });
-    const onEdit = $prose(() => new Plugin({
-      view: () => ({
-        update: (view, previous) => {
-          if (!view.state.doc.eq(previous.doc)) change(crepe.getMarkdown());
-        },
-      }),
-    }));
-    crepe.editor.use(figurePlugins(setFigures)).use(htmlView).use(onEdit);
-    const created = crepe.create().then(() => {
-      editor.current = crepe;
-    });
+    const crepe = createCrepe(host, value, ariaLabel, t('review.editorTexts', { returnObjects: true }) as Record<string, string>);
+    const chips = { math: t('review.chips.math'), figure: t('review.chips.figure') };
+    let markdown = value.trimEnd();
+    const onEdit = () => {
+      const next = unmaskInline(crepe.getMarkdown()).trimEnd();
+      if (next === markdown) return;
+      markdown = next;
+      change(next);
+    };
+    void crepe.editor.remove(remarkPreserveEmptyLinePlugin);
+    crepe.editor.config(listEscapes).use(editorPlugins(setPortals, chips, onEdit));
+    let disposed = false;
+    const created = crepe.create().then(
+      () => {
+        if (!disposed) ready(inserter(crepe));
+      },
+      (reason) => {
+        host.remove();
+        setError(String(reason));
+      },
+    );
     return () => {
-      void created.then(() => crepe.destroy()).then(() => host.remove());
+      disposed = true;
+      ready(undefined);
+      void created.then(() => crepe.destroy()).finally(() => host.remove());
     };
   }, []);
 
-  useImperativeHandle(ref, () => (markdown: string) => {
-    editor.current!.editor.action((ctx) => {
-      const view = ctx.get(editorViewCtx);
-      const { $to } = view.state.selection;
-      view.dispatch(view.state.tr.insert($to.depth > 0 ? $to.after(1) : $to.pos, ctx.get(parserCtx)(markdown).content));
-    });
-  });
-
   return (
     <div ref={root} className={classes.editor}>
-      {figures.map(({ id, dom, node, view, getPos }) =>
-        createPortal(
-          <FigureBlock
-            jobId={jobId}
-            imageName={node.attrs.imageName}
-            figure={{ alt: node.attrs.alt, label: node.attrs.label }}
-            onChange={(figure) => view.dispatch(view.state.tr.setNodeMarkup(getPos()!, undefined, { ...node.attrs, ...figure }))}
-            onRemove={() => view.dispatch(view.state.tr.delete(getPos()!, getPos()! + node.nodeSize))}
-          />,
-          dom,
-          id,
-        ),
+      {error && (
+        <Alert color="red" title={t('review.editorFailed')}>
+          {error}
+        </Alert>
       )}
+      {portals.map(({ id, dom, node, view, getPos }) => {
+        const inline = node.type.name === 'html' && parseFigure(unmaskInline(node.attrs.value));
+        return createPortal(
+          inline ? (
+            <FigureImage jobId={jobId} imageName={inline.imageName} alt={inline.alt} />
+          ) : (
+            <FigureBlock
+              jobId={jobId}
+              imageName={node.attrs.imageName}
+              figure={node.attrs as FigureAttrs}
+              onChange={(figure) => view.dispatch(view.state.tr.setNodeMarkup(getPos(), undefined, { ...node.attrs, ...figure }))}
+              onRemove={() => {
+                const pos = getPos();
+                view.dispatch(view.state.tr.delete(pos, pos + node.nodeSize));
+              }}
+            />
+          ),
+          dom,
+          String(id),
+        );
+      })}
     </div>
   );
 }

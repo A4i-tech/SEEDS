@@ -1,35 +1,26 @@
-import { Alert, Button, Group, Image, Stack, Text } from '@mantine/core';
+import { Alert, Box, Button, Group, Image, Stack, Text } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toApiState } from '@shared/utils/apiState';
 import { useObjectUrl } from '../hooks/useObjectUrl';
 import { getArtifactMarkdown, getSourcePage, getSourcePdf, reviewKeys, type Diagram } from '../api/review';
-import { figureMarkdown } from '../utils/remediationFigures';
-import { PAGE_MARKER, pageContent, splitIntoPages, toPlainText } from '../utils/remediationPages';
+import { diagramMarkdown, parseFigure } from '../utils/remediationFigures';
+import { splitBlocks, splitIntoPages } from '../utils/remediationPages';
 import type { FrameSync } from '../hooks/useSyncedScroll';
 import { FigureImage } from './FigureBlock';
 import { ReviewFrame } from './ReviewFrame';
-import { ScanCrop } from './ScanCrop';
+import type { InsertMarkdown } from './MarkdownEditor';
 
-function ScanImage({
-  jobId,
-  pageNum,
-  cropping,
-  onInsert,
-}: {
-  jobId: string;
-  pageNum: number;
-  cropping: boolean;
-  onInsert: (markdown: string) => void;
-}) {
+const IMAGE_MARKER = /<image\s+id\s*=\s*["']?([^"'\s/>]+)["']?\s*\/?>(?:\s*<\/image>)?/g;
+
+function ScanImage({ jobId, pageNum }: { jobId: string; pageNum: number }) {
   const { t } = useTranslation();
   const page = useQuery({ queryKey: reviewKeys.sourcePage(jobId, pageNum), queryFn: () => getSourcePage(jobId, pageNum) });
   const url = useObjectUrl(page.data);
   const state = toApiState(page);
   if (state.status === 'error') return <Alert>{state.error.message}</Alert>;
   if (!url) return <Text c="dimmed">{t('review.scanLoading')}</Text>;
-  if (cropping) return <ScanCrop jobId={jobId} pageNum={pageNum} src={url} onInsert={onInsert} />;
   return <Image src={url} alt={t('review.scanAlt', { page: pageNum })} />;
 }
 
@@ -59,28 +50,42 @@ function OcrText({
   jobId: string;
   pageNum: number;
   figures: Diagram[];
-  onInsert: (markdown: string) => void;
+  onInsert?: InsertMarkdown;
 }) {
   const { t } = useTranslation();
+  const id = useId();
   const raw = useQuery({ queryKey: reviewKeys.raw(jobId), queryFn: () => getArtifactMarkdown(jobId, 'raw') });
   const pages = useMemo(() => splitIntoPages(raw.data ?? ''), [raw.data]);
   const state = toApiState(raw);
   if (state.status === 'error') return <Alert>{state.error.message}</Alert>;
   if (state.status === 'loading') return <Text c="dimmed">{t('common.loading')}</Text>;
-  const blocks = pageContent(pages, pages.findIndex((page) => page.pageNum === pageNum)).replace(PAGE_MARKER, '').trim().split(/\n{2,}/).filter(Boolean);
+  const blocks = splitBlocks(pages.find((page) => page.pageNum === pageNum)?.content ?? '')
+    .map((block) =>
+      block
+        .replace(IMAGE_MARKER, (_, figureId) => {
+          const figure = figures.find((diagram) => diagram.id === figureId && diagram.image_name);
+          return figure ? diagramMarkdown(figure) : '';
+        })
+        .trim(),
+    )
+    .filter(Boolean);
+  if (blocks.length === 0) return <Text c="dimmed">{t('review.blocks.noOcrText')}</Text>;
   return (
-    <Stack gap="xs">
-      {blocks.map((block, index) => {
-        const figure = figures.find((diagram) => block.trim() === `<image id="${diagram.id}"/>`);
-        const markdown = figure ? figureMarkdown(figure.image_name, { alt: figure.alt_text, label: '' }) : block;
+    <Stack gap="xs" pr="sm">
+      {blocks.map((markdown, index) => {
+        const figure = parseFigure(markdown);
         return (
           <Group key={index} gap="xs" align="flex-start" wrap="nowrap">
-            {figure ? (
-              <FigureImage jobId={jobId} imageName={figure.image_name} alt={figure.alt_text} />
-            ) : (
-              <Text flex={1} style={{ whiteSpace: 'pre-wrap' }}>{toPlainText(block)}</Text>
-            )}
-            <Button variant="subtle" size="compact-sm" onClick={() => onInsert(markdown)}>
+            <Box id={`${id}${index}`} flex={1} style={{ whiteSpace: 'pre-wrap' }}>
+              {figure ? <FigureImage jobId={jobId} imageName={figure.imageName} alt={figure.alt} /> : markdown}
+            </Box>
+            <Button
+              variant="subtle"
+              size="compact-sm"
+              disabled={!onInsert}
+              aria-describedby={`${id}${index}`}
+              onClick={() => onInsert?.(markdown)}
+            >
               {t('review.blocks.insertBelow')}
             </Button>
           </Group>
@@ -103,31 +108,26 @@ export function OriginalScan({
   figures: Diagram[];
   hasPageImages: boolean;
   sync: FrameSync;
-  onInsert: (markdown: string) => void;
+  onInsert?: InsertMarkdown;
 }) {
   const { t } = useTranslation();
-  const [mode, setMode] = useState<'scan' | 'ocr' | 'crop'>('scan');
+  const [showOcr, setShowOcr] = useState(false);
   return (
     <Stack gap="xs">
       <Group justify="space-between">
         <Text variant="label">{t('review.scanTitle')}</Text>
-        <Group gap="xs">
-          {mode !== 'ocr' && hasPageImages && (
-            <Button variant="subtle" size="compact-sm" onClick={() => setMode(mode === 'crop' ? 'scan' : 'crop')}>
-              {mode === 'crop' ? t('dialog.cancel') : t('review.blocks.addFigure')}
-            </Button>
-          )}
-          <Button variant="subtle" size="compact-sm" onClick={() => setMode(mode === 'ocr' ? 'scan' : 'ocr')}>
-            {mode === 'ocr' ? t('review.showScan') : t('review.showOcr')}
-          </Button>
-        </Group>
+        <Button variant="subtle" size="compact-sm" onClick={() => setShowOcr(!showOcr)}>
+          {showOcr ? t('review.showScan') : t('review.showOcr')}
+        </Button>
       </Group>
       <ReviewFrame label={t('review.scanTitle')} sync={sync}>
-        {mode === 'ocr' && <OcrText jobId={jobId} pageNum={pageNum} figures={figures} onInsert={onInsert} />}
-        {mode !== 'ocr' && hasPageImages && (
-          <ScanImage key={pageNum} jobId={jobId} pageNum={pageNum} cropping={mode === 'crop'} onInsert={onInsert} />
+        {showOcr ? (
+          <OcrText jobId={jobId} pageNum={pageNum} figures={figures} onInsert={onInsert} />
+        ) : hasPageImages ? (
+          <ScanImage jobId={jobId} pageNum={pageNum} />
+        ) : (
+          <ScanPdf jobId={jobId} pageNum={pageNum} />
         )}
-        {mode === 'scan' && !hasPageImages && <ScanPdf jobId={jobId} pageNum={pageNum} />}
       </ReviewFrame>
     </Stack>
   );
