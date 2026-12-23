@@ -12,6 +12,7 @@ from app.providers.translation_provider import (
 from app.repositories.translation_repository import TranslationRepository
 from app.services.placeholder_protector import mask, unmask
 from app.services.translation_service import TranslationService
+from tests.support.fake_redis import FakeRedis
 from tests.support.mongomock_async import AsyncMongoMockClient
 
 
@@ -47,12 +48,12 @@ TENANT = "tenant-1"
 async def translation_service(mock_db, fake_provider):
     await mock_db["websites"].insert_many(
         [
-            {"site_id": "site1", "status": "Active", "tenant_id": TENANT},
+            {"site_id": "site1", "status": "Active", "tenant_id": TENANT, "languages": [{"code": "hi"}]},
             {"site_id": "site2", "status": "Active", "tenant_id": TENANT},
             {"site_id": "s1", "status": "Active", "tenant_id": TENANT},
         ]
     )
-    return TranslationService(mock_db, lambda: fake_provider, enforce_lang_validation=False)
+    return TranslationService(mock_db, lambda: fake_provider, FakeRedis(), enforce_lang_validation=False)
 
 
 @pytest.mark.parametrize(
@@ -194,6 +195,7 @@ async def test_runtime_batch_per_item_gate_uses_per_language_status_not_doc_leve
     service = TranslationService(
         mock_db,
         lambda: _BatchFailsProvider(),
+        FakeRedis(),
         enforce_lang_validation=False,
     )
     repo = TranslationRepository(mock_db)
@@ -462,7 +464,7 @@ async def bound_service(mock_db, fake_provider):
     await mock_db["websites"].insert_many(
         [{"site_id": "site1", "status": "Active", "domain": "acme.example", "languages": [{"code": "hi", "enabled": True}]}]
     )
-    return TranslationService(mock_db, lambda: fake_provider)
+    return TranslationService(mock_db, lambda: fake_provider, FakeRedis())
 
 
 async def test_extract_items_stores_every_item_across_routes(bound_service):
@@ -547,7 +549,7 @@ async def test_lang_enabled_check_is_scoped_per_site(mock_db, fake_provider):
             {"site_id": "site_without_hi", "status": "Active", "languages": [{"code": "bn", "enabled": True}]},
         ]
     )
-    service = TranslationService(mock_db, lambda: fake_provider)
+    service = TranslationService(mock_db, lambda: fake_provider, FakeRedis())
 
     await service.extract_items(
         "site_with_hi", [ExtractItem(key="t1", text="Hello", route="/h", source_lang="en")]
@@ -568,7 +570,7 @@ async def test_lang_present_but_not_enabled_is_rejected(mock_db, fake_provider):
     await mock_db["websites"].insert_many(
         [{"site_id": "site1", "status": "Active", "languages": [{"code": "hi", "enabled": False}]}]
     )
-    service = TranslationService(mock_db, lambda: fake_provider)
+    service = TranslationService(mock_db, lambda: fake_provider, FakeRedis())
 
     await service.extract_items(
         "site1", [ExtractItem(key="t1", text="Hello", route="/h", source_lang="en")]

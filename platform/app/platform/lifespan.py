@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import FastAPI
 
 from app.platform.database import close_database, get_database, init_database
+from app.platform.redis_client import close_redis, init_redis
 from app.platform.settings import get_settings
 from app.providers.subodha_client import close_subodha_client
 from app.services.content_aggregator_sync_jobs import get_sync_job_service
@@ -185,6 +186,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # STARTUP
     # ------------------------------------------------------------------
     await init_database()
+    await init_redis()
 
     from app.repositories.content_aggregator_sync_job_repository import (  # noqa: PLC0415
         ContentAggregatorSyncJobRepository,
@@ -311,5 +313,6 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     except Exception as exc:
         logger.warning("Subodha client close failed: %s", exc)
 
+    await close_redis()
     await close_database()
     logger.info("SEEDS Platform shut down.")

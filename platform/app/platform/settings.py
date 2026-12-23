@@ -111,6 +111,7 @@ class Settings(BaseSettings):
 
     redis_url: str = Field(default="", repr=False)
     redis_conference_ttl_seconds: int = 7200
+    translation_cache_ttl_seconds: int = Field(default=172800, ge=1)
 
     openai_api_key: str = Field(default="", repr=False)
     openai_org_id: str = ""
@@ -310,6 +311,12 @@ class Settings(BaseSettings):
             raise ValueError(
                 "NATS_STREAM is empty. Set it to a stream name when QUEUE_PROVIDER is 'nats'."
             )
+        return self
+
+    @model_validator(mode="after")
+    def _check_redis_settings(self) -> Settings:
+        if not self.redis_url.strip():
+            raise ValueError("REDIS_URL is empty. Set it to a Redis server URL.")
         return self
 
     @model_validator(mode="after")
