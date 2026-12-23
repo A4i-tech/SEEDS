@@ -212,6 +212,12 @@ class TranslationService:
         result: dict[str, str] = {}
         glossary_cache: dict[str, list[dict[str, Any]]] = {}
         pending: list[tuple[dict[str, Any], str, dict[str, str], str, str]] = []
+        matches = await self._repo.find_exact_matches(
+            site_id,
+            [d for d in docs if needs_generation(rules, d, lang)],
+            lang,
+            get_settings().translation_memory_batch_size,
+        )
 
         for doc in docs:
             if not needs_generation(rules, doc, lang):
@@ -223,9 +229,8 @@ class TranslationService:
                 glossary_cache[lang] = await self._glossary_repo.find_by_lang(lang)
             normalized = self._glossary.apply(doc["source_text"], glossary_cache[lang])
 
-            tm_hit = await self._repo.find_exact_match(site_id, doc["source_text"], source_lang, lang)
-            if tm_hit:
-                translated = tm_hit["translations"][lang]["text"]
+            translated = matches.get((source_lang, doc["source_text"]))
+            if translated is not None:
                 await self._persist_translation(
                     site_id, route, doc, lang, translated, "TranslationMemory", 1.0, auto_approved=True
                 )
@@ -285,6 +290,12 @@ class TranslationService:
         rules = await self._rules_for_docs(site_id, docs)
         result: dict[str, str] = {}
         first_party = self._is_first_party(site_id)
+        matches = await self._repo.find_exact_matches(
+            site_id,
+            [d for d in docs if needs_generation(rules, d, lang)],
+            lang,
+            get_settings().translation_memory_batch_size,
+        )
 
         for doc in docs:
             if not needs_generation(rules, doc, lang):
@@ -295,10 +306,9 @@ class TranslationService:
             glossary_terms = await self._glossary_repo.find_by_lang(lang)
             normalized_text = self._glossary.apply(doc["source_text"], glossary_terms)
 
-            tm_hit = await self._repo.find_exact_match(site_id, doc["source_text"], source_lang, lang)
+            translated = matches.get((source_lang, doc["source_text"]))
             auto_approved = False
-            if tm_hit:
-                translated = tm_hit["translations"][lang]["text"]
+            if translated is not None:
                 provider_name = "TranslationMemory"
                 quality_score = 1.0
                 auto_approved = True

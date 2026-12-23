@@ -163,17 +163,34 @@ class TranslationRepository(BaseRepository):
             "translation_memory_reused_translations": tm_reused,
         }
 
-    async def find_exact_match(
-        self, site_id: str, source_text: str, source_lang: str, target_lang: str
-    ) -> dict[str, Any] | None:
-        return await self._col.find_one(
-            {
-                "site_id": site_id,
-                "source_text": source_text,
-                "source_lang": source_lang,
-                f"translations.{target_lang}.status": "approved",
-            }
-        )
+    async def find_exact_matches(
+        self, site_id: str, docs: list[dict[str, Any]], target_lang: str, batch_size: int
+    ) -> dict[tuple[str, str], str]:
+        source_langs = list({d.get("source_lang", "en") for d in docs})
+        source_texts = list({d["source_text"] for d in docs})
+        matches: dict[tuple[str, str], str] = {}
+        for start in range(0, len(source_texts), batch_size):
+            cursor = await self._col.aggregate(
+                [
+                    {
+                        "$match": {
+                            "site_id": site_id,
+                            "source_lang": {"$in": source_langs},
+                            "source_text": {"$in": source_texts[start : start + batch_size]},
+                            f"translations.{target_lang}.status": "approved",
+                        }
+                    },
+                    {
+                        "$group": {
+                            "_id": {"source_lang": "$source_lang", "source_text": "$source_text"},
+                            "text": {"$first": f"$translations.{target_lang}.text"},
+                        }
+                    },
+                ]
+            )
+            for row in await cursor.to_list(length=None):
+                matches[(row["_id"]["source_lang"], row["_id"]["source_text"])] = row["text"]
+        return matches
 
     async def reject_translation(self, translation_id: str, lang: str, rejected_by: str, reason: str) -> None:
         now = datetime.now(UTC)

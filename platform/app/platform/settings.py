@@ -112,6 +112,7 @@ class Settings(BaseSettings):
     redis_url: str = Field(default="", repr=False)
     redis_conference_ttl_seconds: int = 7200
     translation_cache_ttl_seconds: int = Field(default=172800, ge=1)
+    translation_memory_batch_size: int = Field(default=200, ge=1)
 
     openai_api_key: str = Field(default="", repr=False)
     openai_org_id: str = ""
