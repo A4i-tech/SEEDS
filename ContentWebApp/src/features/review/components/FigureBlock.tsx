@@ -1,26 +1,21 @@
-import { Image, Paper, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import { Button, Group, Image, Paper, Stack, Text, Textarea, TextInput } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toApiState } from '@shared/utils/apiState';
 import { getRemediationImage, reviewKeys } from '../api/review';
+import { useObjectUrl } from '../hooks/useObjectUrl';
 import type { Figure } from '../utils/remediationFigures';
 
-function FigureImage({ jobId, imageName, alt }: { jobId: string; imageName: string; alt: string }) {
+export function FigureImage({ jobId, imageName, alt }: { jobId: string; imageName: string; alt: string }) {
   const image = useQuery({
     queryKey: reviewKeys.image(jobId, imageName),
     queryFn: () => getRemediationImage(jobId, imageName),
   });
-  useEffect(
-    () => () => {
-      if (image.data) URL.revokeObjectURL(image.data);
-    },
-    [image.data],
-  );
+  const url = useObjectUrl(image.data);
   const imageState = toApiState(image);
   if (imageState.status === 'error') return <Text c="red" role="alert">{imageState.error.message}</Text>;
-  if (imageState.status !== 'done') return <></>;
-  return <Image src={imageState.data} alt={alt} radius="sm" maw={360} />;
+  if (!url) return <></>;
+  return <Image src={url} alt={alt} radius="sm" maw={360} />;
 }
 
 export function FigureBlock({
@@ -28,11 +23,13 @@ export function FigureBlock({
   imageName,
   figure,
   onChange,
+  onRemove,
 }: {
   jobId: string;
   imageName: string;
   figure: Figure;
   onChange: (figure: Figure) => void;
+  onRemove: () => void;
 }) {
   const { t } = useTranslation();
   const commit = (next: Partial<Figure>) => {
@@ -42,6 +39,11 @@ export function FigureBlock({
   return (
     <Paper withBorder p="sm" radius="md">
       <Stack gap="xs" key={`${figure.alt}\n${figure.label}`}>
+        <Group justify="flex-end">
+          <Button variant="subtle" size="compact-sm" onClick={onRemove}>
+            {t('review.blocks.remove')}
+          </Button>
+        </Group>
         <FigureImage jobId={jobId} imageName={imageName} alt={figure.alt} />
         <TextInput label={t('review.figureLabel')} defaultValue={figure.label} onBlur={(e) => commit({ label: e.currentTarget.value })} />
         <Textarea

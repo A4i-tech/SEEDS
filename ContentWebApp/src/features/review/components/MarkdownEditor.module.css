@@ -1,3 +1,24 @@
+.editor :global(.milkdown) {
+  --crepe-color-background: var(--mantine-color-body);
+  --crepe-color-on-background: var(--seeds-text-primary);
+  --crepe-color-outline: var(--seeds-border-default);
+  --crepe-color-primary: var(--mantine-primary-color-filled);
+  --crepe-font-default: var(--mantine-font-family);
+  --crepe-font-title: var(--mantine-font-family);
+  border: 1px solid var(--seeds-border-default);
+  border-radius: var(--mantine-radius-md);
+}
+
+.editor :global(.ProseMirror) {
+  padding: var(--mantine-spacing-md) var(--mantine-spacing-md) var(--mantine-spacing-md) 5rem;
+}
+
+.editor :global(.milkdown-top-bar) {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+}
+
 .chip {
   display: inline-block;
   padding: 0 var(--mantine-spacing-xs);

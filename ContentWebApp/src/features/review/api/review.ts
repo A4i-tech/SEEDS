@@ -1,14 +1,29 @@
 import { z } from 'zod';
 import { LONG_TIMEOUT_MS, apiClient } from '@shared/services/apiClient';
+import { text } from '@shared/utils/schema';
 import { remediationJobSchema } from '@features/jobs/types/job.types';
 import { contentUpdateSchema } from '@features/library/types/content.types';
 import type { ContentUpdate } from '@features/library/types/content.types';
 
-export async function getArtifactMarkdown(jobId: string, name: 'raw' | 'corrected'): Promise<string> {
+export async function getArtifactMarkdown(jobId: string, name: 'raw' | 'corrected' | 'alt'): Promise<string> {
   const { data } = await apiClient.get<string>(
     `/textbook-remediation/jobs/${encodeURIComponent(jobId)}/artifacts/${name}`,
   );
   return z.string().parse(data);
+}
+
+const altRecordSchema = z.object({
+  id: text,
+  page: z.number(),
+  image_name: text,
+  alt_text: text,
+});
+
+export type AltRecord = z.infer<typeof altRecordSchema>;
+
+export async function getAltRecords(jobId: string): Promise<AltRecord[]> {
+  const jsonl = await getArtifactMarkdown(jobId, 'alt');
+  return z.array(altRecordSchema).parse(jsonl.split('\n').filter(Boolean).map((line) => JSON.parse(line)));
 }
 
 export async function saveReviewDraft(jobId: string, draftMd: string): Promise<void> {
@@ -19,11 +34,40 @@ export async function approveReview(jobId: string, title = ''): Promise<void> {
   await apiClient.post(`/textbook-remediation/jobs/${encodeURIComponent(jobId)}/verify`, { title }, { timeoutMs: LONG_TIMEOUT_MS });
 }
 
-export async function getRemediationImage(jobId: string, imageName: string): Promise<string> {
-  const blob = await apiClient.getBlob(
+export function getRemediationImage(jobId: string, imageName: string): Promise<Blob> {
+  return apiClient.getBlob(
     `/textbook-remediation/jobs/${encodeURIComponent(jobId)}/images/${encodeURIComponent(imageName)}`,
   );
-  return URL.createObjectURL(blob);
+}
+
+const imageUploadResponseSchema = z.object({ image_name: z.string() });
+
+function cropForm(blob: Blob): FormData {
+  const body = new FormData();
+  body.append('file', blob, 'crop.jpg');
+  return body;
+}
+
+export async function uploadFigure(jobId: string, page: number, blob: Blob): Promise<string> {
+  const body = cropForm(blob);
+  body.append('page', String(page));
+  const data = await apiClient.postForm(
+    `/textbook-remediation/jobs/${encodeURIComponent(jobId)}/images`,
+    body,
+    { timeoutMs: LONG_TIMEOUT_MS },
+  );
+  return imageUploadResponseSchema.parse(data).image_name;
+}
+
+const ocrRegionResponseSchema = z.object({ markdown: z.string() });
+
+export async function readRegion(jobId: string, blob: Blob): Promise<string> {
+  const data = await apiClient.postForm(
+    `/textbook-remediation/jobs/${encodeURIComponent(jobId)}/ocr-region`,
+    cropForm(blob),
+    { timeoutMs: LONG_TIMEOUT_MS },
+  );
+  return ocrRegionResponseSchema.parse(data).markdown;
 }
 
 export function getSourcePage(jobId: string, pageNum: number): Promise<Blob> {
@@ -97,6 +141,7 @@ export const reviewKeys = {
   quiz: (id: string) => ['review', 'quiz', id] as const,
   queue: ['review', 'queue'] as const,
   image: (jobId: string, imageName: string) => ['review', jobId, 'image', imageName] as const,
+  alt: (jobId: string) => ['review', jobId, 'alt'] as const,
   sourcePage: (jobId: string, pageNum: number) => ['review', jobId, 'source-page', pageNum] as const,
   sourcePdf: (jobId: string) => ['review', jobId, 'source-pdf'] as const,
 };

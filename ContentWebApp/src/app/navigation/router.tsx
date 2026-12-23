@@ -3,6 +3,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   redirect,
 } from '@tanstack/react-router';
 import type { FunctionComponent } from 'react';
@@ -26,7 +27,6 @@ import { ReviewQueueScreen } from '@features/review/screens/ReviewQueueScreen';
 import { ReviewAudioScreen } from '@features/review/screens/ReviewAudioScreen';
 import { ReviewAudioEditScreen } from '@features/review/screens/ReviewAudioEditScreen';
 import { ReviewQuizScreen } from '@features/review/screens/ReviewQuizScreen';
-import { ReviewRemediateScreen } from '@features/review/screens/ReviewRemediateScreen';
 import { ReviewApprovedScreen } from '@features/review/screens/ReviewApprovedScreen';
 import { RegistrationScreen } from '@features/registration/screens/RegistrationScreen';
 import { AnalyticsScreen } from '@features/analytics/screens/AnalyticsScreen';
@@ -137,7 +137,10 @@ const routeTree = rootRoute.addChildren([
     protectedRoute('/review/audio/$id', ReviewAudioScreen),
     protectedRoute('/review/audio/$id/edit', ReviewAudioEditScreen),
     protectedRoute('/review/quiz/$id', ReviewQuizScreen),
-    protectedRoute('/review/remediate/$jobId', ReviewRemediateScreen),
+    protectedRoute(
+    '/review/remediate/$jobId',
+    lazyRouteComponent(() => import('@features/review/screens/ReviewRemediateScreen'), 'ReviewRemediateScreen'),
+  ),
     protectedRoute('/review/approved', ReviewApprovedScreen),
     protectedRoute('/account/profile', AccountProfileScreen),
     protectedRoute('/account/settings', AccountSettingsScreen),
