@@ -12,7 +12,7 @@ import { FigureBlock, FigureImage } from './FigureBlock';
 import './crepe.css';
 import classes from './MarkdownEditor.module.css';
 
-const TOP_BAR_ITEMS = ['heading-selector', 'bold', 'italic', 'strikethrough', 'bullet-list', 'ordered-list', 'table'];
+const TOP_BAR_ITEMS = ['heading-selector', 'bold', 'italic', 'strikethrough', 'bullet-list', 'ordered-list', 'task-list', 'link', 'table', 'hr'];
 
 export type InsertMarkdown = (markdown: string) => void;
 
@@ -26,19 +26,23 @@ function createCrepe(root: HTMLElement, value: string, ariaLabel: string, locale
     locale,
     features: {
       [Crepe.Feature.ImageBlock]: false,
-      [Crepe.Feature.LinkTooltip]: false,
-      [Crepe.Feature.Toolbar]: false,
       [Crepe.Feature.TopBar]: true,
     },
     featureConfigs: {
       [Crepe.Feature.CodeMirror]: { languages: [] },
       [Crepe.Feature.BlockEdit]: {
-        textGroup: { h4: null, h5: null, h6: null, quote: null, divider: null },
-        listGroup: { taskList: null },
+        textGroup: { quote: null },
         advancedGroup: { image: null, codeBlock: null, math: null },
       },
+      [Crepe.Feature.Toolbar]: {
+        buildToolbar: (builder) => {
+          builder.build().forEach((group) => {
+            group.items = group.items.filter((item) => item.key !== 'code' && item.key !== 'latex');
+          });
+        },
+      },
       [Crepe.Feature.TopBar]: {
-        headingOptions: [null, 1, 2, 3].map((level) => ({ level, label: locale[level ? `block.heading${level}` : 'block.paragraph'] })),
+        headingOptions: [null, 1, 2, 3, 4, 5, 6].map((level) => ({ level, label: locale[level ? `block.heading${level}` : 'block.paragraph'] })),
         buildTopBar: (builder) => {
           const groups = builder.build();
           groups.forEach((group) => {

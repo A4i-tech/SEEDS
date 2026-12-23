@@ -152,11 +152,13 @@ describe('MarkdownEditor', () => {
     expect(saved()).toBe('- a\\) second\n- \\(i) first\n  - \\(a) nested\n- b\\. third')
   })
 
-  it('offers only the ticket formats, with texts from the catalog', async () => {
+  it('offers the allowed formats in every menu, with texts from the catalog', async () => {
     const { editor } = await open('')
     expect(editor.querySelector('[data-placeholder="Type here"]')).toBeTruthy()
-    expect(await screen.findByRole('button', { name: 'Bold' })).toBeTruthy()
-    for (const name of ['Inline code', 'Task list', 'Code block', 'Math block', 'Quote', 'Divider', 'Link']) {
+    for (const name of ['Bold', 'Task list', 'Divider', 'Link', 'Table']) {
+      expect((await screen.findAllByRole('button', { name })).length).toBeGreaterThan(0)
+    }
+    for (const name of ['Inline code', 'Inline math', 'Code block', 'Math block', 'Quote']) {
       expect(screen.queryByRole('button', { name })).toBeNull()
     }
   })
