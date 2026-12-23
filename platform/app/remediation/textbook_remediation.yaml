@@ -313,10 +313,16 @@ steps:
     description: "Build each page from its kept and flagged blocks and stop the job on a broken check"
 
   - agent: transform
+    description: "Flag a block that uses a colour as a pointer or a key, with the wording the model suggested"
+    config:
+      update: [items]
+      value: '.items |= map(if .metadata.remediation != null and .metadata.decisions != null then (.metadata.decisions | map({key: .id, value: .}) | from_entries) as $d | .metadata.remediation.blocks |= map(. as $b | ($d[$b.id] // {}) as $x | if $b.type != "figure" and ($x.colour_use == "pointer" or $x.colour_use == "key") then .flags += [{code: "colour_use", step: "colour", reason: ("colour used as a " + $x.colour_use + (if ($x.colour_hint // "") != "" then "; suggested wording: " + $x.colour_hint else "" end))}] else . end) else . end)'
+
+  - agent: transform
     description: "Flag a block with the correction the model suggested, for the reviewer to accept"
     config:
       update: [items]
-      value: '([.items[] | select(.metadata.remediation != null) | .metadata.remediation.blocks[] | (.text, (.items | join(" ")))] | join(" ")) as $book | def inv: gsub("[\u200c\u200d\\s]"; ""); def core: gsub("[^\\p{L}\\p{N}\\p{M}]"; ""); def digs: [match("\\p{N}"; "g").string]; def newword($x): (($x.replacement | split(" ")) - ($x.found | split(" "))) | map(gsub("^[\\p{P}\\p{S}]+|[\\p{P}\\p{S}]+$"; "")) | map(select(length > 0)) | (.[0] // ""); .items |= map(if .metadata.proposals != null and .metadata.remediation != null then .metadata.proposals as $p | .metadata.remediation.blocks |= map(. as $b | ($b.text + " " + ($b.items | join(" "))) as $source | [$p[] | . as $x | select(($x.confidence == "high" and $x.print_reading == $x.replacement and $x.print_reading != $x.found) and $x.found != $x.replacement and ($x.block_id == $b.id) and ($source | contains($x.found)) and (($x.found | inv) != ($x.replacement | inv)) and (($x.found | core) != ($x.replacement | core)) and (($x.found | digs) == ($x.replacement | digs)) and (newword($x) as $w | $w != "" and ((($book | split($w) | length) - 1) >= 2)))] as $s | if ($s | length) > 0 then .review_needed = true | .review_reason = ([.review_reason] + [$s[] | "OCR may differ from the print: " + .found + " -> " + .replacement] | map(select(. != null and . != "")) | join("; ")) else . end) else . end)'
+      value: '([.items[] | select(.metadata.remediation != null) | .metadata.remediation.blocks[] | (.text, (.items | join(" ")))] | join(" ")) as $book | def inv: gsub("[\u200c\u200d\\s]"; ""); def core: gsub("[^\\p{L}\\p{N}\\p{M}]"; ""); def digs: [match("\\p{N}"; "g").string]; def newword($x): (($x.replacement | split(" ")) - ($x.found | split(" "))) | map(gsub("^[\\p{P}\\p{S}]+|[\\p{P}\\p{S}]+$"; "")) | map(select(length > 0)) | (.[0] // ""); .items |= map(if .metadata.proposals != null and .metadata.remediation != null then .metadata.proposals as $p | .metadata.remediation.blocks |= map(. as $b | ($b.text + " " + ($b.items | join(" "))) as $source | [$p[] | . as $x | select(($x.confidence == "high" and $x.print_reading == $x.replacement and $x.print_reading != $x.found) and $x.found != $x.replacement and ($x.block_id == $b.id) and ($source | contains($x.found)) and (($x.found | inv) != ($x.replacement | inv)) and (($x.found | core) != ($x.replacement | core)) and (($x.found | digs) == ($x.replacement | digs)) and (newword($x) as $w | $w != "" and ((($book | split($w) | length) - 1) >= 2)))] as $s | if ($s | length) > 0 then .flags += [$s[] | {code: "ocr_suggestion", step: "ocr_suggestions", reason: ("OCR may differ from the print: " + .found + " -> " + .replacement)}] else . end) else . end)'
   - agent: decode_codes
     description: "Replace a figure that holds only QR codes with its links as text, and use other codes as the figure's alt text"
     config:
@@ -385,16 +391,25 @@ steps:
           feedback: "alt_text uses a hedge, an interpretation word or an ellipsis. Delete it. Describe only what the figure shows, and give a size only when a number or scale in the figure states it."
 
   - agent: transform
+    description: "Turn the alt text check the model made into a review flag"
+    config:
+      update: [items]
+      value: '.items |= map(if .metadata.kind == "image" and .metadata.accessibility != null and .metadata.accessibility.flags == null then .metadata.accessibility |= (.flags = (if .review_needed == true then [{code: "alt_text", step: "alt_text", reason: (.review_reason // "")}] else [] end)) else . end)'
+
+  - agent: transform
     description: "Flag an alt text that names a colour for review"
     config:
       update: [items]
-      value: '.items |= map(if .metadata.kind == "image" and .metadata.accessibility != null and (.metadata.accessibility.alt_text | gsub("\"[^\"]*\"|“[^”]*”"; "") | test("\\b(red|blue|green|yellow|orange|pink|purple|violet|brown|black|white|gr[ae]y|gold(en)?|silver|colou?r(s|ed|ful)?|shades?|dark|bright)\\b|लाल|नीला|नीली|हरा|हरी|पीला|पीली|नारंगी|गुलाबी|बैंगनी|भूरा|काला|काली|सफ़?ेद|सुनहरा|रंग"; "i")) then .metadata.accessibility |= (.review_needed = true | .review_reason = ([.review_reason, "alt text may name a colour"] | map(select(. != null and . != "")) | join("; "))) else . end)'
+      value: '.items |= map(if .metadata.kind == "image" and .metadata.accessibility != null and (.metadata.accessibility.alt_text | gsub("\"[^\"]*\"|“[^”]*”"; "") | test("\\b(red|blue|green|yellow|orange|pink|purple|violet|brown|black|white|gr[ae]y|gold(en)?|silver|colou?r(s|ed|ful)?|shades?|dark|bright)\\b|लाल|नीला|नीली|हरा|हरी|पीला|पीली|नारंगी|गुलाबी|बैंगनी|भूरा|काला|काली|सफ़?ेद|सुनहरा|रंग"; "i")) then .metadata.accessibility |= (.flags += [{code: "alt_text_colour", step: "alt_text", reason: "alt text may name a colour"}]) else . end)'
 
   - agent: transform
     description: "Flag an alt text that compares looks or guesses a size"
     config:
       update: [items]
-      value: '.items |= map(if .metadata.kind == "image" and .metadata.accessibility != null and (.metadata.accessibility.alt_text | test("\\b(looks? like|appears?|seems?|resembl\\w*|similar to|approximate\\w*|teaches|demonstrates|illustrates|represents)\\b|\\.\\.\\.|…|\\babout [0-9]+ times|प्रतीत|लगता है|सिखाता है|दर्शाता है"; "i")) then .metadata.accessibility |= (.review_needed = true | .review_reason = ([.review_reason, "alt text may guess how the figure looks"] | map(select(. != null and . != "")) | join("; "))) else . end)'
+      value: '.items |= map(if .metadata.kind == "image" and .metadata.accessibility != null and (.metadata.accessibility.alt_text | test("\\b(looks? like|appears?|seems?|resembl\\w*|similar to|approximate\\w*|teaches|demonstrates|illustrates|represents)\\b|\\.\\.\\.|…|\\babout [0-9]+ times|प्रतीत|लगता है|सिखाता है|दर्शाता है"; "i")) then .metadata.accessibility |= (.flags += [{code: "alt_text_guess", step: "alt_text", reason: "alt text may guess how the figure looks"}]) else . end)'
+
+  - agent: aggregate_review_feedback
+    description: "Merge every review flag of a block and of an alt text into the reason the reviewer reads"
 
   - agent: transform
     description: "Stop the job when too many pages or figures fell back"
