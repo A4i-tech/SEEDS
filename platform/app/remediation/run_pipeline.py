@@ -45,7 +45,7 @@ from pydantic import TypeAdapter  # noqa: E402
 from app.remediation import (  # noqa: E402, F401
     detach_content,
 )
-from app.remediation.tracing import setup_tracing  # noqa: E402
+from app.remediation.tracing import setup_tracing, trace_job  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -106,8 +106,9 @@ async def run_pipeline(
     await asyncio.sleep(0)
     logger.info("remediation: pipeline %s started run_id=%s", pipeline_path.name, ctx.run_id)
     try:
-        async with asyncio.timeout(timeout):
-            results = await runner.run(ctx)
+        with trace_job(runner, pipeline_path.stem):
+            async with asyncio.timeout(timeout):
+                results = await runner.run(ctx)
     except TimeoutError as exc:
         logger.error("remediation: pipeline %s run_id=%s timed out after %ss at step %s", pipeline_path.name, ctx.run_id, timeout, last_step)
         raise RuntimeError(

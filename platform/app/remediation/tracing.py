@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Any
 
 from pydantic_ai import Agent
 from pydantic_ai.embeddings import Embedder
@@ -45,3 +48,43 @@ def setup_tracing() -> None:
         str(settings.langfuse_record_content).lower(),
     )
     _done = True
+
+
+@contextmanager
+def trace_job(runner: Any, name: str) -> Iterator[None]:
+    """Group one pipeline run into one trace, with one span for each step."""
+    if not _done:
+        yield
+        return
+    from langfuse import get_client
+
+    client = get_client()
+    for step in runner.steps:
+        _trace_step(client, step, runner.step_descriptions.get(id(step)) or type(step).__name__)
+    with client.start_as_current_observation(as_type="span", name=name):
+        yield
+
+
+def _trace_step(client: Any, step: Any, name: str) -> None:
+    run = step.run
+
+    async def traced(ctx: Any) -> Any:
+        raised = None
+        with client.start_as_current_observation(as_type="span", name=name) as span:
+            try:
+                result = await run(ctx)
+                status, error = result.status.value, result.error
+            except Exception as exc:
+                raised, status, error = exc, "failure", str(exc)
+            output = {"status": status}
+            # Error text can hold page content.
+            if error and get_settings().langfuse_record_content:
+                output["error"] = error
+            span.update(output=output, level="ERROR" if status == "failure" else "DEFAULT")
+        # Raised outside the span, so OpenTelemetry does not record the error text.
+        if raised:
+            raise raised
+        return result
+
+    # omni_ingest has no step hook, and steps are pydantic models that reject assignment.
+    object.__setattr__(step, "run", traced)

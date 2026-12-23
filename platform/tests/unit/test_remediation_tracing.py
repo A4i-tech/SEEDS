@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import sys
 import types
 from types import SimpleNamespace
 
 import pytest
+from omni_ingest.core.model import Resource
+from omni_ingest.core.pipeline import IngestionContext, create_pipeline_from_config
+from omni_ingest.port.metadata_store import NullMetadataStore
+from pydantic import TypeAdapter
 from pydantic_ai import Agent
 from pydantic_ai.embeddings import Embedder
 
@@ -111,3 +116,52 @@ def test_base_url_env_is_passed_and_logged_without_warning(monkeypatch, caplog):
         tracing.setup_tracing()
     assert created[0]["base_url"] == "https://env.example.com"
     assert [r.levelno for r in caplog.records if r.name == tracing.logger.name] == [logging.INFO]
+
+
+@pytest.mark.parametrize("record", [False, True])
+def test_trace_job_nests_one_span_per_step_under_the_job(monkeypatch, tmp_path, record):
+    spans, stack = [], []
+
+    class Span:
+        def __init__(self, name):
+            self.name, self.output, self.level, self.exited_with = name, None, None, None
+
+        def __enter__(self):
+            spans.append((stack[-1].name if stack else None, self))
+            stack.append(self)
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            self.exited_with = exc_type
+            stack.pop()
+
+        def update(self, output, level):
+            self.output, self.level = output, level
+
+    mod = types.ModuleType("langfuse")
+    mod.get_client = lambda: SimpleNamespace(start_as_current_observation=lambda as_type, name: Span(name))
+    monkeypatch.setitem(sys.modules, "langfuse", mod)
+    monkeypatch.setattr(tracing, "_done", True)
+    _use(monkeypatch, _settings(langfuse_record_content=record))
+
+    pipeline = tmp_path / "p.yaml"
+    pipeline.write_text(
+        "pipeline_id: p\ndomain_profile: test\ninput_modality: document\nsteps:\n"
+        "  - agent: transform\n    description: First\n    config: {path: .metadata.a, value: '.metadata.a = 1'}\n"
+        "  - agent: transform\n    description: Second\n    config: {path: .metadata.b, value: 'error(\"page text\")'}\n"
+    )
+    runner = create_pipeline_from_config(pipeline)
+
+    async def run():
+        root = IngestionContext(resource=TypeAdapter(Resource).validate_python(str(pipeline)), store=NullMetadataStore())
+        [ctx] = [child async for child in runner.flatten(root)]
+        with tracing.trace_job(runner, "job"):
+            await runner.run(ctx)
+
+    asyncio.run(run())
+
+    assert [(parent, span.name) for parent, span in spans] == [(None, "job"), ("job", "First"), ("job", "Second")]
+    assert spans[1][1].output == {"status": "success"}
+    failed = spans[2][1]
+    assert (failed.output["status"], failed.level, failed.exited_with) == ("failure", "ERROR", None)
+    assert ("error" in spans[2][1].output) is record
