@@ -46,8 +46,7 @@ async def validate_jpeg_upload(file: UploadFile) -> bytes:
         raise ValidationError(f"{file.filename} is larger than {MAX_IMAGE_BYTES // (1024 * 1024)} MB.")
 
     try:
-        with Image.open(io.BytesIO(data), formats=["JPEG"]) as image:
-            image.verify()
+        Image.open(io.BytesIO(data), formats=["JPEG"])
     except UnidentifiedImageError:
         raise ValidationError(f"File {file.filename} is not a JPEG image") from None
 
