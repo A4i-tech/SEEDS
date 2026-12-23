@@ -397,14 +397,14 @@ async def test_upload_image_blocks_a_different_tenant(repo, db):
 @pytest.mark.asyncio
 async def test_read_region_returns_the_text_without_image_references(repo, db, monkeypatch):
     created = await _create(repo)
-    run = AsyncMock(return_value={"items": [{"content": "# Region text\n\n![img-0.jpeg](img-0.jpeg)"}]})
+    run = AsyncMock(return_value={"items": [{"content": "# Region text\n\nWrite ![alt](path).\n\n![img-0.jpeg](img-0.jpeg)"}]})
     monkeypatch.setattr("app.services.textbook_remediation.run_pipeline", run)
 
     result = await TextbookRemediationService(db, _StubBlob()).read_region(
         {"tenant_id": "tenant-a"}, created.job_id, _jpeg_bytes()
     )
 
-    assert result.markdown == "# Region text"
+    assert result.markdown == "# Region text\n\nWrite ![alt](path)."
 
 
 @pytest.mark.asyncio

@@ -60,7 +60,7 @@ _TERMINAL: tuple[JobStatus, ...] = (
     JobStatus.FAILED,
 )
 _IMAGE_REF = re.compile(r'\]\(images/([^)\s"]+)')
-_IMAGE_MARKDOWN = re.compile(r"!\[[^\]]*\]\([^)]*\)")
+_IMAGE_MARKDOWN = re.compile(r"!\[([^\]]*)\]\(\1\)")
 
 
 class TextbookRemediationService:
