@@ -97,6 +97,14 @@ def _alt_only_figure(match: re.Match) -> str:
     return f"![{alt}]({match.group(1)})"
 
 
+_MATH_RE = re.compile(r"\$\$.+?\$\$|\$(?!\s)[^$\n]+?(?<!\s)\$", re.DOTALL)
+_LEADING_EQUALS_RE = re.compile(r"(\A\$\$?|\\\\|\\begin\{aligned\})(\s*)&?\s*=")
+
+
+def anchor_leading_equals(text: str) -> str:
+    return _MATH_RE.sub(lambda math: _LEADING_EQUALS_RE.sub(r"\1\2\\text{ } =", math.group()), text)
+
+
 def markdown_to_format(
     text: str,
     to: str,
@@ -105,6 +113,7 @@ def markdown_to_format(
     reference_docx: Path | None = None,
 ) -> None:
     text = _UNLABELLED_FIGURE_RE.sub(_alt_only_figure, _HTML_COMMENT_RE.sub("", _MATHML_RE.sub(_math_to_text, text)))
+    text = anchor_leading_equals(text)
     extra_args = ["--standalone"]
 
     if resource_root is not None:
@@ -261,16 +270,6 @@ def _strip_garbled(
     return _CONTROL_CHARS_RE.sub("", text).strip()
 
 
-def _bbox_points(meta: dict[str, object]) -> list[float] | None:
-    bbox = meta.get("bbox")
-    if not bbox:
-        return None
-    if meta.get("source") == "pdf":
-        return [float(v) for v in bbox]
-    dpi = (meta.get("page_dimensions") or {}).get("dpi")
-    return [float(v) * 72 / dpi for v in bbox] if dpi else None
-
-
 def _collect_image(
     item: dict[str, object], meta: dict[str, object], page_num: int, images_dir: Path, corpus: _Corpus
 ) -> None:
@@ -322,7 +321,6 @@ def _collect_image(
             "alt_text": fig_data["alt_text"],
             "observed_result": fig_data["observed_result"],
             "status": "described" if not fig_data["review_needed"] else "needs_check",
-            "bbox_points": _bbox_points(meta),
         }
     )
     if fig_data["review_needed"]:

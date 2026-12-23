@@ -52,9 +52,6 @@ steps:
       update: [items]
       value: "."
 
-  - agent: simplify_math
-    description: "Rewrite each $..$ or $$..$$ formula built only from fractions, powers, subscripts, roots, Greek letters, common operators and aligned rows as plain text, one line per row, and leave any other formula as it is"
-
   - agent: recover_figures
     description: "Add figures that are in the PDF and that the OCR did not return, with a marker at the end of the page"
 
