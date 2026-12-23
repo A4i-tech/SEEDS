@@ -31,7 +31,7 @@ class ExtractItem(BaseModel):
 
 class ExtractRequest(BaseModel):
     site_id: str
-    items: list[ExtractItem] = Field(default_factory=list, max_length=500)
+    items: list[ExtractItem] = Field(min_length=1, max_length=500)
 
     @model_validator(mode="after")
     def _skip_oversized_items(self) -> Self:
@@ -47,6 +47,8 @@ class ExtractRequest(BaseModel):
                 )
             else:
                 kept.append(item)
+        if not kept:
+            raise ValueError("Items must not be empty.")
         self.items = kept
         return self
 

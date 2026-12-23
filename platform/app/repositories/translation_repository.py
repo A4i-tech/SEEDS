@@ -8,6 +8,7 @@ from pymongo import UpdateOne
 from pymongo.asynchronous.database import AsyncDatabase
 from pymongo.results import BulkWriteResult
 
+from app.models.requests.translation_requests import ExtractItem
 from app.repositories.base_repository import BaseRepository
 
 logger = logging.getLogger(__name__)
@@ -25,6 +26,10 @@ class TranslationRepository(BaseRepository):
     async def ensure_indexes(cls, db: AsyncDatabase) -> None:
         await db[cls.COLLECTION].create_index([("site_id", 1), ("route", 1), ("key", 1)], unique=True)
         await db[cls.COLLECTION].create_index([("site_id", 1), ("route", 1), ("updated_at", 1)])
+        await db[cls.COLLECTION].create_index(
+            [("site_id", 1), ("source_lang", 1), ("source_text", 1)],
+            name="site_id_1_source_lang_1_source_text_1",
+        )
 
     async def upsert_source(
         self,
@@ -34,23 +39,32 @@ class TranslationRepository(BaseRepository):
         source_lang: str,
         text: str,
     ) -> None:
+        await self.upsert_sources(site_id, [ExtractItem(route=route, key=key, source_lang=source_lang, text=text)])
+
+    async def upsert_sources(self, site_id: str, items: list[ExtractItem]) -> None:
+        if not items:
+            return
         now = datetime.now(UTC)
-        await self._col.update_one(
-            {"site_id": site_id, "route": route, "key": key},
-            {
-                "$setOnInsert": {
-                    "site_id": site_id,
-                    "route": route,
-                    "key": key,
-                    "source_lang": source_lang,
-                    "source_text": text,
-                    "translations": {},
-                    "created_at": now,
-                    "updated_at": now,
-                }
-            },
-            upsert=True,
-        )
+        ops = [
+            UpdateOne(
+                {"site_id": site_id, "route": item.route, "key": item.key},
+                {
+                    "$setOnInsert": {
+                        "site_id": site_id,
+                        "route": item.route,
+                        "key": item.key,
+                        "source_lang": item.source_lang,
+                        "source_text": item.text,
+                        "translations": {},
+                        "created_at": now,
+                        "updated_at": now,
+                    }
+                },
+                upsert=True,
+            )
+            for item in items
+        ]
+        await self._col.bulk_write(ops, ordered=False)
 
     async def find_by_route(self, site_id: str, route: str) -> list[dict[str, Any]]:
         return await self._col.find({"site_id": site_id, "route": route}).to_list(length=None)
