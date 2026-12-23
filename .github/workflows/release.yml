@@ -62,7 +62,10 @@ jobs:
           else
             range=HEAD~1..HEAD
           fi
-          notes=$(.github/scripts/release-notes.sh notes "$range" "${tag#release-}")
+          notes=$(gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/pulls" --jq '.[0].body // empty')
+          if [ -z "$notes" ]; then
+            notes=$(.github/scripts/release-notes.sh notes "$range" "${tag#release-}")
+          fi
           gh release create "$tag" --target "${{ github.sha }}" --notes "$notes"
 
   back-sync:

@@ -40,7 +40,12 @@ jobs:
           number=$(gh pr list --base a4i/main --head a4i/staging --state open --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0].number')
           git fetch --tags origin
           version=$(.github/scripts/release-notes.sh version)
-          body=$(.github/scripts/release-notes.sh notes origin/a4i/main..origin/a4i/staging "$version")
+          existing=""
+          if [ -n "$number" ]; then
+            existing=$(mktemp)
+            gh api "repos/${{ github.repository }}/pulls/$number" --jq .body > "$existing"
+          fi
+          body=$(.github/scripts/release-notes.sh notes origin/a4i/main..origin/a4i/staging "$version" $existing)
           created=false
           if [ -z "$number" ]; then
             created=true
