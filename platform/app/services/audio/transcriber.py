@@ -49,7 +49,7 @@ class AudioTranscriber:
         if self.analysis_enabled and (settings.openai_api_key or base_url):
             self.client = AsyncOpenAI(api_key=settings.openai_api_key or "dummy", base_url=base_url)
         elif self.analysis_enabled:
-            logger.warning("AudioTranscriber: OPENAI_API_KEY not set — transcription disabled")
+            logger.warning("AudioTranscriber: transcription disabled. Set OPENAI_API_KEY or TRANSCRIPTION_BASE_URL to enable it.")
         else:
             logger.info("AudioTranscriber: AUDIO_ANALYSIS_ENABLED=false")
 

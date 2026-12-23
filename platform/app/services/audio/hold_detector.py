@@ -38,7 +38,7 @@ class HoldDetector:
             self.client: AsyncOpenAI | None = AsyncOpenAI(api_key=settings.openai_api_key or "dummy", base_url=base_url)
         else:
             self.client = None
-            logger.warning("HoldDetector: OPENAI_API_KEY not set — rule-based mode only")
+            logger.warning("HoldDetector: rule-based mode only. Set OPENAI_API_KEY or EMBEDDING_BASE_URL to enable semantic detection.")
 
         self.threshold = float(os.getenv("AUDIO_HOLD_SIMILARITY_THRESHOLD", str(threshold)))
         self.min_chars = int(os.getenv("AUDIO_HOLD_MIN_TEXT_CHARS", "6"))
