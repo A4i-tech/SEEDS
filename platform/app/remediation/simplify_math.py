@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import re
 
-from omni_ingest.core.content import markdown_content, page_items, page_text
-from omni_ingest.core.model import ResolvedResource, Step, StepResult, StepStatus
+from omni_ingest.core.content import page_items
+from omni_ingest.core.model import ByteContent, ResolvedResource, Step, StepResult, StepStatus
 from omni_ingest.core.pipeline import IngestionContext, register_step
 
 ENGINE_NAME = "simplify_math"
@@ -145,10 +145,10 @@ def simplify_math(text: str) -> str:
 class SimplifyMathAgent(Step):
     async def run(self, ctx: IngestionContext[ResolvedResource]) -> StepResult:
         for page in page_items(ctx):
-            text = await page_text(ctx, page)
+            text = await page.text(ctx)
             simplified = simplify_math(text)
             if simplified != text:
-                page.content = markdown_content(page, simplified)
+                page.content = ByteContent.from_text(simplified, "text/markdown", page.content.encoding)
         return StepResult(status=StepStatus.SUCCESS, items=ctx.items)
 
 
