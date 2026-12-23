@@ -27,6 +27,10 @@ parameters:
       minimum: 1
       description: "Pages sampled, evenly spaced across the book, to build the book profile"
       default: 8
+    colour_words:
+      type: string
+      description: "Pattern for English and Hindi colour words in an alt text, escaped for a jq string"
+      default: '\\b(red|blue|green|yellow|orange|pink|purple|violet|brown|black|white|gr[ae]y|gold(en)?|silver|colou?r(s|ed|ful)?|shades?|dark|bright)\\b|लाल|नीला|नीली|हरा|हरी|पीला|पीली|नारंगी|गुलाबी|बैंगनी|भूरा|काला|काली|सफ़?ेद|सुनहरा|रंग'
 
 steps:
   - agent: page_chunking
@@ -165,6 +169,13 @@ steps:
         from a syllabus you recognise. Set a field to an empty string when the pages do
         not print it.
 
+        The grade is the class the book is written for. Give it only when the pages print it
+        with a word for class or grade, such as "Class 6" or "कक्षा 6". Copy it exactly as printed. A chapter, unit,
+        section, page or file code number is never the grade. A single chapter often prints
+        no grade: then set grade to an empty string.
+        The subject is the school subject, such as science or mathematics, not the chapter
+        title or its topic.
+
         In style_notes, describe how this book writes, as the pages show it: the script
         its digits use, the language of its units and symbols, how it numbers headings and
         lists, and any mixing of languages on one page. Describe only what you see. These
@@ -180,6 +191,9 @@ steps:
           style_notes: {type: string}
           evidence: {type: string, description: "The printed line each value came from"}
         required: [grade, subject, language, board, title, style_notes, evidence]
+      assertions:
+        - expr: '.grade == "" or ((.grade | test("\\p{L}")) and (.grade as $grade | $item.text | contains($grade)))'
+          feedback: "grade is not printed on these pages with its class word. Copy it exactly as printed, or set it to an empty string."
 
   - agent: extract
     description: "Read the printed label of every list item from the page image"
@@ -306,10 +320,10 @@ steps:
       value: '.items |= map(if .metadata.blocks != null and .metadata.decisions == null then .metadata.degraded = true | .metadata.decisions = [.metadata.blocks[] | {id: .id, action: "flag", reason: "page decision unavailable", label_of: "", colour_use: "none", colour_hint: ""}] else . end)'
 
   - agent: transform
-    description: "Keep one top heading: every heading after the first block of page 1 is at least level 2"
+    description: "Keep one top heading: every heading after the first heading of page 1 is at least level 2"
     config:
       update: [items]
-      value: '.items |= map(. as $p | if .metadata.blocks != null then .metadata.blocks |= map(if .type == "heading" and (($p.metadata.page // 0) != 1 or .id != "b1") then .level = ([.level, 2] | max) else . end) else . end)'
+      value: '.items |= map(if .metadata.blocks != null then (.metadata.page == 1) as $first | [.metadata.decisions[] | select(.action == "drop") | .id] as $drop | ([.metadata.blocks[] | select($first and .type == "heading" and (.id | IN($drop[]) | not)) | .id][0]) as $top | .metadata.blocks |= map(if .type == "heading" and .id != $top then .level = ([.level, 2] | max) else . end) else . end)'
 
   - agent: build_page
     description: "Build each page from its kept and flagged blocks and stop the job on a broken check"
@@ -324,7 +338,7 @@ steps:
     description: "Flag a block with the correction the model suggested, for the reviewer to accept"
     config:
       update: [items]
-      value: '([.items[] | select(.metadata.remediation != null) | .metadata.remediation.blocks[] | (.text, (.items | join(" ")))] | join(" ")) as $book | def inv: gsub("[\u200c\u200d\\s]"; ""); def core: gsub("[^\\p{L}\\p{N}\\p{M}]"; ""); def digs: [match("\\p{N}"; "g").string]; def newword($x): (($x.replacement | split(" ")) - ($x.found | split(" "))) | map(gsub("^[\\p{P}\\p{S}]+|[\\p{P}\\p{S}]+$"; "")) | map(select(length > 0)) | (.[0] // ""); .items |= map(if .metadata.proposals != null and .metadata.remediation != null then .metadata.proposals as $p | .metadata.remediation.blocks |= map(. as $b | ($b.text + " " + ($b.items | join(" "))) as $source | [$p[] | . as $x | select(($x.confidence == "high" and $x.print_reading == $x.replacement and $x.print_reading != $x.found) and $x.found != $x.replacement and ($x.block_id == $b.id) and ($source | contains($x.found)) and (($x.found | inv) != ($x.replacement | inv)) and (($x.found | core) != ($x.replacement | core)) and (($x.found | digs) == ($x.replacement | digs)) and (newword($x) as $w | $w != "" and ((($book | split($w) | length) - 1) >= 2)))] as $s | if ($s | length) > 0 then .flags += [$s[] | {code: "ocr_suggestion", step: "ocr_suggestions", reason: ("OCR may differ from the print: " + .found + " -> " + .replacement)}] else . end) else . end)'
+      value: '([.items[] | select(.metadata.remediation != null) | .metadata.remediation.blocks[] | (.text, (.items | join(" ")))] | join(" ")) as $book | def inv: gsub("[\u200c\u200d\\s]"; ""); def core: gsub("[^\\p{L}\\p{N}\\p{M}]"; ""); def digs: [match("\\p{N}"; "g").string]; def holds($w): split($w) as $part | any(range(1; $part | length); . as $i | ($part[$i - 1] | test("[\\p{L}\\p{M}\\p{N}\u200c\u200d]$") | not) and ($part[$i] | test("^[\\p{L}\\p{M}\\p{N}\u200c\u200d]") | not)); def newword($x): (($x.replacement | split(" ")) - ($x.found | split(" "))) | map(gsub("^[\\p{P}\\p{S}]+|[\\p{P}\\p{S}]+$"; "")) | map(select(length > 0)) | (.[0] // ""); .items |= map(if .metadata.proposals != null and .metadata.remediation != null then .metadata.proposals as $p | .metadata.remediation.blocks |= map(. as $b | ($b.text + " " + ($b.items | join(" "))) as $source | [$p[] | . as $x | select(($x.confidence == "high" and $x.print_reading == $x.replacement and $x.print_reading != $x.found) and $x.found != $x.replacement and ($x.block_id == $b.id) and ($source | holds($x.found)) and (($x.found | inv) != ($x.replacement | inv)) and (($x.found | core) != ($x.replacement | core)) and (($x.found | digs) == ($x.replacement | digs)) and (newword($x) as $w | $w != "" and ((($book | split($w) | length) - 1) >= 2)))] as $s | if ($s | length) > 0 then .flags += [$s[] | {code: "ocr_suggestion", step: "ocr_suggestions", reason: ("OCR may differ from the print: " + .found + " -> " + .replacement)}] else . end) else . end)'
   - agent: decode_codes
     description: "Replace a figure that holds only QR codes with its links as text, and use other codes as the figure's alt text"
     config:
@@ -373,6 +387,9 @@ steps:
         person that the image does not show. Never say a part is labeled, or quote a label,
         unless the label is printed in the image and you can read it.
 
+        Set names_colour to true when your alt_text holds a word, in any language, that names a
+        colour or a shade.
+
         When you cannot tell what the figure shows, or part of it is unreadable, set review_needed with a short review_reason, and describe
         only what you can tell. The printed label tells you what the figure is. Do not
         repeat it in alt_text. Write alt_text in the language of the book.
@@ -386,7 +403,8 @@ steps:
           alt_text: {type: string}
           review_needed: {type: boolean}
           review_reason: {type: string}
-        required: [alt_text, review_needed, review_reason]
+          names_colour: {type: boolean}
+        required: [alt_text, review_needed, review_reason, names_colour]
       assertions:
         - expr: '.review_needed or (.alt_text | length) > 0'
           feedback: "alt_text is empty. Describe the figure, or set review_needed."
@@ -403,7 +421,47 @@ steps:
     description: "Flag an alt text that names a colour for review"
     config:
       update: [items]
-      value: '.items |= map(if .metadata.kind == "image" and .metadata.accessibility != null and (.metadata.accessibility.alt_text | gsub("\"[^\"]*\"|“[^”]*”"; "") | test("\\b(red|blue|green|yellow|orange|pink|purple|violet|brown|black|white|gr[ae]y|gold(en)?|silver|colou?r(s|ed|ful)?|shades?|dark|bright)\\b|लाल|नीला|नीली|हरा|हरी|पीला|पीली|नारंगी|गुलाबी|बैंगनी|भूरा|काला|काली|सफ़?ेद|सुनहरा|रंग"; "i")) then .metadata.accessibility |= (.flags += [{code: "alt_text_colour", step: "alt_text", reason: "alt text may name a colour"}]) else . end)'
+      value: '.items |= map(if .metadata.kind == "image" and .metadata.accessibility != null and (.metadata.accessibility.names_colour == true or (.metadata.accessibility.alt_text | gsub("\"[^\"]*\"|“[^”]*”"; "") | test("${.config.colour_words}"; "i"))) then .metadata.accessibility |= (.flags += [{code: "alt_text_colour", step: "alt_text", reason: "alt text may name a colour"}]) else . end)'
+
+  - agent: extract
+    description: "Rewrite an alt text that names a colour so that it names none"
+    config:
+      foreach: '.items[] | select(.metadata.kind == "image" and ((.metadata.accessibility.flags // []) | any(.code == "alt_text_colour")))'
+      input: "[.id]"
+      context: '"Alt text:\n" + .metadata.accessibility.alt_text'
+      path: ".metadata.alt_text_check"
+      on_error: '{alt_text: "", still_names_colour: true}'
+      model: ${.config.verify_model}
+      concurrency: ${.config.page_concurrency}
+      retries: 3
+      prompt: |
+        You are given the figure and its alt text from a school textbook. The alt text is for a
+        reader who has no sight, and that reader cannot use colour. Work from the alt text. Use
+        the figure only to check a label or a position that you keep. Never add anything the alt
+        text does not already say.
+
+        Rewrite it without any word, in any language, that names a colour or a shade, or says how
+        light, dark or bright something is. Keep every other fact and every printed label
+        exactly, and point at things by label, position, shape, pattern, count or order. When
+        a colour is the only thing that tells two parts apart, say that the parts are
+        different and keep their labels. Text inside quotation marks is printed in the figure:
+        keep it exactly, even when it names a colour. Never say anything about colour itself, not
+        even that no colour is named. When the alt text holds no such word, return
+        it unchanged, character for character. Write in the language of the alt text. Last, read
+        the alt_text you wrote, not the one you were given. Set still_names_colour to true only
+        when what you wrote holds such a word.
+      schema:
+        type: object
+        properties:
+          alt_text: {type: string}
+          still_names_colour: {type: boolean}
+        required: [alt_text, still_names_colour]
+
+  - agent: transform
+    description: "Use the alt text without colour words"
+    config:
+      update: [items]
+      value: '.items |= map(if .metadata.alt_text_check != null then .metadata.alt_text_check as $c | (if ($c.still_names_colour | not) and $c.alt_text != "" and (($c.alt_text | gsub("\"[^\"]*\"|“[^”]*”"; "") | test("${.config.colour_words}"; "i")) | not) then .metadata.accessibility |= (.alt_text = $c.alt_text | .flags |= map(select(.code != "alt_text_colour"))) else . end) | del(.metadata.alt_text_check) else . end)'
 
   - agent: transform
     description: "Flag an alt text that compares looks or guesses a size"

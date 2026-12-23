@@ -78,9 +78,9 @@ def _resolve_models(job: RemediationJob) -> JobModels:
     pipeline = yaml.safe_load(PIPELINE_PATH.read_text(encoding="utf-8"))
     parameters = pipeline.get("parameters", {})
     steps = pipeline.get("steps", [])
-    verify = _step_model(steps, ".metadata.verified", parameters)
+    verify = _step_model(steps, ".metadata.proposals", parameters)
     alt_text = _step_model(steps, ".metadata.accessibility", parameters)
-    block_tree = _step_model(steps, ".metadata.remediation", parameters)
+    block_tree = _step_model(steps, ".metadata.decisions", parameters)
     translation = omni_settings.default_translation_model if job.target_language else None
     return JobModels(ocr=ocr, verify=verify, block_tree=block_tree, alt_text=alt_text, translation=translation)
 

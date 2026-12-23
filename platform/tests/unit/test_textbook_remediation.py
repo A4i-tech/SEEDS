@@ -660,7 +660,7 @@ async def test_verify_job_uploads_go_under_the_verified_path(repo, monkeypatch, 
 _YAML_STEPS = """
 - agent: extract
   config:
-    path: ".metadata.verified"
+    path: ".metadata.proposals"
     model: ${{.config.verify_model}}
 - agent: extract
   config:
@@ -668,7 +668,7 @@ _YAML_STEPS = """
     model: ${{.config.verify_model}}
 - agent: extract
   config:
-    path: ".metadata.remediation"
+    path: ".metadata.decisions"
 {block_tree_config}
 """
 
@@ -706,6 +706,14 @@ def test_resolve_models_reads_block_tree_model_when_step_declares_it(monkeypatch
     )
     models = _resolve_models(job)
     assert models.block_tree == "azure-responses:gpt-4.1-mini"
+
+
+def test_resolve_models_finds_every_model_step_of_the_shipped_pipeline():
+    job = RemediationJob(
+        job_id="j", tenant_id="t", source_name="book.pdf", source_url="u", language="kn", status="running", stage="ocr",
+    )
+    models = _resolve_models(job)
+    assert models.verify and models.block_tree and models.alt_text
 
 
 def test_resolve_models_sets_translation_when_target_language_requested(monkeypatch, tmp_path):
