@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime
+from itertools import batched
 from typing import Any
 
 from pymongo import UpdateOne
@@ -169,14 +170,14 @@ class TranslationRepository(BaseRepository):
         source_langs = list({d.get("source_lang", "en") for d in docs})
         source_texts = list({d["source_text"] for d in docs})
         matches: dict[tuple[str, str], str] = {}
-        for start in range(0, len(source_texts), batch_size):
+        for batch in batched(source_texts, batch_size):
             cursor = await self._col.aggregate(
                 [
                     {
                         "$match": {
                             "site_id": site_id,
                             "source_lang": {"$in": source_langs},
-                            "source_text": {"$in": source_texts[start : start + batch_size]},
+                            "source_text": {"$in": list(batch)},
                             f"translations.{target_lang}.status": "approved",
                         }
                     },
@@ -188,8 +189,10 @@ class TranslationRepository(BaseRepository):
                     },
                 ]
             )
-            for row in await cursor.to_list(length=None):
-                matches[(row["_id"]["source_lang"], row["_id"]["source_text"])] = row["text"]
+            matches |= {
+                (row["_id"]["source_lang"], row["_id"]["source_text"]): row["text"]
+                async for row in cursor
+            }
         return matches
 
     async def reject_translation(self, translation_id: str, lang: str, rejected_by: str, reason: str) -> None:

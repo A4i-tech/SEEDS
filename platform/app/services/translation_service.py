@@ -297,13 +297,14 @@ class TranslationService:
             get_settings().translation_memory_batch_size,
         )
 
+        glossary_terms = await self._glossary_repo.find_by_lang(lang)
+
         for doc in docs:
             if not needs_generation(rules, doc, lang):
                 result[doc["key"]] = served_text(rules, doc, lang, first_party)
                 continue
 
             source_lang = doc.get("source_lang", "en")
-            glossary_terms = await self._glossary_repo.find_by_lang(lang)
             normalized_text = self._glossary.apply(doc["source_text"], glossary_terms)
 
             translated = matches.get((source_lang, doc["source_text"]))
