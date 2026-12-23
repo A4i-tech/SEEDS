@@ -26,6 +26,7 @@ from app.models.requests.content_requests import (
     WebsiteExtractRequest,
     WebsiteTranslationRequest,
 )
+from app.models.requests.translation_requests import ExtractItem
 from app.models.responses.content import (
     AudioContent,
     ContentItem,
@@ -434,7 +435,7 @@ async def _translate_and_persist(
 ) -> WebsiteTranslationResponse:
     lines = [line.strip() for line in body.content.splitlines() if line.strip()]
     items = [
-        {"route": body.route, "key": sdk_hash_text(line), "source_lang": "en", "text": line}
+        ExtractItem(route=body.route, key=sdk_hash_text(line), text=line)
         for line in lines
     ]
     await translation_service.extract_items(body.site_id, items)

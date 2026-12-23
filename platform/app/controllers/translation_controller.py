@@ -36,10 +36,7 @@ async def extract(
     body: ExtractRequest,
     service: TranslationService = Depends(get_translation_service),
 ) -> StatusResponse:
-    await service.extract_items(
-        body.site_id,
-        [item.model_dump() for item in body.items],
-    )
+    await service.extract_items(body.site_id, body.items)
     return StatusResponse(status="accepted")
 
 

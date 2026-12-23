@@ -10,6 +10,7 @@ from pymongo import UpdateOne
 from pymongo.asynchronous.database import AsyncDatabase
 from pymongo.errors import BulkWriteError
 
+from app.models.requests.translation_requests import ExtractItem
 from app.platform.auth.dependencies import get_db
 from app.platform.error_handling import NotFoundError, ValidationError
 from app.platform.settings import get_settings
@@ -135,12 +136,8 @@ class TranslationService:
     async def extract_items(
         self,
         site_id: str,
-        items: list[dict[str, Any]],
+        items: list[ExtractItem],
     ) -> None:
-        await self._ensure_site_active(site_id)
-        await self._repo.upsert_sources(site_id, items)
-
-    async def extract_items_for_review(self, site_id: str, items: list[dict[str, Any]]) -> None:
         await self._ensure_site_active(site_id)
         await self._repo.upsert_sources(site_id, items)
 

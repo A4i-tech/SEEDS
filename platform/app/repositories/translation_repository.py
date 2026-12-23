@@ -8,6 +8,7 @@ from pymongo import UpdateOne
 from pymongo.asynchronous.database import AsyncDatabase
 from pymongo.results import BulkWriteResult
 
+from app.models.requests.translation_requests import ExtractItem
 from app.repositories.base_repository import BaseRepository
 
 logger = logging.getLogger(__name__)
@@ -38,38 +39,22 @@ class TranslationRepository(BaseRepository):
         source_lang: str,
         text: str,
     ) -> None:
-        now = datetime.now(UTC)
-        await self._col.update_one(
-            {"site_id": site_id, "route": route, "key": key},
-            {
-                "$setOnInsert": {
-                    "site_id": site_id,
-                    "route": route,
-                    "key": key,
-                    "source_lang": source_lang,
-                    "source_text": text,
-                    "translations": {},
-                    "created_at": now,
-                    "updated_at": now,
-                }
-            },
-            upsert=True,
-        )
+        await self.upsert_sources(site_id, [ExtractItem(route=route, key=key, source_lang=source_lang, text=text)])
 
-    async def upsert_sources(self, site_id: str, items: list[dict[str, Any]]) -> None:
+    async def upsert_sources(self, site_id: str, items: list[ExtractItem]) -> None:
         if not items:
             return
         now = datetime.now(UTC)
         ops = [
             UpdateOne(
-                {"site_id": site_id, "route": item["route"], "key": item["key"]},
+                {"site_id": site_id, "route": item.route, "key": item.key},
                 {
                     "$setOnInsert": {
                         "site_id": site_id,
-                        "route": item["route"],
-                        "key": item["key"],
-                        "source_lang": item.get("source_lang", "en"),
-                        "source_text": item["text"],
+                        "route": item.route,
+                        "key": item.key,
+                        "source_lang": item.source_lang,
+                        "source_text": item.text,
                         "translations": {},
                         "created_at": now,
                         "updated_at": now,
