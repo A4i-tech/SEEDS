@@ -143,6 +143,25 @@ Handles accidental WebSocket disconnection and sends a reconnection message.
 
 ---
 
+## Storage settings
+
+The service reads audio from Azure Blob Storage by default. It can also read from any S3-compatible store.
+
+| Name | Backend | Meaning |
+| --- | --- | --- |
+| `STORAGE_BACKEND` | both | `azure` (default when unset) or `s3`. Any other value stops the service at start-up. |
+| `AZURE_STORAGE_CONNECTION_STRING` | azure | Optional. Used first when set. |
+| `AZURE_STORAGE_ACCOUNT_NAME` | azure | Required when no connection string is set. Storage account name. |
+| `AZURE_STORAGE_ACCOUNT_KEY` | azure | Optional. If unset, the service uses `DefaultAzureCredential`. |
+| `S3_ENDPOINT_URL` | s3 | Required. Example: `http://minio:9000`. |
+| `S3_ACCESS_KEY_ID` | s3 | Required. |
+| `S3_SECRET_ACCESS_KEY` | s3 | Required. |
+| `S3_REGION` | s3 | Optional. Default `us-east-1`. |
+
+An empty value counts as unset. The service checks the settings at start-up and names every missing setting. The service needs only the settings of the selected backend.
+
+The audio URL has the form `https://<host>/<container>/<blob>`. The container name is the bucket name on s3. The service does not create containers or buckets. Ops must create each container or bucket that holds audio.
+
 ## Logging
 
 The service logs key events for easier tracking and debugging:

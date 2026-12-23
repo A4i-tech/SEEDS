@@ -1,7 +1,7 @@
 // src/services/websocketService.js
 
 const logger = require("../logger");
-const azureBlobService = require("./azureBlobService");
+const blobStorage = require("./blobStorage");
 const connectionManager = require("./connectionManager");
 const { PlaybackStatus, PlaybackRefusal } = require("../constants");
 const redactUrl = require("../redactUrl");
@@ -83,7 +83,7 @@ async function playAudioContent(id, blobUrl) {
     log.info(`playAudioContent called for ID: ${id}, Blob URL: ${blobUrl.substring(0,5)}`, { eventType: "play_audio_requested" });
 
     const { containerName, blobName } = parseBlobUrl(blobUrl);
-    const blobData = await azureBlobService.getBlobData(containerName, blobName);
+    const blobData = await blobStorage.getBlobData(containerName, blobName);
     log.info(`Blob downloaded for ID: ${id}, size: ${blobData.length} bytes`, { eventType: "blob_downloaded" });
     state.audioContentState.blobData = blobData;
     state.audioContentState.durationSeconds = blobData.length / AUDIO_BYTES_PER_SECOND;
@@ -180,7 +180,7 @@ async function playNextSystemAudioContent(ws, id, state) {
 
   try {
     const { containerName, blobName } = parseBlobUrl(blobUrl);
-    const blobData = await azureBlobService.getBlobData(containerName, blobName);
+    const blobData = await blobStorage.getBlobData(containerName, blobName);
 
     // Start playing system audio content
     // Note: We do NOT send playback status updates for system audio content

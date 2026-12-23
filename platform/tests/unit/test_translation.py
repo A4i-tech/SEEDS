@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.models.requests.translation_requests import ExtractRequest
+from app.models.requests.translation_requests import ExtractItem, ExtractRequest
 from app.platform.error_handling import NotFoundError
 from app.providers.translation_provider import (
     TransientTranslationError,
@@ -84,6 +84,19 @@ def test_mask_is_noop_for_plain_text():
     assert mapping == {}
 
 
+async def test_ensure_indexes_creates_translation_memory_index(mock_db):
+    await TranslationRepository.ensure_indexes(mock_db)
+    await TranslationRepository.ensure_indexes(mock_db)
+
+    indexes = await mock_db[TranslationRepository.COLLECTION].index_information()
+
+    assert indexes["site_id_1_source_lang_1_source_text_1"]["key"] == [
+        ("site_id", 1),
+        ("source_lang", 1),
+        ("source_text", 1),
+    ]
+
+
 async def test_save_translation_then_find_by_keys(translation_repo):
     await translation_repo.upsert_source("site1", "/home", "t1", "en", "Hello")
     await translation_repo.save_translation("site1", "/home", "t1", "hi", "Namaste", "AzureTranslationProvider")
@@ -97,7 +110,7 @@ async def test_save_translation_then_find_by_keys(translation_repo):
 async def _seeded_translation_id(translation_repo, translation_service):
     await translation_service.extract_items(
         "site1",
-        [{"key": "t1", "text": "Hello", "route": "/home", "source_lang": "en"}],
+        [ExtractItem(key="t1", text="Hello", route="/home", source_lang="en")],
     )
     docs = await translation_repo.find_by_route("site1", "/home")
     return str(docs[0]["_id"])
@@ -126,12 +139,12 @@ async def test_get_analytics_counts_across_pending_approved_ai_and_tm(translatio
     await translation_service.approve_translation(id1, TENANT, "hi", "reviewer@example.com")
 
     await translation_service.extract_items(
-        "site1", [{"key": "t2", "text": "Goodbye", "route": "/bye", "source_lang": "en"}]
+        "site1", [ExtractItem(key="t2", text="Goodbye", route="/bye", source_lang="en")]
     )
     await translation_service.get_or_translate("site1", "/bye", "hi")
 
     await translation_service.extract_items(
-        "site1", [{"key": "t3", "text": "Hello", "route": "/about", "source_lang": "en"}]
+        "site1", [ExtractItem(key="t3", text="Hello", route="/about", source_lang="en")]
     )
     await translation_service.get_or_translate("site1", "/about", "hi")
 
@@ -155,7 +168,7 @@ async def test_find_by_site_and_analytics_enforce_row_cap(
     await translation_service.extract_items(
         "site1",
         [
-            {"key": f"t{i}", "text": f"Text {i}", "route": "/home", "source_lang": "en"}
+            ExtractItem(key=f"t{i}", text=f"Text {i}", route="/home", source_lang="en")
             for i in range(5)
         ],
     )
@@ -326,6 +339,40 @@ async def test_bulk_approve_pending_surfaces_partial_write_failures(
     assert res["skipped"] == 0
 
 
+async def test_ensure_indexes_adds_covered_site_route_updated_at_index():
+    client = AsyncMongoMockClient()
+    db = client["test_seeds"]
+
+    await TranslationRepository.ensure_indexes(db)
+
+    keys = [info["key"] for info in (await db[TranslationRepository.COLLECTION].index_information()).values()]
+    assert [("site_id", 1), ("route", 1), ("updated_at", 1)] in [list(k) for k in keys]
+    await client.close()
+
+
+async def test_list_routes_returns_each_route_once_sorted(translation_repo):
+    await translation_repo.upsert_source("site1", "/a", "k1", "en", "Three")
+    await translation_repo.upsert_source("site1", "/b", "k1", "en", "One")
+    await translation_repo.upsert_source("site1", "/b", "k2", "en", "Two")
+    await translation_repo.upsert_source("other", "/c", "k1", "en", "Four")
+
+    assert await translation_repo.list_routes("site1") == ["/a", "/b"]
+    assert await translation_repo.list_routes("empty") == []
+
+
+async def test_list_routes_uses_distinct_with_max_time_ms(translation_repo, monkeypatch):
+    seen = {}
+
+    async def fake_distinct(key, filter=None, **kwargs):
+        seen.update(key=key, filter=filter, **kwargs)
+        return ["/b", "/a"]
+
+    monkeypatch.setattr(translation_repo._col, "distinct", fake_distinct)
+
+    assert await translation_repo.list_routes("site1") == ["/a", "/b"]
+    assert seen == {"key": "route", "filter": {"site_id": "site1"}, "maxTimeMS": 30_000}
+
+
 async def test_reject_translation_after_approval_flips_status_and_metadata(
     translation_repo, translation_service
 ):
@@ -383,7 +430,7 @@ async def test_runtime_translate_reuses_existing_no_regenerate(
     translation_repo, translation_service, fake_provider
 ):
     await translation_service.extract_items("site1", [
-        {"key": "t1", "text": "Hello", "route": "/h", "source_lang": "en"},
+        ExtractItem(key="t1", text="Hello", route="/h", source_lang="en"),
     ])
     await translation_service.runtime_translate("site1", "/h", "hi")
     assert len(fake_provider.calls) == 1
@@ -395,7 +442,7 @@ async def test_runtime_translate_falls_back_to_source_on_transient(
     translation_repo, translation_service, monkeypatch
 ):
     await translation_service.extract_items("site1", [
-        {"key": "t1", "text": "Hi", "route": "/h", "source_lang": "en"},
+        ExtractItem(key="t1", text="Hi", route="/h", source_lang="en"),
     ])
 
     async def boom(*a, **k):
@@ -418,22 +465,67 @@ async def bound_service(mock_db, fake_provider):
     return TranslationService(mock_db, lambda: fake_provider)
 
 
-async def test_extract_items_for_review_succeeds_with_no_origin_or_referer(bound_service):
-    await bound_service.extract_items_for_review(
+async def test_extract_items_stores_every_item_across_routes(bound_service):
+    await bound_service.extract_items(
         "site1",
-        [{"key": "t1", "text": "Hello", "route": "/home", "source_lang": "en"}],
+        [
+            ExtractItem(key="t1", text="Hello", route="/a", source_lang="en"),
+            ExtractItem(key="t2", text="World", route="/a"),
+            ExtractItem(key="t1", text="Hello", route="/b"),
+        ],
+    )
+
+    docs_a = await bound_service._repo.find_by_route("site1", "/a")
+    docs_b = await bound_service._repo.find_by_route("site1", "/b")
+
+    assert sorted((d["key"], d["source_text"], d["source_lang"]) for d in docs_a) == [
+        ("t1", "Hello", "en"),
+        ("t2", "World", "en"),
+    ]
+    assert [(d["key"], d["source_text"]) for d in docs_b] == [("t1", "Hello")]
+
+
+async def test_extract_items_keeps_existing_docs_and_translations(bound_service):
+    repo = bound_service._repo
+    await repo.upsert_source("site1", "/a", "t1", "en", "Hello")
+    await repo.save_translation("site1", "/a", "t1", "hi", "Namaste", "AzureTranslationProvider")
+
+    await bound_service.extract_items(
+        "site1",
+        [
+            ExtractItem(key="t1", text="Changed", route="/a"),
+            ExtractItem(key="t2", text="World", route="/a"),
+        ],
+    )
+
+    docs = {d["key"]: d for d in await repo.find_by_route("site1", "/a")}
+    assert docs["t1"]["source_text"] == "Hello"
+    assert docs["t1"]["translations"]["hi"]["text"] == "Namaste"
+    assert docs["t2"]["source_text"] == "World"
+
+
+async def test_extract_items_with_no_items_is_a_noop(bound_service):
+    await bound_service.extract_items("site1", [])
+
+    assert await bound_service._repo.find_by_route("site1", "/a") == []
+
+
+async def test_extract_items_succeeds_with_no_origin_or_referer(bound_service):
+    await bound_service.extract_items(
+        "site1",
+        [ExtractItem(key="t1", text="Hello", route="/home", source_lang="en")],
     )
     docs = await bound_service._repo.find_by_route("site1", "/home")
     assert [d["source_text"] for d in docs] == ["Hello"]
 
 
-async def test_extract_items_for_review_still_requires_active_site(bound_service, mock_db):
+async def test_extract_items_still_requires_active_site(bound_service, mock_db):
 
     await mock_db["websites"].update_one({"site_id": "site1"}, {"$set": {"status": "Inactive"}})
     with pytest.raises(NotFoundError):
-        await bound_service.extract_items_for_review(
+        await bound_service.extract_items(
             "site1",
-            [{"key": "t1", "text": "Hello", "route": "/home", "source_lang": "en"}],
+            [ExtractItem(key="t1", text="Hello", route="/home", source_lang="en")],
         )
 
 
@@ -442,7 +534,7 @@ async def test_runtime_translate_rejects_unknown_lang(bound_service):
 
     await bound_service.extract_items(
         "site1",
-        [{"key": "t1", "text": "Hello", "route": "/h", "source_lang": "en"}],
+        [ExtractItem(key="t1", text="Hello", route="/h", source_lang="en")],
     )
     with pytest.raises(ValidationError):
         await bound_service.runtime_translate("site1", "/h", "xx-not-a-lang")
@@ -458,10 +550,10 @@ async def test_lang_enabled_check_is_scoped_per_site(mock_db, fake_provider):
     service = TranslationService(mock_db, lambda: fake_provider)
 
     await service.extract_items(
-        "site_with_hi", [{"key": "t1", "text": "Hello", "route": "/h", "source_lang": "en"}]
+        "site_with_hi", [ExtractItem(key="t1", text="Hello", route="/h", source_lang="en")]
     )
     await service.extract_items(
-        "site_without_hi", [{"key": "t1", "text": "Hello", "route": "/h", "source_lang": "en"}]
+        "site_without_hi", [ExtractItem(key="t1", text="Hello", route="/h", source_lang="en")]
     )
     from app.platform.error_handling import ValidationError
 
@@ -479,7 +571,7 @@ async def test_lang_present_but_not_enabled_is_rejected(mock_db, fake_provider):
     service = TranslationService(mock_db, lambda: fake_provider)
 
     await service.extract_items(
-        "site1", [{"key": "t1", "text": "Hello", "route": "/h", "source_lang": "en"}]
+        "site1", [ExtractItem(key="t1", text="Hello", route="/h", source_lang="en")]
     )
     from app.platform.error_handling import ValidationError
 
@@ -496,7 +588,7 @@ async def test_generate_for_review_translation_memory_reuse_still_auto_approves(
     assert len(fake_provider.calls) == 1
 
     await translation_service.extract_items(
-        "site1", [{"key": "t2", "text": "Hello", "route": "/about", "source_lang": "en"}]
+        "site1", [ExtractItem(key="t2", text="Hello", route="/about", source_lang="en")]
     )
     result = await translation_service.generate_for_review("site1", TENANT, "/about", "hi")
 
@@ -564,8 +656,8 @@ def test_translation_response_low_confidence_false_when_all_ok():
 
 async def test_list_translations_low_confidence_only_filters(translation_repo, translation_service):
     await translation_service.extract_items("s1", [
-        {"key": "low", "text": "A", "route": "/r", "source_lang": "en"},
-        {"key": "ok", "text": "B", "route": "/r", "source_lang": "en"},
+        ExtractItem(key="low", text="A", route="/r", source_lang="en"),
+        ExtractItem(key="ok", text="B", route="/r", source_lang="en"),
     ])
     await translation_repo.save_translation("s1", "/r", "low", "hi", "x", "AI", quality_score=0.4)
     await translation_repo.save_translation("s1", "/r", "ok", "hi", "y", "AI", quality_score=0.95)
@@ -593,7 +685,7 @@ def _all_translation_entries_have_status(doc: dict) -> bool:
 
 async def _extract(service, *items, route="/h"):
     await service.extract_items(
-        "site1", [{"key": k, "text": t, "route": route, "source_lang": "en"} for k, t in items]
+        "site1", [ExtractItem(key=k, text=t, route=route, source_lang="en") for k, t in items]
     )
 
 
@@ -727,11 +819,110 @@ def test_extract_request_skips_oversized_item_and_keeps_the_rest():
     assert [item.key for item in body.items] == ["t1", "t3"]
 
 
+@pytest.mark.parametrize("items", [[], [{"key": "t2", "text": "x" * 5001, "route": "/a"}]])
+def test_extract_request_rejects_when_no_item_is_left(items):
+    with pytest.raises(ValueError, match="at least 1 item|Items must not be empty"):
+        ExtractRequest(site_id="site1", items=items)
+
+
 def test_extract_request_logs_each_skipped_item(caplog):
     with caplog.at_level("WARNING"):
         ExtractRequest(
             site_id="site1",
-            items=[{"key": "t2", "text": "x" * 5001, "route": "/a"}],
+            items=[{"key": "t2", "text": "x" * 5001, "route": "/a"}, {"key": "t1", "text": "kept", "route": "/a"}],
         )
 
     assert caplog.records[0].getMessage() == "extract skipped oversized item site=site1 route=/a key=t2 length=5001"
+
+
+
+
+async def test_runtime_serving_applies_a_rule_regardless_of_how_many_rules_the_site_has(
+    monkeypatch, mock_db, translation_service, fake_provider
+):
+    from app.repositories import translation_rule_repository
+
+    monkeypatch.setattr(translation_rule_repository, "MAX_RULES", 3)
+    await mock_db["translation_rules"].insert_many(
+        [
+            {"site_id": "site1", "kind": "override", "text": f"Filler {i}", "lang": "hi", "translation": f"f{i}"}
+            for i in range(10)
+        ]
+    )
+    await _add_rule(translation_service, "override", "Exercise Reading", "hi", "अभ्यास पठन")
+    await _extract(translation_service, ("e", "Exercise Reading"))
+
+    served = await translation_service.runtime_translate("site1", "/h", "hi")
+    assert served == {"e": "अभ्यास पठन"}
+    assert fake_provider.calls == []
+
+    capped = await translation_service._rules("site1")
+    assert "Exercise Reading" not in {t for _, t in capped.override_literals}
+
+
+async def test_runtime_serving_still_applies_exclusions_and_wildcard_rules_past_the_find_by_site_cap(
+    monkeypatch, mock_db, translation_service, fake_provider
+):
+    from app.repositories import translation_rule_repository
+
+    monkeypatch.setattr(translation_rule_repository, "MAX_RULES", 3)
+    await mock_db["translation_rules"].insert_many(
+        [
+            {"site_id": "site1", "kind": "override", "text": f"Filler {i}", "lang": "hi", "translation": f"f{i}"}
+            for i in range(10)
+        ]
+    )
+    await _add_rule(translation_service, "exclusion", "me@example.org")
+    await _add_rule(translation_service, "override", "Grade ?", "hi", "कक्षा")
+    await _extract(translation_service, ("m", "me@example.org"), ("g", "Grade 5"))
+
+    served = await translation_service.runtime_translate("site1", "/h", "hi")
+
+    assert served == {"m": "me@example.org", "g": "कक्षा"}
+    assert fake_provider.calls == []
+
+
+async def test_find_for_texts_returns_only_matching_literals_plus_exclusions_and_wildcards(
+    mock_db, translation_service
+):
+    from app.repositories.translation_rule_repository import TranslationRuleRepository
+
+    await _add_rule(translation_service, "override", "A", "hi", "a")
+    await _add_rule(translation_service, "override", "B", "hi", "b")
+    await _add_rule(translation_service, "override", "Grade ?", "hi", "g")
+    await _add_rule(translation_service, "exclusion", "X")
+    await mock_db["translation_rules"].insert_one(
+        {"site_id": "site2", "kind": "override", "text": "A", "lang": "hi", "translation": "other-site"}
+    )
+
+    rules = await TranslationRuleRepository(mock_db).find_for_texts("site1", ["A"])
+
+    assert sorted((r["kind"], r["text"]) for r in rules) == [
+        ("exclusion", "X"),
+        ("override", "A"),
+        ("override", "Grade ?"),
+    ]
+
+
+async def test_loading_all_rules_warns_with_the_count_when_the_load_cap_is_reached(
+    monkeypatch, caplog, mock_db, translation_service
+):
+    monkeypatch.setattr("app.repositories.translation_rule_repository.MAX_RULES", 2)
+    caplog.set_level("WARNING", logger="app.repositories.translation_rule_repository")
+    rules = mock_db["translation_rules"]
+    repo = translation_service._rule_repo
+
+    await rules.insert_one({"site_id": "site1", "kind": "override", "text": "T0", "lang": "hi", "translation": "x"})
+    await repo.find_by_site("site1")
+    assert not [r for r in caplog.records if "MAX_RULES" in r.getMessage()]
+
+    await rules.insert_many(
+        [{"site_id": "site1", "kind": "override", "text": f"T{i}", "lang": "hi", "translation": "x"} for i in (1, 2, 3)]
+    )
+    await repo.find_by_site("site1")
+    warned = [r for r in caplog.records if "MAX_RULES" in r.getMessage()]
+    assert len(warned) == 1
+    assert warned[0].rule_count == 2
+    assert warned[0].max_rules == 2
+    assert warned[0].site_id == "site1"
+    assert "2 rules for site site1" in warned[0].getMessage()

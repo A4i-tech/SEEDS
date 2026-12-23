@@ -18,7 +18,8 @@ from app.models.requests.content_requests import (
 )
 from app.models.responses.content import AudioContent, QuizContent, WebsiteExtractResponse
 from app.platform.auth.dependencies import get_db
-from app.providers.blob_storage import get_blob_storage_provider
+from app.platform.error_handling import NotFoundError
+from app.providers.blob_storage import blob_url, get_blob_storage_provider, parse_blob_url
 from app.repositories.content_job_repository import ContentJobRepository, ContentJobType
 from app.repositories.content_repository import ContentRepository
 from app.repositories.quiz_repository import QuizRepository
@@ -88,7 +89,6 @@ class ContentService:
         language: str | None,
         theme: str | None,
         exp_name: str | None,
-        only_teacher_app: bool,
         cursor: str | None,
         limit: int,
     ) -> list[AudioContent | QuizContent]:
@@ -111,14 +111,14 @@ class ContentService:
         contents = (
             await self._content_repo.list_paginated(
                 tenant_id, school_id, language, theme, exp_name,
-                only_teacher_app, after_ct, fetch_limit,
+                after_ct, fetch_limit,
             )
             if fetch_content else []
         )
         quizzes = (
             await self._quiz_repo.list_paginated(
                 tenant_id, school_id, language, theme, exp_name,
-                only_teacher_app, after_ct, fetch_limit,
+                after_ct, fetch_limit,
             )
             if fetch_quizzes else []
         )
@@ -181,7 +181,7 @@ class ContentService:
         school_id: str | None,
         is_audio_uploaded: bool,
     ) -> AudioContent | QuizContent | None:
-        allowed = {"title", "theme", "description", "type", "language", "is_pull_model", "is_teacher_app"}
+        allowed = {"title", "theme", "description", "type", "language", "is_pull_model"}
         body_dict = body.model_dump(exclude_unset=True)
         updates: dict[str, Any] = {k: v for k, v in body_dict.items() if k in allowed}
 
@@ -248,6 +248,14 @@ class ContentService:
         doc: dict[str, Any] = dto.model_dump()
         return await self._quiz_repo.insert(doc)
 
+
+    async def require_tenant_blob(self, url: str, tenant_id: str, school_id: str | None) -> None:
+        try:
+            container, blob_path = parse_blob_url(url)
+        except ValueError as exc:
+            raise NotFoundError("Blob") from exc
+        if not await self._content_repo.find_by_blob_path(tenant_id, school_id, blob_url(container, ""), blob_path):
+            raise NotFoundError("Blob")
 
     async def get_raw_content_by_id(self, content_id: str) -> dict[str, Any] | None:
         return await self._content_repo.find_raw_by_id(content_id)

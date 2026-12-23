@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import i18n from '@shared/i18n';
 import { queryClient } from '@shared/services/queryClient';
+import { clearAllResumePages } from '@shared/services/resumePages';
 import { setRefreshHandler, setTokenGetter } from '@shared/services/apiClient';
 import { notifyApiError } from '@shared/utils/notifyApiError';
 import { decodeJwtPayload, decodeJwtRole, decodeJwtSchoolId, roleSchema, type Role } from '@shared/utils/jwt';
@@ -56,6 +57,7 @@ export const useAuthStore = create<AuthState>((set) => {
       }
       set({ ...actions, token: '', status: 'unauthenticated' }, true);
       queryClient.clear();
+      clearAllResumePages();
       return true;
     },
 

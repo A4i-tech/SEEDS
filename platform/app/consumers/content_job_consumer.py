@@ -78,7 +78,7 @@ from pathlib import Path
 
 from pymongo.asynchronous.database import AsyncDatabase
 
-from app.providers.blob_storage import INPUT_CONTAINER, OUTPUT_CONTAINER
+from app.providers.blob_storage import INPUT_CONTAINER, OUTPUT_CONTAINER, blob_url, parse_blob_url
 from app.repositories.content_job_repository import ContentJobRepository, ContentJobType
 from app.repositories.content_repository import ContentRepository
 
@@ -197,17 +197,6 @@ def _cleanup_temp_files(*paths: str) -> None:
 # Audio processing
 # ---------------------------------------------------------------------------
 
-def _parse_blob_url_simple(blob_url: str) -> tuple[str, str]:
-    """Parse an Azure Blob URL into (container, blob_path) without importing blob_storage."""
-    from urllib.parse import urlparse as _up  # noqa: PLC0415
-
-    parsed = _up(blob_url)
-    parts = [p for p in parsed.path.split("/") if p]
-    if len(parts) < 2:
-        raise ValueError(f"Invalid blob URL format: {blob_url!r}")
-    return parts[0], "/".join(parts[1:])
-
-
 async def _process_audio_item(
     audio_url: str,
     content_id: str,
@@ -239,7 +228,7 @@ async def _process_audio_item(
             logger.warning("content_job: duration extraction failed — %s", exc)
 
         # Upload to output-container as .wav
-        container, blob_path = _parse_blob_url_simple(audio_url)
+        container, blob_path = parse_blob_url(audio_url)
         wav_blob_name = blob_path.rsplit(".", 1)[0] + ".wav" if "." in blob_path else blob_path + ".wav"
         with open(output_path, "rb") as fh:
             new_url = await blob_provider.upload_file(OUTPUT_CONTAINER, wav_blob_name, fh, "audio/wav")
@@ -253,7 +242,7 @@ async def _process_audio_item(
 async def _copy_text_file(file_url: str, tenant_id: str, content_id: str, blob_provider) -> str:
     """Copy the uploaded text file to a tenant path in the output container and return its URL."""
     await blob_provider.check_upload(file_url)
-    _, blob_path = _parse_blob_url_simple(file_url)
+    _, blob_path = parse_blob_url(file_url)
     return await blob_provider.upload_file(
         OUTPUT_CONTAINER,
         f"{tenant_id}/{content_id}/{blob_path.rsplit('/', 1)[-1]}",
@@ -325,22 +314,18 @@ async def _process_tts_for_content(content_doc: dict, blob_provider) -> None:
     if theme_english:
         theme_blob_name = f"{theme_english}/1.0.mp3"
         # Check if theme audio already exists
-        try:
-            container_client = blob_provider.get_container_client("theme-titles")
-            blob_client = container_client.get_blob_client(theme_blob_name)
-            await blob_client.get_blob_properties()
+        if await blob_provider.exists("theme-titles", theme_blob_name):
             # Exists — reuse
-            content_doc["theme"] = {**theme, "audio_url": blob_client.url}
+            content_doc["theme"] = {**theme, "audio_url": blob_url("theme-titles", theme_blob_name)}
             logger.info("content_job: reusing existing theme audio theme=%s", theme_english)
-        except Exception:  # noqa: BLE001
+        elif theme_local:
             # Does not exist — generate
-            if theme_local:
-                tts_text = tts_service.add_for_in_option_audio(language, theme_local)
-                audio_bytes = await tts_service.synthesize(tts_text, language)
-                url = await blob_provider.upload_file(
-                    "theme-titles", theme_blob_name, audio_bytes, "audio/mpeg"
-                )
-                content_doc["theme"] = {**theme, "audio_url": url}
+            tts_text = tts_service.add_for_in_option_audio(language, theme_local)
+            audio_bytes = await tts_service.synthesize(tts_text, language)
+            url = await blob_provider.upload_file(
+                "theme-titles", theme_blob_name, audio_bytes, "audio/mpeg"
+            )
+            content_doc["theme"] = {**theme, "audio_url": url}
 
 
 # ---------------------------------------------------------------------------
@@ -398,7 +383,7 @@ async def _process_audio_content_job(
             content_doc["audio_content"] = updated_audio
 
             file_url = content_doc.get("file_url", "")
-            if file_url.lower().endswith(".txt") and _parse_blob_url_simple(file_url)[0] == INPUT_CONTAINER:
+            if file_url.lower().endswith(".txt") and parse_blob_url(file_url)[0] == INPUT_CONTAINER:
                 content_doc["file_url"] = await _copy_text_file(file_url, str(content_doc["tenant_id"]), str(content_id), blob_provider)
             elif file_url.lower().endswith((".mp3", ".wav")) and updated_audio:
                 content_doc["file_url"] = updated_audio[0]["audio_url"]

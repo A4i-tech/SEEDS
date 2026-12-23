@@ -19,7 +19,9 @@ type FetchMock = ReturnType<typeof vi.fn>;
 async function makeDom({
   url = 'https://app.example.com/authn/login',
   bodyHtml = '<p>Hello World</p>',
-}: { url?: string; bodyHtml?: string } = {}) {
+  scriptAttrs = {},
+  storedLang,
+}: { url?: string; bodyHtml?: string; scriptAttrs?: Record<string, string>; storedLang?: string } = {}) {
   const dom = new JSDOM(
     `<!doctype html><html><head></head><body>${bodyHtml}</body></html>`,
     { url, runScripts: 'dangerously', pretendToBeVisual: true },
@@ -48,9 +50,11 @@ async function makeDom({
   });
   (dom.window as unknown as Record<string, unknown>).fetch = fetchMock;
 
+  if (storedLang) dom.window.localStorage.setItem('translationSdk.lang', storedLang);
   const script = dom.window.document.createElement('script');
   script.setAttribute('data-site-id', SITE_ID);
   script.setAttribute('data-api-base', API_BASE);
+  for (const [k, v] of Object.entries(scriptAttrs)) script.setAttribute(k, v);
   script.textContent = SDK_SOURCE();
   dom.window.document.head.appendChild(script);
 
@@ -506,5 +510,117 @@ describe('translation SDK (public/sdk.js)', () => {
     await flush(900);
 
     expect(extractedTexts(fetchMock).filter((t) => t === 'Accordion body')).toHaveLength(1);
+  });
+
+  describe('tunable settings on the script tag', () => {
+    async function timeoutOf(scriptAttrs: Record<string, string>) {
+      const { dom, fetchMock } = await makeDom({ scriptAttrs });
+      // Make the next fetch hang so only the SDK's own abort timer can end it.
+      const signals: AbortSignal[] = [];
+      fetchMock.mockImplementation((_u: unknown, opts?: { signal?: AbortSignal }) => {
+        if (opts?.signal) signals.push(opts.signal);
+        return new Promise(() => {});
+      });
+      const spy = vi.spyOn(dom.window, 'setTimeout');
+      dom.window.document.body.appendChild(
+        Object.assign(dom.window.document.createElement('p'), { textContent: 'Fresh text' }),
+      );
+      await flush(900);
+      const delays = spy.mock.calls.map((c) => c[1]);
+      return delays;
+    }
+
+    it('defaults the fetch timeout to 20s', async () => {
+      expect(await timeoutOf({})).toContain(20000);
+    });
+
+    it('honours data-fetch-timeout-ms', async () => {
+      expect(await timeoutOf({ 'data-fetch-timeout-ms': '45000' })).toContain(45000);
+    });
+
+    it.each(['', 'abc', '0', '-5', '20s', '30000ms', '1e3', '10foo', '2.5', '0x10'])('falls back to 20s for an invalid data-fetch-timeout-ms (%j)', async (bad) => {
+      const delays = await timeoutOf({ 'data-fetch-timeout-ms': bad });
+      expect(delays).toContain(20000);
+      expect(delays).not.toContain(0);
+    });
+
+    it('accepts a whole number padded with spaces', async () => {
+      expect(await timeoutOf({ 'data-fetch-timeout-ms': ' 45000 ' })).toContain(45000);
+    });
+
+    async function extractSignal(scriptAttrs: Record<string, string>) {
+      const { dom, fetchMock } = await makeDom({
+        scriptAttrs: { 'data-extract-debounce-ms': '50', ...scriptAttrs },
+      });
+      const signals: AbortSignal[] = [];
+      fetchMock.mockImplementation((_u: unknown, opts?: { signal?: AbortSignal }) => {
+        if (opts?.signal) signals.push(opts.signal);
+        return new Promise(() => {});
+      });
+      dom.window.document.body.appendChild(
+        Object.assign(dom.window.document.createElement('p'), { textContent: 'Hanging text' }),
+      );
+      await flush(500);
+      return signals.filter((s) => s !== undefined);
+    }
+
+    it('aborts a request that is still pending once data-fetch-timeout-ms has passed', async () => {
+      const signals = await extractSignal({ 'data-fetch-timeout-ms': '100' });
+      expect(signals.length).toBeGreaterThan(0);
+      expect(signals.every((s) => s.aborted)).toBe(true);
+    });
+
+    it('does not abort a pending request before the timeout has passed', async () => {
+      const signals = await extractSignal({});
+      expect(signals.length).toBeGreaterThan(0);
+      expect(signals.some((s) => s.aborted)).toBe(false);
+    });
+
+    it('honours data-extract-chunk-size by splitting the extract request', async () => {
+      const { dom, fetchMock } = await makeDom({ scriptAttrs: { 'data-extract-chunk-size': '2' } });
+      for (const t of ['One a', 'Two b', 'Three c', 'Four d', 'Five e']) {
+        dom.window.document.body.appendChild(
+          Object.assign(dom.window.document.createElement('p'), { textContent: t }),
+        );
+      }
+      await flush(1000);
+      const sizes = fetchMock.mock.calls
+        .filter((c) => String(c[0]).includes('/translations/extract'))
+        .map((c) => JSON.parse(String((c[1] as { body: string }).body)).items.length);
+      expect(Math.max(...sizes)).toBeLessThanOrEqual(2);
+      expect(sizes.length).toBeGreaterThan(1);
+    });
+  });
+
+  describe('data-show-widget', () => {
+    const widgetOf = (dom: JSDOM) => dom.window.document.getElementById('translation-sdk-widget');
+
+    it('shows the dropdown by default', async () => {
+      const { dom } = await makeDom();
+      expect(widgetOf(dom)).not.toBeNull();
+    });
+
+    it.each(['true', '1', 'yes', 'anything'])('shows the dropdown for data-show-widget=%j', async (v) => {
+      const { dom } = await makeDom({ scriptAttrs: { 'data-show-widget': v } });
+      expect(widgetOf(dom)).not.toBeNull();
+    });
+
+    it.each(['false', 'FALSE', '0', 'no', 'off', 'hidden', ' false '])(
+      'hides the dropdown for data-show-widget=%j',
+      async (v) => {
+        const { dom } = await makeDom({ scriptAttrs: { 'data-show-widget': v } });
+        expect(widgetOf(dom)).toBeNull();
+      },
+    );
+
+    it('still applies the visitor\'s saved language when the dropdown is hidden', async () => {
+      const { dom, fetchMock } = await makeDom({
+        scriptAttrs: { 'data-show-widget': 'false' },
+        storedLang: 'hi',
+      });
+      await flush(50);
+      expect(widgetOf(dom)).toBeNull();
+      expect(countTranslationGets(fetchMock)).toBeGreaterThan(0);
+    });
   });
 });

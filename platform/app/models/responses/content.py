@@ -64,7 +64,6 @@ class ContentBase(BaseModel):
     title: TitleText = Field(default_factory=TitleText)
     theme: TitleText = Field(default_factory=TitleText)
     is_pull_model: bool = False
-    is_teacher_app: bool = False
     is_deleted: bool = False
     created_by: str | None = None
     tenant_id: str | None = None

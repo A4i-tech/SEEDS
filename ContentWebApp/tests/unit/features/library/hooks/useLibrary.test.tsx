@@ -23,7 +23,6 @@ const story = (id: string) => ({
   title: { english: id, local: '', audio_url: '' },
   theme: { english: '', local: '', audio_url: '' },
   is_pull_model: false,
-  is_teacher_app: false,
   is_deleted: false,
   description: '',
   created_by: '',

@@ -37,20 +37,19 @@ export function FigureBlock({
   const { t } = useTranslation();
   const commit = (next: Partial<Figure>) => {
     const merged = { ...figure, ...next };
-    if (merged.alt !== figure.alt || merged.description !== figure.description) onChange(merged);
+    if (merged.alt !== figure.alt || merged.label !== figure.label) onChange(merged);
   };
   return (
     <Paper withBorder p="sm" radius="md">
-      <Stack gap="xs" key={`${figure.alt}\n${figure.description}`}>
-        <Text variant="label">{t('review.chips.figure')}</Text>
+      <Stack gap="xs" key={`${figure.alt}\n${figure.label}`}>
         <FigureImage jobId={jobId} imageName={imageName} alt={figure.alt} />
-        <TextInput label={t('review.figureAlt')} defaultValue={figure.alt} onBlur={(e) => commit({ alt: e.currentTarget.value })} />
+        <TextInput label={t('review.figureLabel')} defaultValue={figure.label} onBlur={(e) => commit({ label: e.currentTarget.value })} />
         <Textarea
-          label={t('review.figureDescription')}
+          label={t('review.figureAlt')}
           autosize
-          minRows={2}
-          defaultValue={figure.description}
-          onBlur={(e) => commit({ description: e.currentTarget.value })}
+          minRows={3}
+          defaultValue={figure.alt}
+          onBlur={(e) => commit({ alt: e.currentTarget.value })}
         />
       </Stack>
     </Paper>

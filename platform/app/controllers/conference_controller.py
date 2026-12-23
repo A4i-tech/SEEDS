@@ -69,14 +69,6 @@ async def connect_smartphone(
     return await get_conf_or_404(conference_id).connect_smartphone()
 
 
-@router.post("/teacherappdisconnect/{conference_id}", summary="Disconnect teacher smartphone")
-async def disconnect_smartphone(
-    conference_id: str,
-    user: dict[str, Any] = Depends(require_conference_owner),
-) -> Any:
-    return await get_conf_or_404(conference_id).disconnect_smartphone()
-
-
 @router.put("/end/{conference_id}", summary="End a conference call")
 async def end_conference(
     conference_id: str,

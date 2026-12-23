@@ -29,7 +29,6 @@ const item = {
   description: 'd',
   language: 'en',
   is_pull_model: false,
-  is_teacher_app: false,
   is_processed: true,
 }
 

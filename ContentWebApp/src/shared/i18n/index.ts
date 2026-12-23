@@ -209,15 +209,6 @@ void i18n.use(initReactI18next).init({
           emptyOption: 'empty',
           transition: '{{input}} → {{dest}}',
         },
-        push: {
-          title: 'Push to device',
-          deviceType: 'Device type',
-          deviceId: 'Device ID',
-          push: 'Push',
-          status: 'Status: {{status}}',
-          noDevices: 'No device takes this kind of file.',
-          notReady: 'The content must be processed and have a file before it can be pushed.',
-        },
         library: {
           title: 'Content Library',
           description: 'Add and manage educational content.',
@@ -276,7 +267,6 @@ void i18n.use(initReactI18next).init({
           descriptionLabel: 'Description',
           languageLabel: 'Language',
           pullModel: 'Serve on IVR (pull model)',
-          teacherApp: 'Serve on Teacher app',
           audioUploaded: 'New audio uploaded (reprocess)',
           quizLocked: 'Questions are read-only here. Title, theme, and language can still be edited.',
           columns: { title: 'Title', theme: 'Theme', uploaded: 'Uploaded in', language: 'Languages', kind: 'Experience', actions: 'Actions' },
@@ -404,7 +394,7 @@ void i18n.use(initReactI18next).init({
           showOcr: 'Show OCR text',
           noPageImages: 'Page images are not available for this job. Showing the full PDF.',
           figureAlt: 'Alt text',
-          figureDescription: 'Description',
+          figureLabel: 'Figure label',
           runDetails: {
             title: 'Run details',
             models: {

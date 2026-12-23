@@ -72,6 +72,7 @@ async def run_translation(
             PIPELINE_PATH, remediated_path, work,
             {"source_language": source, "target_language": target_language},
             timeout=TRANSLATION_TIMEOUT_SECONDS,
+            job_id=job_id,
         )
 
         translated_text = str((ctx_data.get("metadata") or {}).get("translated_text") or "")
@@ -95,7 +96,7 @@ async def run_translation(
 
         await asyncio.to_thread(_compile)
 
-        container = get_settings().azure_storage_container
+        container = get_settings().blob_container
         urls: dict[str, str] = {}
         for name, path in (
             ("translated_md", out_md),

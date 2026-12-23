@@ -16,6 +16,7 @@ python-jose = {extras = ["cryptography"], version = ">=3.3"}
 passlib = {extras = ["bcrypt"], version = ">=1.7"}
 nats-py = ">=2.10"
 azure-storage-blob = ">=12.19"
+obstore = ">=0.12.1,<0.13"
 azure-identity = ">=1.15"
 azure-monitor-opentelemetry = ">=1.2"
 opentelemetry-instrumentation-fastapi = ">=0.44b0"
@@ -41,9 +42,10 @@ nh3 = "^0.3.6"
 pypdf = ">=4.0"
 langdetect = "^1.0.9"
 pycountry = ">=24.6"
-omni-ingest = "2.0.1"
+omni-ingest = "2.0.2"
 pypdfium2 = ">=4.30"
 pillow = ">=10.0"
+python-docx = ">=1.2.0"
 openai = ">=3.8.0"
 azure-ai-translation-text = {version = ">=2.0.0", optional = true}
 azure-servicebus = {version = ">=7.12", optional = true}
@@ -54,9 +56,12 @@ liblouis = [
     { url = "https://github.com/daiverd/liblouis/releases/download/python-wheel-poc-v0.2/liblouis-3.38.0-py3-none-win_amd64.whl", markers = "sys_platform == 'win32'" },
 ]
 rapidfuzz = "^3.14.6"
+langfuse = {version = ">=3.9,<6", optional = true}
+zxing-cpp = ">=2.2"
 
 [tool.poetry.extras]
 azure = ["azure-ai-translation-text", "azure-servicebus"]
+langfuse = ["langfuse"]
 
 [tool.poetry.group.test.dependencies]
 pytest = ">=8.0"

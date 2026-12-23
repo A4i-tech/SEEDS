@@ -41,7 +41,6 @@ class Quiz(BaseModel):
     created_by: str = ""
     creation_time: int = -1
     is_pull_model: bool = False
-    is_teacher_app: bool = False
     is_deleted: bool = False
     language: str
     title: TextContent
