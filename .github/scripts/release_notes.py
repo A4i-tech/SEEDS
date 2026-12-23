@@ -8,7 +8,9 @@ import json, os, pathlib, re, subprocess, sys
 
 START, END = "<!-- release-notes:start -->", "<!-- release-notes:end -->"
 MARKER = re.compile(r'<!--\s*release-verify:\s*(pass|fail)\s+sha=(\S+?)(?:\s+note="([^"]*)")?\s*-->')
-REFS = re.compile(r"^\s*refs?\s+([\w.-]+/[\w.-]+)#(\d+)", re.I | re.M)
+REF_LINE = re.compile(r"^\s*(?:[-*]\s*)?refs?\b:?", re.I)
+REF_TOKEN = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/issues/(\d+)|([\w.-]+/[\w.-]+)#(\d+)|(?<![\w/])#(\d+)")
+STAGING = "a4i/staging"
 
 
 def run(*cmd):
@@ -29,21 +31,37 @@ def merged_prs(repo, rng):
             if n not in seen:
                 seen[n] = json.loads(gh("api", "graphql", "-F", f"number={n}", "-f", f"o={owner}", "-f", f"r={name}", "-f", "query=" + """
                   query($o: String!, $r: String!, $number: Int!) { repository(owner: $o, name: $r) { pullRequest(number: $number) {
-                    number title url body mergeCommit { oid }
+                    number title url body baseRefName mergeCommit { oid }
                     closingIssuesReferences(first: 20) { nodes { number url title repository { nameWithOwner } } }
                   } } }"""))["data"]["repository"]["pullRequest"]
-    return [p for p in seen.values() if not re.match(r"(Release |Sync:)", p["title"])]
+    return [p for p in seen.values() if p["baseRefName"] == STAGING and not re.match(r"(Release |Sync:)", p["title"])]
 
 
-def tickets_of(pr):
+def refs_in(body):
+    out, section = [], False
+    for line in (body or "").splitlines():
+        if re.match(r"#+\s", line):
+            section = bool(re.search(r"related issues", line, re.I))
+            continue
+        if section or REF_LINE.match(line):
+            for url_repo, url_num, repo, num, bare in REF_TOKEN.findall(line):
+                if url_repo: out.append((url_repo, int(url_num)))
+                elif repo: out.append((repo, int(num)))
+                else: out.append((None, int(bare)))
+    return out
+
+
+def tickets_of(pr, home):
     out = {}
     for t in pr["closingIssuesReferences"]["nodes"]:
         out[(t["repository"]["nameWithOwner"], t["number"])] = (t["title"], t["url"])
-    for repo, num in REFS.findall(pr["body"] or ""):
-        key = (repo, int(num))
-        if key not in out:
-            d = json.loads(gh("api", f"repos/{repo}/issues/{num}"))
-            out[key] = (d["title"], d["html_url"])
+    for repo, num in refs_in(pr["body"]):
+        repo = repo or home
+        if (repo, num) in out:
+            continue
+        d = json.loads(gh("api", f"repos/{repo}/issues/{num}"))
+        if "pull_request" not in d:
+            out[(repo, num)] = (d["title"], d["html_url"])
     return out
 
 
@@ -71,7 +89,7 @@ def bullets(repo, rng):
     prs = merged_prs(repo, rng)
     by_ticket, loose = {}, []
     for pr in prs:
-        ts = tickets_of(pr)
+        ts = tickets_of(pr, repo)
         for key, val in ts.items():
             by_ticket.setdefault(key, [val, []])[1].append(pr)
         if not ts:
@@ -108,7 +126,7 @@ def main(rng, version, existing=None):
     if START in old and END in old:
         head, rest = old.split(START, 1)
         return head + new + rest.split(END, 1)[1]
-    return new
+    return old.rstrip() + "\n\n" + new if old.strip() else new
 
 
 if __name__ == "__main__":

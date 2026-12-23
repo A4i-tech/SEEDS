@@ -49,6 +49,28 @@ class Notes(unittest.TestCase):
                 out = rn.main("a..b", "2026.12.04", f.name)
         self.assertTrue(out.startswith("intro\n") and out.endswith("\noutro") and "- x" in out and "old" not in out)
 
+    def test_refs_read_every_format(self):
+        body = "Intro\n\nRefs: A4i-tech/.github#1\n- Refs https://github.com/A4i-tech/.github/issues/2 and a/b#3\n\n## Related issues\n\nA4i-tech/.github#4, A4i-tech/.github#5\n\n## Notes\n\nsee a/b#99"
+        self.assertEqual(rn.refs_in(body), [("A4i-tech/.github", 1), ("A4i-tech/.github", 2), ("a/b", 3), ("A4i-tech/.github", 4), ("A4i-tech/.github", 5)])
+
+    def test_text_without_markers_is_kept(self):
+        with mock.patch.object(rn, "bullets", return_value=(["- x"], True)), tempfile.NamedTemporaryFile("w", suffix=".md") as f:
+            f.write("hand written\n"); f.flush()
+            out = rn.main("a..b", "2026.12.04", f.name)
+        self.assertTrue(out.startswith("hand written\n\n" + rn.START))
+
+    def test_only_staging_prs_listed(self):
+        def fake_run(*a):
+            return "sha1\n" if a[:2] == ("git", "log") else ""
+        nodes = {"1": {**pr(1, "A", "a" * 40), "baseRefName": "a4i/staging"}, "2": {**pr(2, "B", "b" * 40), "baseRefName": "feature/x"}}
+        def fake_gh(*a):
+            if a[1].endswith("/pulls"):
+                return "1\n2"
+            n = a[a.index("-F") + 1].split("=")[1]
+            return json.dumps({"data": {"repository": {"pullRequest": nodes[n]}}})
+        with mock.patch.object(rn, "run", fake_run), mock.patch.object(rn, "gh", fake_gh):
+            self.assertEqual([p["number"] for p in rn.merged_prs("o/r", "a..b")], [1])
+
     def test_failed_lookup_raises(self):
         err = subprocess.CalledProcessError(1, "gh")
         with mock.patch.object(rn, "gh", side_effect=err), self.assertRaises(subprocess.CalledProcessError):
