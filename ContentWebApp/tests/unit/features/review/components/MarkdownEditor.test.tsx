@@ -1,3 +1,5 @@
+import { editorViewCtx } from '@milkdown/kit/core'
+import { NodeSelection } from '@milkdown/kit/prose/state'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -10,12 +12,15 @@ vi.mock('@features/review/api/review', async (importOriginal) => ({
   getRemediationImage: vi.fn(),
 }))
 
+const crepes = vi.hoisted(() => [] as import('@milkdown/crepe').Crepe[])
+
 vi.mock('@milkdown/crepe', async (importOriginal) => {
   const { Crepe } = await importOriginal<typeof import('@milkdown/crepe')>()
   return {
     Crepe: class extends Crepe {
       constructor(config: ConstructorParameters<typeof Crepe>[0]) {
         super(config)
+        crepes.push(this)
         if (config?.defaultValue === 'boom') this.create = () => Promise.reject(new Error('boom'))
       }
     },
@@ -150,6 +155,30 @@ describe('MarkdownEditor', () => {
     const { press, saved } = await open('- \\(i) first\n  - \\(a) nested\n- a\\) second\n- b\\. third')
     press('ArrowDown')
     expect(saved()).toBe('- a\\) second\n- \\(i) first\n  - \\(a) nested\n- b\\. third')
+  })
+
+  it.each([
+    ['paragraph', 'Text', '(i) Read the text.', '\\(i) Read the text.'],
+    ['quote', 'Text', '> a) Read the text.', '> a\\) Read the text.'],
+    ['paragraph with a full stop', 'Text', 'b\\. Read the text.', 'b\\. Read the text.'],
+  ])('keeps a list-like start of a %s as text', async (_, value, inserted, expected) => {
+    const { insert, saved } = await open(value)
+    insert(inserted)
+    expect(saved()).toContain(expected)
+  })
+
+  it.each(['list_item', 'paragraph'])('moves only that item with Alt+arrows when its %s is selected', async (type) => {
+    const { press, saved } = await open('- one\n- two\n\nText')
+    crepes.at(-1)!.editor.action((ctx) => {
+      const view = ctx.get(editorViewCtx)
+      let pos = -1
+      view.state.doc.descendants((node, at) => {
+        if (pos < 0 && node.type.name === type) pos = at
+      })
+      view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, pos)))
+    })
+    press('ArrowDown')
+    expect(saved()).toBe('- two\n- one\n\nText')
   })
 
   it('offers the allowed formats in every menu, with texts from the catalog', async () => {

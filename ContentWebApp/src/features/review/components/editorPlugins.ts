@@ -31,7 +31,7 @@ const LIST_ESCAPES = [
   { character: '(', after: `${LIST_MARKER}[.)]\\s` },
   { character: ')', before: LIST_MARKER, after: '\\s' },
   { character: '.', before: LIST_MARKER, after: '\\s' },
-].map((pattern) => ({ ...pattern, atBreak: true, inConstruct: 'listItem' as const }));
+].map((pattern) => ({ ...pattern, atBreak: true }));
 
 export function listEscapes(ctx: Ctx) {
   ctx.update(remarkStringifyOptionsCtx, (options) => ({ ...options, unsafe: [...(options.unsafe ?? []), ...LIST_ESCAPES] }));
@@ -109,9 +109,10 @@ function moveBlock(direction: -1 | 1): Command {
     const { $from } = selection;
     let depth = $from.depth;
     while (depth > 1 && $from.node(depth).type.name !== 'list_item') depth -= 1;
-    if (!depth && !(selection instanceof NodeSelection)) return false;
-    const node = depth ? $from.node(depth) : (selection as NodeSelection).node;
-    const start = depth ? $from.before(depth) : selection.from;
+    const picked = selection instanceof NodeSelection && (!depth || selection.node.type.name === 'list_item');
+    if (!picked && !depth) return false;
+    const node = picked ? selection.node : $from.node(depth);
+    const start = picked ? selection.from : $from.before(depth);
     const end = start + node.nodeSize;
     const sibling = direction < 0 ? doc.resolve(start).nodeBefore : doc.resolve(end).nodeAfter;
     if (!sibling || (sibling.type.name === 'paragraph' && !sibling.childCount) || selection.to > end) return false;
