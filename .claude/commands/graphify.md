@@ -14,7 +14,7 @@ cd "$(git rev-parse --show-toplevel)"
 python detect_run.py   # INPUT path = service repo, WORKING dir = SEEDS root
 
 # Wrong — do not run graphify from inside a service repo or from .claude
-cd "$(git rev-parse --show-toplevel)/Teacher-App"
+cd "$(git rev-parse --show-toplevel)/platform"
 cd "$(git rev-parse --show-toplevel)/.claude"
 ```
 

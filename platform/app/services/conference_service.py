@@ -342,12 +342,6 @@ class ConferenceCall:
             return await self.connection_manager.connect(client=teacher)
         raise ValueError(f"No teacher in conference {self.conf_id}")
 
-    async def disconnect_smartphone(self) -> Any:
-        teacher = self.state.get_teacher()
-        if teacher:
-            return await self.connection_manager.disconnect(client=teacher)
-        raise ValueError(f"No teacher in conference {self.conf_id}")
-
     async def update_state(self) -> None:
         if self.storage_manager is not None:
             await self.storage_manager.save_state(

@@ -3,6 +3,7 @@ import { Plus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useRole } from '@features/auth/store/useAuthStore';
+import { isTenantAdmin } from '@shared/utils/jwt';
 import { useTranslation } from 'react-i18next';
 import i18n from '@shared/i18n';
 import type { DataTableColumn } from '@shared/components/DataTable';
@@ -41,7 +42,7 @@ function languageName(code: string): string {
 }
 
 function contentRow(item: ContentItem): LibraryRow {
-  const uploaded = [item.is_teacher_app && 'TA', (item.is_pull_model || CONTENT_UI[item.type].preview === 'quiz') && 'IVR']
+  const uploaded = [(item.is_pull_model || CONTENT_UI[item.type].preview === 'quiz') && 'IVR']
     .filter(Boolean)
     .join(', ');
   return {
@@ -78,7 +79,7 @@ function courseRow(course: Course): LibraryRow {
 export function LibraryScreen() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const isTenant = useRole() === 'tenant';
+  const isTenant = isTenantAdmin(useRole());
   const { state, content, courses, reload, removeContent, removeCourse, syncAll, syncingAll, refreshIvr } =
     useLibrary();
   const { canDeleteCourse, canModifyContent } = useLibraryAccess();

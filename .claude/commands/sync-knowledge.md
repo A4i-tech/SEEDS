@@ -10,7 +10,7 @@ git log --oneline -10
 git diff HEAD~1 --stat
 ```
 
-Note which services were touched: `platform`, `Teacher-App`, `teacher-webapp`, `ContentWebApp`, `websocket-service`. This scopes which graphify dirs to update.
+Note which services were touched: `platform`, `teacher-webapp`, `ContentWebApp`, `websocket-service`. This scopes which graphify dirs to update.
 
 ## Step 2 — Update graphify (incremental)
 

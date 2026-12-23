@@ -18,6 +18,8 @@ ENSURE_INDEXES_TARGETS = [
     "app.repositories.translation_audit_repository.TranslationAuditRepository",
     "app.repositories.translation_rule_repository.TranslationRuleRepository",
     "app.repositories.content_job_repository.ContentJobRepository",
+    "app.repositories.device_integration_repository.DeviceIntegrationRepository",
+    "app.repositories.device_push_repository.DevicePushRepository",
     "app.repositories.textbook_remediation_repository.TextbookRemediationRepository",
     "app.repositories.integration_client_repository.IntegrationClientRepository",
     "app.repositories.user_refresh_token_repository.UserRefreshTokenRepository",
@@ -36,8 +38,10 @@ async def test_lifespan_reconciles_sync_jobs_by_app_mode(app_mode, expected_call
     with ExitStack() as stack:
         stack.enter_context(patch("app.platform.lifespan.get_settings", return_value=settings))
         stack.enter_context(patch("app.platform.lifespan.init_database", new=AsyncMock()))
+        stack.enter_context(patch("app.platform.lifespan.init_redis", new=AsyncMock()))
         stack.enter_context(patch("app.platform.lifespan.get_database", return_value=MagicMock()))
         stack.enter_context(patch("app.platform.lifespan.close_database", new=AsyncMock()))
+        stack.enter_context(patch("app.platform.lifespan.close_redis", new=AsyncMock()))
         stack.enter_context(patch("app.platform.lifespan.close_subodha_client", new=AsyncMock()))
         stack.enter_context(patch("app.platform.lifespan._init_conference_manager", return_value=None))
         stack.enter_context(patch("app.platform.lifespan._make_consumer_tasks", return_value=[]))

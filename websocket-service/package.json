@@ -20,6 +20,7 @@
     "applicationinsights": "^3.4.0",
     "dotenv": "^16.4.5",
     "express": "^4.21.1",
+    "minio": "^8.0.7",
     "winston": "^3.19.0",
     "ws": "^8.18.0"
   },
@@ -37,8 +38,7 @@
     ],
     "collectCoverageFrom": [
       "src/**/*.js",
-      "!src/server.js",
-      "!src/config/azureConfig.js"
+      "!src/server.js"
     ],
     "coverageDirectory": "coverage",
     "coverageReporters": [

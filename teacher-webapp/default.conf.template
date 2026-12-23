@@ -4,12 +4,11 @@ server {
 
     # An unset or empty variable makes these lines invalid, so nginx exits at start.
     set $api_base_url ${REACT_APP_API_BASE_URL};
-    set $storage_account_name ${REACT_APP_STORAGE_ACCOUNT_NAME};
 
     location = /env.js {
         default_type application/javascript;
         add_header Cache-Control "no-store";
-        return 200 "window.__ENV__={REACT_APP_API_BASE_URL:'$api_base_url',REACT_APP_STORAGE_ACCOUNT_NAME:'$storage_account_name'};";
+        return 200 "window.__ENV__={REACT_APP_API_BASE_URL:'$api_base_url'};";
     }
 
     # Serve static files from the build directory

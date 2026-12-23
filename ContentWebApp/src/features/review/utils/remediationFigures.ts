@@ -1,6 +1,6 @@
 export interface Figure {
   alt: string;
-  description: string;
+  label: string;
 }
 
 export type Segment =
@@ -9,15 +9,22 @@ export type Segment =
   | { type: 'figure'; imageName: string; figure: Figure };
 
 // Matches a block that is only one figure, ![alt](images/name "description"), so images inside a paragraph stay text.
-const FIGURE_BLOCK =/^!\[([^\]]*)\]\(images\/([^)\s"]+)(?:\s+"([^"]*)")?\)$/;
+const FIGURE_BLOCK =/^!\[([^\]]*)\]\(images\/([^)\s"]+)\)\{alt="((?:[^"\\]|\\.)*)"\}$/;
+
+const oneLine = (text: string) => text.trim().replace(/\s*\n\s*/g, ' ');
 
 // Display math is edited as plain text so the editor cannot reflow it.
 const DISPLAY_MATH = /^\$\$[\s\S]*\$\$$/;
 const isRawBlock = (block: string) => DISPLAY_MATH.test(block);
 
-export function figureMarkdown(imageName: string, { alt, description }: Figure): string {
-  const title = description.trim() ? ` "${description.trim().replace(/"/g, "'").replace(/\s*\n\s*/g, ' ')}"` : '';
-  return `![${alt}](images/${imageName}${title})`;
+export function figureMarkdown(imageName: string, { alt, label }: Figure): string {
+  return `![${oneLine(label)}](images/${imageName}){alt="${oneLine(alt).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"}`;
+}
+
+export function parseFigure(block: string): { imageName: string; figure: Figure } | undefined {
+  const match = FIGURE_BLOCK.exec(block.trim());
+  if (!match) return undefined;
+  return { imageName: match[2], figure: { alt: match[3].replace(/\\(["\\])/g, '$1'), label: match[1] } };
 }
 
 export function splitSegments(page: string): Segment[] {
@@ -28,10 +35,10 @@ export function splitSegments(page: string): Segment[] {
     text = [];
   };
   for (const block of page.split(/\n{2,}/)) {
-    const match = FIGURE_BLOCK.exec(block.trim());
-    if (match) {
+    const figure = parseFigure(block);
+    if (figure) {
       flush();
-      segments.push({ type: 'figure', imageName: match[2], figure: { alt: match[1], description: match[3] ?? '' } });
+      segments.push({ type: 'figure', ...figure });
     } else if (isRawBlock(block.trim())) {
       flush();
       segments.push({ type: 'raw', markdown: block });

@@ -11,7 +11,9 @@ from app.repositories.base_repository import BaseRepository
 
 logger = logging.getLogger(__name__)
 
-MAX_RULES = 20_000
+MAX_RULES = 200_000
+MAX_EXCLUSIONS = 10_000
+TEXT_CHUNK = 1_000
 
 
 class TranslationRuleRepository(BaseRepository):
@@ -28,9 +30,34 @@ class TranslationRuleRepository(BaseRepository):
 
     async def find_by_site(self, site_id: str) -> list[dict[str, Any]]:
         docs = await self._col.find({"site_id": site_id}).limit(MAX_RULES).to_list(length=MAX_RULES)
-        if len(docs) == MAX_RULES:
-            logger.warning("find_by_site hit MAX_RULES cap", extra={"site_id": site_id})
+        if len(docs) >= MAX_RULES:
+            logger.warning(
+                "find_by_site loaded %d rules for site %s, reaching the MAX_RULES cap of %d; rules beyond the cap were not loaded",
+                len(docs),
+                site_id,
+                MAX_RULES,
+                extra={"site_id": site_id, "rule_count": len(docs), "max_rules": MAX_RULES},
+            )
         return docs
+
+    async def find_for_texts(self, site_id: str, texts: list[str]) -> list[dict[str, Any]]:
+        """Rules that can apply to the given (stripped) source texts.
+
+        Serving a route needs only the literal overrides for the texts on that route, every
+        exclusion and every wildcard override, so the request path does not depend on how many
+        rules the site has in total.
+        """
+        unique = list({t for t in texts if t})
+        rules: dict[Any, dict[str, Any]] = {}
+        for i in range(0, len(unique), TEXT_CHUNK):
+            chunk = unique[i : i + TEXT_CHUNK]
+            async for r in self._col.find({"site_id": site_id, "kind": "override", "text": {"$in": chunk}}):
+                rules[r["_id"]] = r
+        async for r in self._col.find({"site_id": site_id, "kind": "exclusion"}).limit(MAX_EXCLUSIONS):
+            rules[r["_id"]] = r
+        async for r in self._col.find({"site_id": site_id, "kind": "override", "text": {"$regex": r"[*?]"}}).limit(MAX_RULES):
+            rules[r["_id"]] = r
+        return list(rules.values())
 
     async def find_by_id(self, rule_id: str) -> dict[str, Any] | None:
         return await self._col.find_one({"_id": self._to_id(rule_id)})

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuthStore, useRole } from '@features/auth/store/useAuthStore';
+import { isTenantAdmin } from '@shared/utils/jwt';
 import { combineStates, toApiState } from '@shared/utils/apiState';
 import { notifyApiError } from '@shared/utils/notifyApiError';
 import { assignRemediationJob, deleteRemediationJob, getRemediationJobsAndBooks } from '../api/remediationJobs';
@@ -53,7 +54,7 @@ export function useJobs() {
   const status = useAuthStore((s) => s.status);
   const role = useRole();
   const enabled = status === 'authenticated';
-  const syncEnabled = enabled && role === 'tenant';
+  const syncEnabled = enabled && isTenantAdmin(role);
 
   const remediation = useQuery({ queryKey: jobKeys.remediation, queryFn: () => getRemediationJobsAndBooks(200), enabled });
   const sync = useQuery({

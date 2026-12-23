@@ -35,7 +35,7 @@ const coursesResponseSchema = z.object({
   next_cursor: z.string().nullable(),
 });
 
-const jobIdSchema = z.object({ jobId: z.string() });
+const jobIdSchema = z.object({ job_id: z.string() });
 
 export async function getContentPage(cursor: string, limit = 20) {
   const { data } = await apiClient.get('/content', {

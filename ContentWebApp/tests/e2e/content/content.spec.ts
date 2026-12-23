@@ -2,7 +2,6 @@ import { expect, test, type Page } from '@playwright/test';
 import { PERSONAS, uniqueId, uniquePhone } from '../fixtures/instances';
 import { bestEffortCleanup, loginInNewContext } from '../fixtures/session';
 import {
-  TEST_TEXT_PATH,
   deleteContent,
   deleteEitherId,
   expectRowAbsentOnAllPages,
@@ -337,7 +336,7 @@ test('TC-CONT-020 tenant can open the review queue', async ({ page }) => {
   await expect(page.getByRole('tab', { name: /Pending/ })).toBeVisible();
 });
 
-test('TC-CONT-021 upload rejects non-mp3 files with an inline error', async ({ page }) => {
+test('TC-CONT-021 upload rejects unsupported files with an inline error', async ({ page }) => {
   await login(page, PERSONAS.tenant.identifier, PERSONAS.tenant.password);
   await gotoLibrary(page);
   await gotoUpload(page);
@@ -345,9 +344,9 @@ test('TC-CONT-021 upload rejects non-mp3 files with an inline error', async ({ p
   await selectLanguage(page, 'English');
   await page.getByLabel('Title *', { exact: true }).fill(`mp3-guard-${uniqueId()}`);
   await page.getByLabel('Theme *', { exact: true }).fill('theme-guard');
-  await page.locator('input[type="file"]').setInputFiles(TEST_TEXT_PATH);
+  await page.locator('input[type="file"]').setInputFiles({ name: 'clip.wav', mimeType: 'audio/wav', buffer: Buffer.from('not audio') });
   await page.getByRole('button', { name: 'Save to Library' }).click();
 
-  await expect(page.getByText('Only .mp3 files are allowed.')).toBeVisible({ timeout: 10000 });
+  await expect(page.getByText(/Only \.mp3( and \.txt)? files are allowed\./)).toBeVisible({ timeout: 10000 });
   expect(new URL(page.url()).pathname).toContain('/create/upload');
 });

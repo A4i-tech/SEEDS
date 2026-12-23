@@ -655,3 +655,215 @@ class TestTenantDashboard:
             "new_password": "newSecurePass123",
         })
         assert resp.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# Co-admin: several admins on one tenant
+# ---------------------------------------------------------------------------
+
+
+async def _seed_co_admin(mock_db, owner_id, email="coadmin@ext.com", password="coadminpass"):
+    doc = {
+        "role": UserRole.CO_ADMIN.value,
+        "name": "Ext Co-admin",
+        "email": email,
+        "hashed_password": await hash_password(password),
+        "tenant_id": ObjectId(owner_id),
+        "is_active": True,
+    }
+    result = await mock_db["users"].insert_one(doc)
+    doc["_id"] = str(result.inserted_id)
+    return doc
+
+
+def _co_admin_token(user_id, owner_id):
+    return create_access_token({"sub": user_id, "role": "co_admin", "tenant_id": owner_id})
+
+
+def _bearer(token):
+    return {"Authorization": f"Bearer {token}"}
+
+
+class TestCoAdmin:
+    @pytest.mark.asyncio
+    async def test_co_admin_login_returns_role_and_owner_tenant(self, client, mock_db):
+        import base64
+        import json
+
+        owner = await _seed_tenant(mock_db)
+        await _seed_co_admin(mock_db, owner["_id"])
+
+        resp = await client.post("/auth/login", json={"identifier": "coadmin@ext.com", "password": "coadminpass"})
+
+        assert resp.status_code == 200
+        payload = resp.json()["token"].split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        assert claims["role"] == "co_admin"
+        assert claims["tenant_id"] == owner["_id"]
+
+    @pytest.mark.asyncio
+    async def test_co_admin_refresh_keeps_role_and_tenant(self, client, mock_db):
+        import base64
+        import json
+
+        owner = await _seed_tenant(mock_db)
+        await _seed_co_admin(mock_db, owner["_id"])
+        login_resp = await client.post(
+            "/auth/login", json={"identifier": "coadmin@ext.com", "password": "coadminpass"}
+        )
+        client.cookies.set("refresh_token", login_resp.cookies.get("refresh_token"))
+
+        resp = await client.post("/auth/token/refresh")
+
+        assert resp.status_code == 200
+        payload = resp.json()["access_token"].split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        assert (claims["role"], claims["tenant_id"]) == ("co_admin", owner["_id"])
+
+    @pytest.mark.asyncio
+    async def test_inactive_co_admin_cannot_login(self, client, mock_db):
+        owner = await _seed_tenant(mock_db)
+        co_admin = await _seed_co_admin(mock_db, owner["_id"])
+        await mock_db["users"].update_one({"_id": ObjectId(co_admin["_id"])}, {"$set": {"is_active": False}})
+
+        resp = await client.post("/auth/login", json={"identifier": "coadmin@ext.com", "password": "coadminpass"})
+
+        assert resp.status_code == 401
+
+    @pytest.mark.asyncio
+    async def test_owner_creates_co_admin(self, client, mock_db):
+        owner = await _seed_tenant(mock_db)
+
+        resp = await client.post(
+            "/tenant/co-admins",
+            json={"name": "New Admin", "email": "new@ext.com", "password": "longenough1"},
+            headers=_bearer(_tenant_token(owner["_id"])),
+        )
+
+        assert resp.status_code == 201
+        assert resp.json()["role"] == "co_admin"
+        assert "hashed_password" not in resp.json()
+        stored = await mock_db["users"].find_one({"email": "new@ext.com"})
+        assert stored["tenant_id"] == ObjectId(owner["_id"])
+
+    @pytest.mark.asyncio
+    async def test_duplicate_co_admin_email_is_conflict(self, client, mock_db):
+        owner = await _seed_tenant(mock_db)
+        body = {"name": "New Admin", "email": "tenant@ext.com", "password": "longenough1"}
+
+        resp = await client.post("/tenant/co-admins", json=body, headers=_bearer(_tenant_token(owner["_id"])))
+
+        assert resp.status_code == 409
+
+    @pytest.mark.asyncio
+    async def test_owner_lists_only_own_co_admins(self, client, mock_db):
+        owner = await _seed_tenant(mock_db)
+        other = await _seed_tenant(mock_db, email="other@ext.com")
+        await _seed_co_admin(mock_db, owner["_id"], email="mine@ext.com")
+        await _seed_co_admin(mock_db, other["_id"], email="theirs@ext.com")
+
+        resp = await client.get("/tenant/co-admins", headers=_bearer(_tenant_token(owner["_id"])))
+
+        assert resp.status_code == 200
+        assert [u["email"] for u in resp.json()] == ["mine@ext.com"]
+
+    @pytest.mark.asyncio
+    async def test_co_admin_cannot_manage_co_admins(self, client, mock_db):
+        owner = await _seed_tenant(mock_db)
+        co_admin = await _seed_co_admin(mock_db, owner["_id"])
+        headers = _bearer(_co_admin_token(co_admin["_id"], owner["_id"]))
+
+        created = await client.post(
+            "/tenant/co-admins",
+            json={"name": "Third", "email": "third@ext.com", "password": "longenough1"},
+            headers=headers,
+        )
+        listed = await client.get("/tenant/co-admins", headers=headers)
+
+        assert (created.status_code, listed.status_code) == (403, 403)
+
+    @pytest.mark.asyncio
+    async def test_co_admin_registers_volunteer_under_owner(self, client, mock_db):
+        owner = await _seed_tenant(mock_db)
+        co_admin = await _seed_co_admin(mock_db, owner["_id"])
+
+        created = await client.post(
+            "/tenant/volunteers",
+            json={"name": "Vol", "email": "vol@ext.com", "password": "longenough1"},
+            headers=_bearer(_co_admin_token(co_admin["_id"], owner["_id"])),
+        )
+        owner_list = await client.get("/tenant/volunteers", headers=_bearer(_tenant_token(owner["_id"])))
+        co_admin_list = await client.get(
+            "/tenant/volunteers", headers=_bearer(_co_admin_token(co_admin["_id"], owner["_id"]))
+        )
+
+        assert created.status_code == 201
+        assert [u["email"] for u in owner_list.json()] == ["vol@ext.com"]
+        assert [u["email"] for u in co_admin_list.json()] == ["vol@ext.com"]
+
+    @pytest.mark.asyncio
+    async def test_co_admin_registers_school_under_owner(self, client, mock_db):
+        owner = await _seed_tenant(mock_db)
+        co_admin = await _seed_co_admin(mock_db, owner["_id"])
+        headers = _bearer(_co_admin_token(co_admin["_id"], owner["_id"]))
+
+        created = await client.post(
+            "/school", json={"name": "S1", "email": "s1@ext.com", "password": "longenough1"}, headers=headers
+        )
+        school_id = created.json()["id"]
+        owner_list = await client.get("/school", headers=_bearer(_tenant_token(owner["_id"])))
+        owner_get = await client.get(f"/school/{school_id}", headers=_bearer(_tenant_token(owner["_id"])))
+        co_admin_get = await client.get(f"/school/{school_id}", headers=headers)
+        co_admin_patch = await client.patch(f"/school/{school_id}", json={"name": "S1b"}, headers=headers)
+        co_admin_delete = await client.delete(f"/school/{school_id}", headers=headers)
+
+        assert created.status_code == 201
+        assert [s["id"] for s in owner_list.json()] == [school_id]
+        assert (owner_get.status_code, co_admin_get.status_code) == (200, 200)
+        assert co_admin_patch.status_code == 200
+        assert co_admin_delete.status_code == 200
+
+    @pytest.mark.asyncio
+    async def test_co_admin_projects_belong_to_owner(self, client, mock_db):
+        owner = await _seed_tenant(mock_db)
+        co_admin = await _seed_co_admin(mock_db, owner["_id"])
+
+        created = await client.post(
+            "/projects", json={"name": "P1"}, headers=_bearer(_co_admin_token(co_admin["_id"], owner["_id"]))
+        )
+        owner_list = await client.get("/projects", headers=_bearer(_tenant_token(owner["_id"])))
+
+        assert created.status_code == 200
+        assert [p["name"] for p in owner_list.json()] == ["P1"]
+
+    @pytest.mark.asyncio
+    async def test_tenant_dashboard_for_co_admin_is_owners_and_ignores_co_admins(self, client, mock_db):
+        owner = await _seed_tenant(mock_db)
+        co_admin = await _seed_co_admin(mock_db, owner["_id"])
+        await client.post(
+            "/school",
+            json={"name": "S1", "email": "s1@ext.com", "password": "longenough1"},
+            headers=_bearer(_tenant_token(owner["_id"])),
+        )
+
+        resp = await client.get(
+            "/tenant/dashboard", headers=_bearer(_co_admin_token(co_admin["_id"], owner["_id"]))
+        )
+
+        assert resp.status_code == 200
+        assert len(resp.json()["schools"]) == 1
+
+    @pytest.mark.asyncio
+    async def test_tenant_token_without_tenant_claim_still_scopes_to_itself(self, client, mock_db):
+        owner = await _seed_tenant(mock_db)
+        headers = _bearer(create_access_token({"sub": owner["_id"], "role": "tenant"}))
+
+        created = await client.post(
+            "/school", json={"name": "S1", "email": "s1@ext.com", "password": "longenough1"}, headers=headers
+        )
+        listed = await client.get("/school", headers=headers)
+        volunteers = await client.get("/tenant/volunteers", headers=headers)
+
+        assert created.status_code == 201
+        assert len(listed.json()) == 1
+        assert volunteers.status_code == 200

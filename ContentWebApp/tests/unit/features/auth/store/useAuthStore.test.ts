@@ -2,12 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { login, logout, refresh } from '@features/auth/api/login';
 import { useAuthStore } from '@features/auth/store/useAuthStore';
 import { authHeaders } from '@shared/services/apiClient';
-import { identify, track } from '@shared/services/umami';
+import { loadResumePage, saveResumePage } from '@shared/services/resumePages';
 import { makeToken } from '../../../test-utils/makeToken';
 
 vi.mock('@mantine/notifications', () => ({ notifications: { show: vi.fn() } }));
 vi.mock('@features/auth/api/login', () => ({ login: vi.fn(), logout: vi.fn(), refresh: vi.fn() }));
-vi.mock('@shared/services/umami', () => ({ identify: vi.fn(), track: vi.fn() }));
 
 const FUTURE = Math.floor(Date.now() / 1000) + 3600;
 
@@ -40,31 +39,21 @@ describe('useAuthStore', () => {
       expect(localStorage.length).toBe(0);
     });
 
-    it('identifies the restored user to analytics without a login event', async () => {
-      vi.mocked(refresh).mockResolvedValue(makeToken({ sub: 'u1', role: 'tenant', tenant_id: 'tn1', exp: FUTURE }));
-      await useAuthStore.getState().hydrate();
-      expect(identify).toHaveBeenCalledWith('u1', { role: 'tenant', schoolId: '', tenantId: 'tn1' });
-      expect(track).not.toHaveBeenCalled();
-    });
-
     it('stays logged out when refresh fails', async () => {
       vi.mocked(refresh).mockRejectedValue(new Error('Unauthorized'));
       await useAuthStore.getState().hydrate();
       expect(useAuthStore.getState()).toMatchObject({ status: 'unauthenticated', token: '' });
-      expect(identify).not.toHaveBeenCalled();
+    });
+
+    it('keeps the saved remediation pages when refresh fails', async () => {
+      saveResumePage('a', 2);
+      vi.mocked(refresh).mockRejectedValue(new Error('Unauthorized'));
+      await useAuthStore.getState().hydrate();
+      expect(loadResumePage('a')).toBe(2);
     });
   });
 
   describe('login / logout', () => {
-    it('sends only id, role, school and tenant to analytics, then the login event', async () => {
-      vi.mocked(login).mockResolvedValue(
-        makeToken({ sub: 'u1', role: 'school_admin', school_id: 's1', tenant_id: 'tn1', name: 'N', phone: '9', exp: FUTURE }),
-      );
-      await useAuthStore.getState().login('id', 'pw');
-      expect(identify).toHaveBeenCalledWith('u1', { role: 'school_admin', schoolId: 's1', tenantId: 'tn1' });
-      expect(track).toHaveBeenCalledWith('login');
-    });
-
     it('persists the token in memory and never in localStorage', async () => {
       const token = makeToken({ role: 'content_creator', exp: FUTURE });
       vi.mocked(login).mockResolvedValue(token);
@@ -92,13 +81,26 @@ describe('useAuthStore', () => {
       expect(authHeaders()).toEqual({});
     });
 
+    it('logout forgets the saved remediation pages', async () => {
+      vi.mocked(login).mockResolvedValue(makeToken({ role: 'tenant', exp: FUTURE }));
+      await useAuthStore.getState().login('id', 'pw');
+      saveResumePage('a', 1);
+      saveResumePage('b', 2);
+      vi.mocked(logout).mockResolvedValue();
+      await useAuthStore.getState().logout();
+      expect(loadResumePage('a')).toBe(0);
+      expect(loadResumePage('b')).toBe(0);
+    });
+
     it('logout fails closed when revoke fails', async () => {
       const token = makeToken({ role: 'tenant', exp: FUTURE });
       vi.mocked(login).mockResolvedValue(token);
       await useAuthStore.getState().login('id', 'pw');
+      saveResumePage('a', 1);
       vi.mocked(logout).mockRejectedValue(new Error('offline'));
       await expect(useAuthStore.getState().logout()).resolves.toBe(false);
       expect(useAuthStore.getState()).toMatchObject({ status: 'authenticated', token });
+      expect(loadResumePage('a')).toBe(1);
     });
 
     it('shares one in-flight refresh', async () => {

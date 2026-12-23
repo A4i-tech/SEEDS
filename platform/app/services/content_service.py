@@ -18,7 +18,9 @@ from app.models.requests.content_requests import (
 )
 from app.models.responses.content import AudioContent, QuizContent, WebsiteExtractResponse
 from app.platform.auth.dependencies import get_db
-from app.repositories.content_job_repository import ContentJobRepository
+from app.platform.error_handling import NotFoundError
+from app.providers.blob_storage import blob_url, get_blob_storage_provider, parse_blob_url
+from app.repositories.content_job_repository import ContentJobRepository, ContentJobType
 from app.repositories.content_repository import ContentRepository
 from app.repositories.quiz_repository import QuizRepository
 from app.services.website_extractor import WebsiteExtractor
@@ -26,8 +28,21 @@ from app.services.website_extractor import WebsiteExtractor
 logger = logging.getLogger(__name__)
 
 
+
 def _sort_key(item: AudioContent | QuizContent) -> tuple:
     return (-(item.creation_time or 0), item.id)
+
+
+async def _checked_files(file_url: str, audio_content: list[Any]) -> tuple[str, list[Any]]:
+    audio_urls = [item.get("audio_url", "") for item in audio_content]
+    if file_url and audio_urls and file_url != audio_urls[0]:
+        raise ValueError("Send either file_url or audio_content, not both.")
+    blob = get_blob_storage_provider()
+    for url in {file_url, *audio_urls} - {""}:
+        await blob.check_upload(url)
+    if file_url.lower().endswith(".mp3") and not audio_content:
+        audio_content = [{"audio_url": file_url}]
+    return file_url or next(iter(audio_urls), ""), audio_content
 
 
 def _merge_sorted(
@@ -47,7 +62,10 @@ class ContentService:
         self._website_extractor = WebsiteExtractor()
 
     async def enqueue_content_job(self, content_id: str) -> str:
-        return await self._job_repo.create(content_id)
+        return await self._job_repo.create(content_id, ContentJobType.CONTENT)
+
+    async def enqueue_quiz_job(self, quiz_id: str) -> str:
+        return await self._job_repo.create(quiz_id, ContentJobType.QUIZ)
 
     async def get_job(self, job_id: str) -> dict[str, Any] | None:
         return await self._job_repo.find_by_id(job_id)
@@ -71,7 +89,6 @@ class ContentService:
         language: str | None,
         theme: str | None,
         exp_name: str | None,
-        only_teacher_app: bool,
         cursor: str | None,
         limit: int,
     ) -> list[AudioContent | QuizContent]:
@@ -94,14 +111,14 @@ class ContentService:
         contents = (
             await self._content_repo.list_paginated(
                 tenant_id, school_id, language, theme, exp_name,
-                only_teacher_app, after_ct, fetch_limit,
+                after_ct, fetch_limit,
             )
             if fetch_content else []
         )
         quizzes = (
             await self._quiz_repo.list_paginated(
                 tenant_id, school_id, language, theme, exp_name,
-                only_teacher_app, after_ct, fetch_limit,
+                after_ct, fetch_limit,
             )
             if fetch_quizzes else []
         )
@@ -138,15 +155,11 @@ class ContentService:
         user_id: str,
         school_id: str | None,
     ) -> str:
-        for item in body.audio_content or []:
-            au = item.get("audio_url", "")
-            if au and not au.lower().endswith(".mp3"):
-                raise ValueError("Only .mp3 audio files are allowed.")
-
         given = body.model_dump(
             exclude_unset=True,
             exclude={"type", "language", "tenant_id", "created_by", "school_id", "creation_time"},
         )
+        given["file_url"], given["audio_content"] = await _checked_files(body.file_url, body.audio_content or [])
         dto = ContentCreate(
             **given,
             tenant_id=tenant_id,
@@ -168,18 +181,18 @@ class ContentService:
         school_id: str | None,
         is_audio_uploaded: bool,
     ) -> AudioContent | QuizContent | None:
-        allowed = {"title", "theme", "description", "type", "language", "is_pull_model", "is_teacher_app"}
+        allowed = {"title", "theme", "description", "type", "language", "is_pull_model"}
         body_dict = body.model_dump(exclude_unset=True)
         updates: dict[str, Any] = {k: v for k, v in body_dict.items() if k in allowed}
 
         if is_audio_uploaded:
-            if "audio_content" in body.model_fields_set:
-                for item in body.audio_content or []:
-                    au = item.get("audio_url", "")
-                    if au and not au.lower().endswith(".mp3"):
-                        raise ValueError("Only .mp3 audio files are allowed.")
-                updates["audio_content"] = body.audio_content
+            if {"file_url", "audio_content"} & body.model_fields_set:
+                updates["file_url"], updates["audio_content"] = await _checked_files(
+                    body.file_url, body.audio_content or []
+                )
             updates["is_processed"] = False
+        elif "file_url" in body.model_fields_set:
+            raise ValueError("Changing file_url requires is_audio_uploaded=true.")
 
         result = await self._content_repo.update_by_id_and_tenant(
             body.id, tenant_id, updates, school_id
@@ -235,6 +248,14 @@ class ContentService:
         doc: dict[str, Any] = dto.model_dump()
         return await self._quiz_repo.insert(doc)
 
+
+    async def require_tenant_blob(self, url: str, tenant_id: str, school_id: str | None) -> None:
+        try:
+            container, blob_path = parse_blob_url(url)
+        except ValueError as exc:
+            raise NotFoundError("Blob") from exc
+        if not await self._content_repo.find_by_blob_path(tenant_id, school_id, blob_url(container, ""), blob_path):
+            raise NotFoundError("Blob")
 
     async def get_raw_content_by_id(self, content_id: str) -> dict[str, Any] | None:
         return await self._content_repo.find_raw_by_id(content_id)

@@ -1,216 +1,207 @@
-"""
-Extra unit coverage for blob_storage.py provider.
-"""
-
 from __future__ import annotations
 
-from unittest.mock import MagicMock, patch
+from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 
+from app.providers import blob_storage
+from app.providers.blob_storage import (
+    BlobStorageProvider,
+    SASGenerator,
+    _azure_account,
+    _get_delegation_key,
+    _sign,
+    blob_url,
+    parse_blob_url,
+)
+
+AZURITE = (
+    "DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=a2V5PT0=;"
+    "BlobEndpoint=http://127.0.0.1:23000/devstoreaccount1;"
+)
+S3_ENV = {
+    "STORAGE_BACKEND": "s3",
+    "S3_ENDPOINT_URL": "http://internal:9000",
+    "S3_PUBLIC_ENDPOINT_URL": "https://files.example.com",
+    "S3_ACCESS_KEY_ID": "k",
+    "S3_SECRET_ACCESS_KEY": "s",
+    "S3_BUCKET_NAME": "bucket",
+}
+
+
+def _env(monkeypatch, **values):
+    for name in (
+        "AZURE_STORAGE_CONNECTION_STRING",
+        "AZURE_STORAGE_ACCOUNT_NAME",
+        "AZURE_STORAGE_ACCOUNT_KEY",
+        "ACCOUNTKEY",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in values.items():
+        monkeypatch.setenv(name, value)
+
+
+class TestAzureAccount:
+    def test_connection_string_with_blob_endpoint(self, monkeypatch) -> None:
+        _env(monkeypatch, AZURE_STORAGE_CONNECTION_STRING=AZURITE)
+        assert _azure_account() == (
+            "devstoreaccount1",
+            "a2V5PT0=",
+            "http://127.0.0.1:23000/devstoreaccount1",
+        )
+
+    def test_connection_string_without_blob_endpoint_uses_defaults(self, monkeypatch) -> None:
+        _env(monkeypatch, AZURE_STORAGE_CONNECTION_STRING="AccountName=acct;AccountKey=a2V5PT0=")
+        assert _azure_account()[2] == "https://acct.blob.core.windows.net"
+
+    def test_connection_string_endpoint_suffix_and_protocol(self, monkeypatch) -> None:
+        _env(
+            monkeypatch,
+            AZURE_STORAGE_CONNECTION_STRING=(
+                "DefaultEndpointsProtocol=http;AccountName=acct;AccountKey=a2V5PT0=;EndpointSuffix=core.chinacloudapi.cn"
+            ),
+        )
+        assert _azure_account()[2] == "http://acct.blob.core.chinacloudapi.cn"
+
+    def test_account_key_may_contain_equals_signs(self, monkeypatch) -> None:
+        _env(monkeypatch, AZURE_STORAGE_CONNECTION_STRING="AccountName=acct;AccountKey=abc==")
+        assert _azure_account()[1] == "abc=="
+
+    def test_account_name_and_key(self, monkeypatch) -> None:
+        _env(monkeypatch, AZURE_STORAGE_ACCOUNT_NAME="acct", AZURE_STORAGE_ACCOUNT_KEY="k")
+        assert _azure_account() == ("acct", "k", "https://acct.blob.core.windows.net")
+
+    def test_legacy_accountkey_wins_over_account_key(self, monkeypatch) -> None:
+        _env(monkeypatch, AZURE_STORAGE_ACCOUNT_NAME="acct", AZURE_STORAGE_ACCOUNT_KEY="k", ACCOUNTKEY="legacy")
+        assert _azure_account()[1] == "legacy"
+
+    def test_account_name_only_has_no_key(self, monkeypatch) -> None:
+        _env(monkeypatch, AZURE_STORAGE_ACCOUNT_NAME="acct")
+        assert _azure_account() == ("acct", "", "https://acct.blob.core.windows.net")
+
+    def test_connection_string_wins_over_account_name(self, monkeypatch) -> None:
+        _env(monkeypatch, AZURE_STORAGE_CONNECTION_STRING=AZURITE, AZURE_STORAGE_ACCOUNT_NAME="other")
+        assert _azure_account()[0] == "devstoreaccount1"
+
+
+class TestBlobUrl:
+    def test_azure_url_uses_the_connection_string_endpoint(self, monkeypatch) -> None:
+        _env(monkeypatch, AZURE_STORAGE_CONNECTION_STRING=AZURITE)
+        assert blob_url("c", "a/b.mp3") == "http://127.0.0.1:23000/devstoreaccount1/c/a/b.mp3"
+
+    def test_azure_url_with_only_a_connection_string_has_a_host(self, monkeypatch) -> None:
+        _env(monkeypatch, AZURE_STORAGE_CONNECTION_STRING="AccountName=acct;AccountKey=a2V5PT0=")
+        assert blob_url("c", "x.mp3") == "https://acct.blob.core.windows.net/c/x.mp3"
+
+    def test_s3_url_uses_the_public_endpoint(self, monkeypatch) -> None:
+        _env(monkeypatch, **S3_ENV)
+        assert blob_url("c", "x.mp3") == "https://files.example.com/c/x.mp3"
+
+    def test_s3_public_endpoint_defaults_to_the_endpoint(self, monkeypatch) -> None:
+        _env(monkeypatch, **{**S3_ENV, "S3_PUBLIC_ENDPOINT_URL": ""})
+        assert blob_url("c", "x.mp3") == "http://internal:9000/c/x.mp3"
+
+    def test_container_url_ends_with_a_slash(self, monkeypatch) -> None:
+        _env(monkeypatch, **S3_ENV)
+        assert blob_url("c", "") == "https://files.example.com/c/"
+
+    @pytest.mark.parametrize("name", ["a b.mp3", "ü/é.txt", "100%.mp3", "a,b+c.mp3", "x/y/z.wav"])
+    @pytest.mark.parametrize("backend", ["azure", "s3"])
+    def test_round_trip(self, monkeypatch, backend, name) -> None:
+        _env(monkeypatch, **(S3_ENV if backend == "s3" else {"AZURE_STORAGE_CONNECTION_STRING": AZURITE}))
+        assert parse_blob_url(blob_url("c", name)) == ("c", name)
+
 
 class TestParseBlobUrl:
-    def test_parse_valid_url(self) -> None:
-        from app.providers.blob_storage import _parse_blob_url
-
-        container, blob = _parse_blob_url(
-            "https://myaccount.blob.core.windows.net/mycontainer/path/to/file.wav"
+    def test_container_and_nested_path(self, monkeypatch) -> None:
+        _env(monkeypatch, AZURE_STORAGE_ACCOUNT_NAME="acct")
+        assert parse_blob_url("https://acct.blob.core.windows.net/mycontainer/path/to/file.wav") == (
+            "mycontainer",
+            "path/to/file.wav",
         )
-        assert container == "mycontainer"
-        assert blob == "path/to/file.wav"
 
-    def test_parse_simple_url(self) -> None:
-        from app.providers.blob_storage import _parse_blob_url
+    def test_endpoint_path_prefix_is_dropped(self, monkeypatch) -> None:
+        _env(monkeypatch, AZURE_STORAGE_CONNECTION_STRING=AZURITE)
+        assert parse_blob_url("http://127.0.0.1:23000/devstoreaccount1/c/a.mp3") == ("c", "a.mp3")
 
-        container, blob = _parse_blob_url(
-            "https://myaccount.blob.core.windows.net/container/file.wav"
-        )
-        assert container == "container"
-        assert blob == "file.wav"
+    def test_host_is_ignored(self, monkeypatch) -> None:
+        _env(monkeypatch, **S3_ENV)
+        assert parse_blob_url("https://anything.example.org/c/a.mp3") == ("c", "a.mp3")
 
-    def test_parse_invalid_url_raises(self) -> None:
-        from app.providers.blob_storage import _parse_blob_url
+    def test_percent_encoded_name_is_decoded(self, monkeypatch) -> None:
+        _env(monkeypatch, AZURE_STORAGE_ACCOUNT_NAME="acct")
+        assert parse_blob_url("https://acct.blob.core.windows.net/c/my%20file.mp3") == ("c", "my file.mp3")
 
-        with pytest.raises(ValueError):
-            _parse_blob_url("https://myaccount.blob.core.windows.net/onlyone")
+    @pytest.mark.parametrize("url", ["https://acct.blob.core.windows.net/onlyone", "https://example.com/", ""])
+    def test_url_without_container_and_blob_raises(self, monkeypatch, url) -> None:
+        _env(monkeypatch, AZURE_STORAGE_ACCOUNT_NAME="acct")
+        with pytest.raises(ValueError, match="Invalid blob URL"):
+            parse_blob_url(url)
 
 
 class TestSASGenerator:
-    def _make_mock_settings(self, enabled=False):
-        s = MagicMock()
-        s.azure_blob_sas_enabled = enabled
-        s.azure_storage_account_name = "testaccount"
-        s.accountkey = None
-        s.azure_storage_account_key = None
-        return s
+    def test_disabled_returns_the_url_unsigned(self, monkeypatch) -> None:
+        _env(monkeypatch, AZURE_BLOB_SAS_ENABLED="false", AZURE_STORAGE_ACCOUNT_NAME="acct")
+        url = "https://acct.blob.core.windows.net/container/file.wav"
+        assert SASGenerator().get_url_with_sas(url) == url
 
-    def test_sas_generator_disabled_returns_url(self) -> None:
-        from app.providers.blob_storage import SASGenerator
+    def test_url_without_container_and_blob_returns_unsigned(self, monkeypatch) -> None:
+        _env(monkeypatch, AZURE_STORAGE_ACCOUNT_NAME="acct", AZURE_STORAGE_ACCOUNT_KEY="a2V5")
+        url = "https://acct.blob.core.windows.net/onlyonepart"
+        assert SASGenerator().get_url_with_sas(url) == url
 
-        mock_settings = self._make_mock_settings(enabled=False)
 
-        with patch("app.providers.blob_storage.get_settings", return_value=mock_settings):
-            gen = SASGenerator()
-            url = "https://myaccount.blob.core.windows.net/container/file.wav"
-            result = gen.get_url_with_sas(url)
-            assert result == url
+def test_provider_singleton() -> None:
+    from app.providers.blob_storage import get_blob_storage_provider
 
-    def test_sas_generator_short_url_returns_url(self) -> None:
-        from app.providers.blob_storage import SASGenerator
+    assert get_blob_storage_provider() is get_blob_storage_provider()
+    assert isinstance(get_blob_storage_provider(), BlobStorageProvider)
 
-        mock_settings = self._make_mock_settings(enabled=True)
-        mock_settings.azure_storage_account_key = "dGVzdGtleQ=="  # base64 "testkey"
 
-        with patch("app.providers.blob_storage.get_settings", return_value=mock_settings):
-            gen = SASGenerator()
-            url = "https://myaccount.blob.core.windows.net/onlyonepart"
-            result = gen.get_url_with_sas(url)
-            # Short URL — only one path segment, should return original
-            assert result == url
+class TestSign:
+    @pytest.mark.parametrize(("method", "permission"), [("GET", "r"), ("PUT", "cw")])
+    def test_account_key_sas_carries_only_the_method_permission(self, monkeypatch, method, permission) -> None:
+        _env(monkeypatch, AZURE_STORAGE_CONNECTION_STRING=AZURITE)
+        url = _sign("c", "a b.mp3", method)
+        assert url.startswith("http://127.0.0.1:23000/devstoreaccount1/c/a%20b.mp3?")
+        assert parse_qs(urlparse(url).query)["sp"] == [permission]
 
-    def test_sas_generator_error_raises(self) -> None:
-        from app.providers.blob_storage import SASGenerator
-
-        mock_settings = self._make_mock_settings(enabled=True)
-        mock_settings.azure_storage_account_key = "invalid_key"
-
-        with patch("app.providers.blob_storage.get_settings", return_value=mock_settings):
-            gen = SASGenerator()
-            with pytest.raises(ValueError):
-                gen.get_url_with_sas("https://myaccount.blob.core.windows.net/container/file.wav")
-
-    def _delegation_generator(self):
-        from app.providers import blob_storage
-        from app.providers.blob_storage import SASGenerator
-
-        blob_storage._delegation_key = None
-        mock_settings = self._make_mock_settings(enabled=True)
-        with patch("app.providers.blob_storage.get_settings", return_value=mock_settings):
-            return SASGenerator()
-
-    def test_delegation_key_single_fetch_under_thread_contention(self) -> None:
-        import threading
-
-        with patch("app.providers.blob_storage.SyncBlobServiceClient") as client, patch(
-            "app.providers.blob_storage.DefaultAzureCredential"
+    def test_managed_identity_signs_with_the_cached_delegation_key(self, monkeypatch) -> None:
+        _env(monkeypatch, AZURE_STORAGE_ACCOUNT_NAME="acct")
+        key = object()
+        with (
+            patch.object(blob_storage, "_get_delegation_key", return_value=key) as get_key,
+            patch.object(blob_storage, "generate_blob_sas", return_value="sig=x") as sas,
         ):
-            gen = self._delegation_generator()
-            threads = [threading.Thread(target=gen._get_delegation_key) for _ in range(16)]
-            [t.start() for t in threads]
-            [t.join() for t in threads]
-        assert client.return_value.get_user_delegation_key.call_count == 1
-        assert client.return_value.close.call_count == 1
-
-    def test_delegation_key_refetched_near_expiry(self) -> None:
-        from datetime import UTC, datetime, timedelta
-
-        from app.providers import blob_storage
-
-        with patch("app.providers.blob_storage.SyncBlobServiceClient") as client, patch(
-            "app.providers.blob_storage.DefaultAzureCredential"
-        ):
-            gen = self._delegation_generator()
-            blob_storage._delegation_key = ("testaccount", MagicMock(), datetime.now(UTC) + timedelta(hours=1))
-            gen._get_delegation_key()
-        assert client.return_value.get_user_delegation_key.call_count == 1
-
-    def test_delegation_key_failure_is_not_cached(self) -> None:
-        from app.providers import blob_storage
-
-        with patch("app.providers.blob_storage.SyncBlobServiceClient") as client, patch(
-            "app.providers.blob_storage.DefaultAzureCredential"
-        ):
-            gen = self._delegation_generator()
-            client.return_value.get_user_delegation_key.side_effect = [Exception("boom"), MagicMock()]
-            with pytest.raises(Exception, match="boom"):
-                gen._get_delegation_key()
-            gen._get_delegation_key()
-        assert client.return_value.get_user_delegation_key.call_count == 2
-        assert blob_storage._delegation_key is not None
+            url = _sign("c", "n.mp3", "GET")
+        assert url == "https://acct.blob.core.windows.net/c/n.mp3?sig=x"
+        get_key.assert_called_once_with("acct", "https://acct.blob.core.windows.net")
+        assert sas.call_args.kwargs["user_delegation_key"] is key
+        assert sas.call_args.kwargs["account_key"] is None
 
 
-class TestBlobStorageProvider:
-    def _make_mock_settings(self):
-        s = MagicMock()
-        s.azure_storage_account_name = "testaccount"
-        s.azure_storage_account_key = None
-        s.azure_storage_connection_string = "DefaultEndpointsProtocol=https;AccountName=devtest;AccountKey=dGVzdA==;EndpointSuffix=core.windows.net"
-        return s
+class TestDelegationKey:
+    @pytest.fixture(autouse=True)
+    def _reset(self, monkeypatch):
+        monkeypatch.setattr(blob_storage, "_delegation_key", None)
+        with patch.object(blob_storage, "BlobServiceClient") as client, patch.object(blob_storage, "DefaultAzureCredential"):
+            client.return_value.get_user_delegation_key.side_effect = lambda *_: object()
+            self.client = client.return_value
+            yield
 
-    def test_blob_provider_init_with_conn_str(self) -> None:
-        from app.providers.blob_storage import BlobStorageProvider
+    def test_key_is_fetched_once_and_reused(self) -> None:
+        assert _get_delegation_key("acct", "https://e") is _get_delegation_key("acct", "https://e")
+        self.client.get_user_delegation_key.assert_called_once()
+        self.client.close.assert_called_once()
 
-        mock_settings = self._make_mock_settings()
+    def test_key_close_to_expiry_is_renewed(self, monkeypatch) -> None:
+        old = object()
+        monkeypatch.setattr(blob_storage, "_delegation_key", ("acct", old, datetime.now(UTC) + timedelta(hours=1)))
+        assert _get_delegation_key("acct", "https://e") is not old
 
-        with patch("app.providers.blob_storage.get_settings", return_value=mock_settings), \
-             patch("app.providers.blob_storage.BlobServiceClient") as MockClient:
-            MockClient.from_connection_string = MagicMock(return_value=MagicMock())
-            provider = BlobStorageProvider()
-            assert provider is not None
-
-    def test_blob_provider_extract_path_without_extension(self) -> None:
-        from app.providers.blob_storage import BlobStorageProvider
-
-        mock_settings = self._make_mock_settings()
-
-        with patch("app.providers.blob_storage.get_settings", return_value=mock_settings), \
-             patch("app.providers.blob_storage.BlobServiceClient") as MockClient:
-            MockClient.from_connection_string = MagicMock(return_value=MagicMock())
-            provider = BlobStorageProvider()
-            result = provider.extract_blob_path_without_extension(
-                "https://acc.blob.core.windows.net/container/folder/audio.wav"
-            )
-            assert result == "folder/audio"
-
-    def test_blob_provider_extract_path_no_extension(self) -> None:
-        from app.providers.blob_storage import BlobStorageProvider
-
-        mock_settings = self._make_mock_settings()
-
-        with patch("app.providers.blob_storage.get_settings", return_value=mock_settings), \
-             patch("app.providers.blob_storage.BlobServiceClient") as MockClient:
-            MockClient.from_connection_string = MagicMock(return_value=MagicMock())
-            provider = BlobStorageProvider()
-            result = provider.extract_blob_path_without_extension(
-                "https://acc.blob.core.windows.net/container/folder/audiofile"
-            )
-            assert result == "folder/audiofile"
-
-    @pytest.mark.asyncio
-    async def test_blob_provider_delete_not_found(self) -> None:
-        from app.providers.blob_storage import BlobStorageProvider
-
-        mock_settings = self._make_mock_settings()
-
-        with patch("app.providers.blob_storage.get_settings", return_value=mock_settings), \
-             patch("app.providers.blob_storage.BlobServiceClient") as MockClient:
-            mock_blob_client = MagicMock()
-            mock_blob_client.delete_blob = MagicMock(side_effect=Exception("not found"))
-            mock_container_client = MagicMock()
-            mock_container_client.get_blob_client = MagicMock(return_value=mock_blob_client)
-            mock_service_client = MagicMock()
-            mock_service_client.get_container_client = MagicMock(return_value=mock_container_client)
-            MockClient.from_connection_string = MagicMock(return_value=mock_service_client)
-
-            provider = BlobStorageProvider()
-            result = await provider.delete_blob("container", "file.wav")
-            assert result is False
-
-    @pytest.mark.asyncio
-    async def test_blob_provider_get_sas_url_from_blob_url(self) -> None:
-        from app.providers.blob_storage import BlobStorageProvider
-
-        mock_settings = self._make_mock_settings()
-        mock_settings.azure_storage_account_key = "dGVzdGtleQ=="
-
-        with patch("app.providers.blob_storage.get_settings", return_value=mock_settings), \
-             patch("app.providers.blob_storage.BlobServiceClient") as MockClient, \
-             patch("app.providers.blob_storage.generate_blob_sas", return_value="sas_token"):
-            MockClient.from_connection_string = MagicMock(return_value=MagicMock())
-            provider = BlobStorageProvider()
-            provider._account_name = "testaccount"
-            provider._account_key = "dGVzdGtleQ=="
-            provider._use_shared_key = True
-
-            result = await provider.generate_sas_url("mycontainer", "path/file.wav")
-            assert "sas_token" in result
+    def test_key_of_another_account_is_not_reused(self, monkeypatch) -> None:
+        other = object()
+        monkeypatch.setattr(blob_storage, "_delegation_key", ("other", other, datetime.now(UTC) + timedelta(hours=20)))
+        assert _get_delegation_key("acct", "https://e") is not other

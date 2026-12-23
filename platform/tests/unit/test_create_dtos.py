@@ -85,8 +85,8 @@ class TestContentCreate:
         d = self._minimal().model_dump()
         snake_expected = {
             "tenant_id", "type", "language", "created_by", "school_id",
-            "title", "theme", "audio_content", "description",
-            "is_pull_model", "is_teacher_app", "is_deleted", "is_processed",
+            "title", "theme", "audio_content", "file_url", "description",
+            "is_pull_model", "is_deleted", "is_processed",
             "creation_time", "version",
         }
         assert set(d.keys()) == snake_expected
@@ -98,7 +98,6 @@ class TestContentCreate:
         assert "isProcessed" not in d
         assert "audioContent" not in d
         assert "isPullModel" not in d
-        assert "isTeacherApp" not in d
 
     def test_creation_time_stays_snake_case(self):
         d = self._minimal().model_dump()
@@ -112,7 +111,6 @@ class TestContentCreate:
         assert dto.is_deleted is False
         assert dto.is_processed is False
         assert dto.is_pull_model is False
-        assert dto.is_teacher_app is False
         assert dto.audio_content == []
         assert dto.version == "v3"
 
@@ -139,7 +137,7 @@ class TestQuizCreate:
         snake_expected = {
             "tenant_id", "type", "language", "created_by", "school_id",
             "title", "theme",
-            "is_pull_model", "is_teacher_app",
+            "is_pull_model",
             "positive_marks", "negative_marks",
             "questions",
             "is_deleted", "creation_time",

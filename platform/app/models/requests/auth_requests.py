@@ -12,6 +12,11 @@ class TeacherLoginRequest(BaseModel):
     password: str
 
 
+class JourneyLoginRequest(BaseModel):
+    identifier: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    secret: str
+
+
 class TeacherRegisterRequest(BaseModel):
     phone_number: str
     password: str
@@ -27,6 +32,14 @@ class TenantRegisterRequest(BaseModel):
 
 
 class VolunteerCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: EmailStr
+    password: str = Field(min_length=8)
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+class CoAdminCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     email: EmailStr
