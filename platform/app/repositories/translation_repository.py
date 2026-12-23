@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime
+from itertools import batched
 from typing import Any
 
 from pymongo import UpdateOne
 from pymongo.asynchronous.database import AsyncDatabase
 from pymongo.results import BulkWriteResult
 
+from app.models.requests.translation_requests import ExtractItem
 from app.repositories.base_repository import BaseRepository
 
 logger = logging.getLogger(__name__)
@@ -25,6 +27,10 @@ class TranslationRepository(BaseRepository):
     async def ensure_indexes(cls, db: AsyncDatabase) -> None:
         await db[cls.COLLECTION].create_index([("site_id", 1), ("route", 1), ("key", 1)], unique=True)
         await db[cls.COLLECTION].create_index([("site_id", 1), ("route", 1), ("updated_at", 1)])
+        await db[cls.COLLECTION].create_index(
+            [("site_id", 1), ("source_lang", 1), ("source_text", 1)],
+            name="site_id_1_source_lang_1_source_text_1",
+        )
 
     async def upsert_source(
         self,
@@ -34,26 +40,39 @@ class TranslationRepository(BaseRepository):
         source_lang: str,
         text: str,
     ) -> None:
+        await self.upsert_sources(site_id, [ExtractItem(route=route, key=key, source_lang=source_lang, text=text)])
+
+    async def upsert_sources(self, site_id: str, items: list[ExtractItem]) -> None:
+        if not items:
+            return
         now = datetime.now(UTC)
-        await self._col.update_one(
-            {"site_id": site_id, "route": route, "key": key},
-            {
-                "$setOnInsert": {
-                    "site_id": site_id,
-                    "route": route,
-                    "key": key,
-                    "source_lang": source_lang,
-                    "source_text": text,
-                    "translations": {},
-                    "created_at": now,
-                    "updated_at": now,
-                }
-            },
-            upsert=True,
-        )
+        ops = [
+            UpdateOne(
+                {"site_id": site_id, "route": item.route, "key": item.key},
+                {
+                    "$setOnInsert": {
+                        "site_id": site_id,
+                        "route": item.route,
+                        "key": item.key,
+                        "source_lang": item.source_lang,
+                        "source_text": item.text,
+                        "translations": {},
+                        "created_at": now,
+                        "updated_at": now,
+                    }
+                },
+                upsert=True,
+            )
+            for item in items
+        ]
+        await self._col.bulk_write(ops, ordered=False)
 
     async def find_by_route(self, site_id: str, route: str) -> list[dict[str, Any]]:
         return await self._col.find({"site_id": site_id, "route": route}).to_list(length=None)
+
+    async def find_route_keys(self, site_id: str, routes: list[str]) -> set[tuple[str, str]]:
+        cursor = self._col.find({"site_id": site_id, "route": {"$in": routes}}, {"route": 1, "key": 1})
+        return {(d["route"], d["key"]) async for d in cursor}
 
     async def find_by_keys(self, site_id: str, keys: list[str]) -> list[dict[str, Any]]:
         return await self._col.find({"site_id": site_id, "key": {"$in": keys}}).to_list(length=None)
@@ -145,17 +164,36 @@ class TranslationRepository(BaseRepository):
             "translation_memory_reused_translations": tm_reused,
         }
 
-    async def find_exact_match(
-        self, site_id: str, source_text: str, source_lang: str, target_lang: str
-    ) -> dict[str, Any] | None:
-        return await self._col.find_one(
-            {
-                "site_id": site_id,
-                "source_text": source_text,
-                "source_lang": source_lang,
-                f"translations.{target_lang}.status": "approved",
+    async def find_exact_matches(
+        self, site_id: str, docs: list[dict[str, Any]], target_lang: str, batch_size: int
+    ) -> dict[tuple[str, str], str]:
+        source_langs = list({d.get("source_lang", "en") for d in docs})
+        source_texts = list({d["source_text"] for d in docs})
+        matches: dict[tuple[str, str], str] = {}
+        for batch in batched(source_texts, batch_size):
+            cursor = await self._col.aggregate(
+                [
+                    {
+                        "$match": {
+                            "site_id": site_id,
+                            "source_lang": {"$in": source_langs},
+                            "source_text": {"$in": list(batch)},
+                            f"translations.{target_lang}.status": "approved",
+                        }
+                    },
+                    {
+                        "$group": {
+                            "_id": {"source_lang": "$source_lang", "source_text": "$source_text"},
+                            "text": {"$first": f"$translations.{target_lang}.text"},
+                        }
+                    },
+                ]
+            )
+            matches |= {
+                (row["_id"]["source_lang"], row["_id"]["source_text"]): row["text"]
+                async for row in cursor
             }
-        )
+        return matches
 
     async def reject_translation(self, translation_id: str, lang: str, rejected_by: str, reason: str) -> None:
         now = datetime.now(UTC)

@@ -7,8 +7,14 @@ import zipfile
 from pathlib import Path
 
 import pytest
+import yaml
+from omni_ingest.core import tracing
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from app.remediation import render
+from app.remediation import run_pipeline as pipeline_mod
 from app.remediation.detect_language import normalize_language_name
 
 _PNG = base64.b64decode(
@@ -197,6 +203,8 @@ def test_render_remediation_raises_and_removes_docx_on_pandoc_failure(monkeypatc
 class _FakeRunner:
     def __init__(self, run):
         self.run = run
+        self.steps = []
+        self.step_descriptions = {}
 
     async def flatten(self, ctx):
         from dataclasses import replace
@@ -458,3 +466,33 @@ def test_table_with_one_repeated_cell_text_is_flagged_as_possibly_invented():
     render._build_remediated_body(corpus, [], "")
 
     assert [r["type"] for r in corpus.unresolved_records if r["type"] == "table"] == ["table"]
+
+
+def test_run_pipeline_exports_one_named_span_per_step_under_the_job(monkeypatch, tmp_path):
+    exporter, provider = InMemorySpanExporter(), TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    monkeypatch.setattr(tracing, "_tracer", tracing._tracer)
+    tracing.set_tracer_provider(provider)
+    monkeypatch.setattr(pipeline_mod, "setup_tracing", lambda: None)
+    pipeline = tmp_path / "job.yaml"
+    pipeline.write_text(
+        "pipeline_id: job\ndomain_profile: test\ninput_modality: document\nsteps:\n"
+        "  - agent: transform\n    name: first\n    config: {value: '.metadata.a = 1'}\n"
+        "  - agent: transform\n    name: second\n    config: {value: 'error(\"page text\")'}\n"
+    )
+
+    with pytest.raises(RuntimeError):
+        asyncio.run(pipeline_mod.run_pipeline(pipeline, pipeline, tmp_path, {}, job_id="job-1"))
+
+    spans = {s.name: s for s in exporter.get_finished_spans()}
+    assert set(spans) == {"job", "first", "second"}
+    assert spans["first"].parent.span_id == spans["second"].parent.span_id == spans["job"].context.span_id
+    assert all(s.attributes["session.id"] == "job-1" for s in spans.values())
+    assert [spans[n].status.status_code.name for n in ("first", "second", "job")] == ["UNSET", "ERROR", "ERROR"]
+    assert not any(s.events for s in spans.values())
+
+
+def test_every_pipeline_step_has_its_own_name():
+    for path in Path(pipeline_mod.__file__).parent.glob("textbook_*.yaml"):
+        names = [step.get("name") for step in yaml.safe_load(path.read_text(encoding="utf-8"))["steps"]]
+        assert all(names) and len(names) == len(set(names)), path.name
