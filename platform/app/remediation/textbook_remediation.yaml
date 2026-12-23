@@ -91,19 +91,17 @@ steps:
           reason: {type: string}
         required: [kind, reason]
 
-  - agent: drop_text_figures
+  - agent: clean_figures
     description: "Drop a figure that holds a smaller figure or only words the page text already has, and write a figure of words on a decorative background as text"
     config:
       engine: ${.config.ocr_engine}
+      drop_kinds: [text_only]
 
   - agent: parse_page
     description: "Cut each OCR page into ordered blocks with ids, copying the OCR text"
 
-  - agent: place_table_figures
-    description: "Put each figure that sits inside a ruled table of the source PDF into that table's cell"
-
-  - agent: place_figures
-    description: "Put every figure after the text block that precedes it on the source page"
+  - agent: place_by_layout
+    description: "Put each figure into the table cell or after the text block that the layout of the source PDF puts it in"
 
   - agent: extract
     description: "Read the page image and suggest a correction for a block whose OCR text differs from the print, for the reviewer to accept"
@@ -321,6 +319,9 @@ steps:
       value: '([.items[] | select(.metadata.remediation != null) | .metadata.remediation.blocks[] | (.text, (.items | join(" ")))] | join(" ")) as $book | def inv: gsub("[\u200c\u200d\\s]"; ""); def core: gsub("[^\\p{L}\\p{N}\\p{M}]"; ""); def digs: [match("\\p{N}"; "g").string]; def newword($x): (($x.replacement | split(" ")) - ($x.found | split(" "))) | map(gsub("^[\\p{P}\\p{S}]+|[\\p{P}\\p{S}]+$"; "")) | map(select(length > 0)) | (.[0] // ""); .items |= map(if .metadata.proposals != null and .metadata.remediation != null then .metadata.proposals as $p | .metadata.remediation.blocks |= map(. as $b | ($b.text + " " + ($b.items | join(" "))) as $source | [$p[] | . as $x | select(($x.confidence == "high" and $x.print_reading == $x.replacement and $x.print_reading != $x.found) and $x.found != $x.replacement and ($x.block_id == $b.id) and ($source | contains($x.found)) and (($x.found | inv) != ($x.replacement | inv)) and (($x.found | core) != ($x.replacement | core)) and (($x.found | digs) == ($x.replacement | digs)) and (newword($x) as $w | $w != "" and ((($book | split($w) | length) - 1) >= 2)))] as $s | if ($s | length) > 0 then .review_needed = true | .review_reason = ([.review_reason] + [$s[] | "OCR may differ from the print: " + .found + " -> " + .replacement] | map(select(. != null and . != "")) | join("; ")) else . end) else . end)'
   - agent: decode_codes
     description: "Replace a figure that holds only QR codes with its links as text, and use other codes as the figure's alt text"
+    config:
+      labels:
+        - {format: EAN13, match: "^97[89]", template: "ISBN: {text}"}
 
   - agent: extract
     description: "Write alt text for every figure that is not a readable code, for a reader with no sight"
