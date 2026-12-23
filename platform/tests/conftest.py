@@ -14,6 +14,7 @@ os.environ.setdefault("ENV", "development")
 os.environ.setdefault("MONGO_DB_CONNECTION_STRING", "")
 os.environ.setdefault("DB_CONNECTION", "")
 os.environ.setdefault("AUTH_TYPE", "jwt")
+os.environ.setdefault("REDIS_URL", "redis://localhost:6379")
 os.environ.setdefault("TTS_PROVIDER", "openai")
 os.environ.setdefault("TTS_MODEL", "tts-1")
 os.environ.setdefault("TTS_VOICE", "alloy")
@@ -25,6 +26,15 @@ os.environ.setdefault(
     "APPLICATIONINSIGHTS_CONNECTION_STRING",
     "InstrumentationKey=00000000-0000-0000-0000-000000000000;IngestionEndpoint=https://fake.example.com/",
 )
+
+
+@pytest.fixture(autouse=True)
+def fake_redis(monkeypatch):
+    from tests.support.fake_redis import FakeRedis
+
+    redis = FakeRedis()
+    monkeypatch.setattr("app.services.translation_service.get_redis_client", lambda: redis)
+    return redis
 
 
 @pytest.fixture(autouse=True)

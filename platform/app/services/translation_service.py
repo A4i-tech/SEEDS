@@ -13,6 +13,7 @@ from pymongo.errors import BulkWriteError
 from app.models.requests.translation_requests import ExtractItem
 from app.platform.auth.dependencies import get_db
 from app.platform.error_handling import NotFoundError, ValidationError
+from app.platform.redis_client import RedisClient, get_redis_client
 from app.platform.settings import get_settings
 from app.providers.translation_provider import (
     TransientTranslationError,
@@ -51,8 +52,10 @@ class TranslationService:
         self,
         db: AsyncDatabase,
         provider_factory: Callable[[], TranslationProvider],
+        redis: RedisClient,
         enforce_lang_validation: bool = True,
     ) -> None:
+        self._redis = redis
         self._repo = TranslationRepository(db)
         self._provider_factory = provider_factory
         self._provider_instance: TranslationProvider | None = None
@@ -133,13 +136,27 @@ class TranslationService:
             detail=detail,
         )
 
+    @staticmethod
+    def _cache_key(site_id: str, route: str | None = None, lang: str | None = None) -> str:
+        return f"trc:{site_id}:" if route is None else f"trc:{site_id}:{lang}:{route}"
+
+    async def _cache_keys(self, site_id: str, routes: list[str]) -> list[str]:
+        if not routes:
+            return []
+        website = await self._website_repo.find_by_site_id(site_id)
+        langs = [entry["code"] for entry in (website or {}).get("languages") or []]
+        return [self._cache_key(site_id, route, lang) for route in routes for lang in langs]
+
     async def extract_items(
         self,
         site_id: str,
         items: list[ExtractItem],
     ) -> None:
         await self._ensure_site_active(site_id)
+        known = await self._repo.find_route_keys(site_id, list({item.route for item in items}))
+        new_routes = {item.route for item in items if (item.route, item.key) not in known}
         await self._repo.upsert_sources(site_id, items)
+        await self._redis.delete_cached(*await self._cache_keys(site_id, list(new_routes)))
 
     async def _persist_translation(
         self, site_id: str, route: str, doc: dict[str, Any], lang: str,
@@ -159,15 +176,26 @@ class TranslationService:
 
     async def runtime_translate(self, site_id: str, route: str, lang: str) -> dict[str, str]:
         await self._ensure_site_active(site_id)
-        return await self._generate_translations(
+        await self._ensure_lang_enabled(site_id, lang)
+        key = self._cache_key(site_id, route, lang)
+        cached = await self._redis.get_cached(key)
+        if cached is not None:
+            return cached
+        result, generated = await self._generate_translations(
             site_id, route, lang, serve_pending=self._is_first_party(site_id)
         )
+        if result and not generated:
+            await self._redis.set_cached(key, result, get_settings().translation_cache_ttl_seconds)
+        return result
 
     async def generate_for_review(self, site_id: str, tenant_id: str, route: str, lang: str) -> dict[str, str]:
         website = await self._ensure_site_owned_by_tenant(site_id, tenant_id)
         if website.get("status") != "Active":
             raise NotFoundError("website", site_id)
-        return await self._generate_translations(site_id, route, lang, serve_pending=True)
+        await self._ensure_lang_enabled(site_id, lang)
+        result, _ = await self._generate_translations(site_id, route, lang, serve_pending=True)
+        await self._redis.delete_cached(self._cache_key(site_id, route, lang))
+        return result
 
     def _is_first_party(self, site_id: str) -> bool:
         ids = getattr(get_settings(), "first_party_site_ids", "") or ""
@@ -177,8 +205,7 @@ class TranslationService:
 
     async def _generate_translations(
         self, site_id: str, route: str, lang: str, serve_pending: bool
-    ) -> dict[str, str]:
-        await self._ensure_lang_enabled(site_id, lang)
+    ) -> tuple[dict[str, str], bool]:
         first_party = self._is_first_party(site_id)
         docs = await self._repo.find_by_route(site_id, route)
         rules = await self._rules_for_docs(site_id, docs)
@@ -209,7 +236,7 @@ class TranslationService:
             pending.append((doc, masked, pmap, source_lang, normalized))
 
         await self._runtime_batch_ai(site_id, route, lang, pending, result, serve_pending)
-        return result
+        return result, any(needs_generation(rules, doc, lang) for doc in docs)
 
     async def _runtime_batch_ai(self, site_id, route, lang, pending, result, serve_pending) -> None:
         by_src: dict[str, list] = {}
@@ -314,6 +341,7 @@ class TranslationService:
             )
             result[doc["key"]] = translated if (auto_approved or first_party) else doc["source_text"]
 
+        await self._redis.delete_cached(self._cache_key(site_id, route, lang))
         return result
 
     async def list_routes(self, site_id: str, tenant_id: str) -> list[str]:
@@ -467,6 +495,11 @@ class TranslationService:
                     failed,
                     extra={"site_id": site_id, "route": route},
                 )
+            await self._redis.delete_cached(*{
+                self._cache_key(site_id, a["route"], a["lang"])
+                for entries in audits_by_translation.values()
+                for a in entries
+            })
 
         version_docs = [
             v for tid, vs in versions_by_translation.items() if tid not in failed_translation_ids for v in vs
@@ -489,6 +522,7 @@ class TranslationService:
     ) -> dict[str, Any]:
         doc, rules = await self._get_editable_translation(translation_id, tenant_id)
         await self._repo.update_translation_text(translation_id, lang, text)
+        await self._redis.delete_cached(self._cache_key(doc["site_id"], doc["route"], lang))
         await self._audit(
             translation_id=translation_id,
             site_id=doc["site_id"],
@@ -528,6 +562,7 @@ class TranslationService:
             approved_at=approved_at,
         )
         await self._repo.approve_translation(translation_id, lang, approved_by, version=next_version)
+        await self._redis.delete_cached(self._cache_key(doc["site_id"], doc["route"], lang))
         await self._audit(
             translation_id=translation_id,
             site_id=doc["site_id"],
@@ -545,6 +580,7 @@ class TranslationService:
     ) -> dict[str, Any]:
         doc, _ = await self._get_editable_translation(translation_id, tenant_id)
         await self._repo.reject_translation(translation_id, lang, rejected_by, reason)
+        await self._redis.delete_cached(self._cache_key(doc["site_id"], doc["route"], lang))
         await self._audit(
             translation_id=translation_id,
             site_id=doc["site_id"],
@@ -605,6 +641,7 @@ class TranslationService:
         if fields["kind"] == "override":
             await self._ensure_lang_enabled(site_id, fields["lang"])
         rule = await self._rule_repo.insert(site_id, fields, editor)
+        await self._redis.delete_cached_prefix(self._cache_key(site_id))
         await self._audit_rule(rule, "rule_added", editor, _describe(rule))
         return rule
 
@@ -615,12 +652,14 @@ class TranslationService:
         if fields["kind"] == "override":
             await self._ensure_lang_enabled(old["site_id"], fields["lang"])
         rule = await self._rule_repo.update(rule_id, old["site_id"], fields, editor)
+        await self._redis.delete_cached_prefix(self._cache_key(old["site_id"]))
         await self._audit_rule(rule, "rule_updated", editor, f"{_describe(old)} -> {_describe(rule)}")
         return rule
 
     async def delete_rule(self, rule_id: str, tenant_id: str, editor: str) -> None:
         rule = await self._get_rule_owned_by_tenant(rule_id, tenant_id)
         await self._rule_repo.delete(rule_id, rule["site_id"])
+        await self._redis.delete_cached_prefix(self._cache_key(rule["site_id"]))
         await self._audit_rule(rule, "rule_deleted", editor, _describe(rule))
 
     async def get_version_history(self, translation_id: str, tenant_id: str) -> list[dict[str, Any]]:
@@ -631,4 +670,4 @@ class TranslationService:
 def get_translation_service(
     db: AsyncDatabase = Depends(get_db),
 ) -> TranslationService:
-    return TranslationService(db, lambda: get_translation_provider(get_settings()))
+    return TranslationService(db, lambda: get_translation_provider(get_settings()), get_redis_client())
