@@ -6,8 +6,12 @@ import re
 from pathlib import Path
 
 import pytest
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from app.remediation import render
+from app.remediation import run_pipeline as pipeline_mod
 from app.remediation.detect_language import normalize_language_name
 
 _PNG = base64.b64decode(
@@ -193,6 +197,8 @@ def test_render_remediation_raises_and_removes_docx_on_pandoc_failure(monkeypatc
 class _FakeRunner:
     def __init__(self, run):
         self.run = run
+        self.steps = []
+        self.step_descriptions = {}
 
     async def flatten(self, ctx):
         from dataclasses import replace
@@ -377,3 +383,30 @@ def test_unreadable_mathml_with_no_spoken_note_keeps_its_words(tmp_path):
     text = out.read_text(encoding="utf-8")
     assert "<" not in text
     assert "Speed = Total distance Time required" in text
+
+
+def test_run_pipeline_exports_one_span_per_step_under_the_job(monkeypatch, tmp_path):
+    exporter, provider = InMemorySpanExporter(), TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    monkeypatch.setattr(pipeline_mod, "tracer", provider.get_tracer("test"))
+    monkeypatch.setattr(pipeline_mod, "setup_tracing", lambda: None)
+    pipeline = tmp_path / "job.yaml"
+    pipeline.write_text(
+        "pipeline_id: job\ndomain_profile: test\ninput_modality: document\nsteps:\n"
+        "  - agent: transform\n    description: First\n    config: {value: '.metadata.a = 1'}\n"
+        "  - agent: transform\n    description: Second\n    config: {value: 'error(\"page text\")'}\n"
+    )
+
+    with pytest.raises(RuntimeError):
+        asyncio.run(pipeline_mod.run_pipeline(pipeline, pipeline, tmp_path, {}, job_id="job-1"))
+
+    spans = {s.name: s for s in exporter.get_finished_spans()}
+    assert set(spans) == {"job", "First", "Second"}
+    assert all("gen_ai.operation.name" in s.attributes for s in spans.values())
+    assert (
+        spans["First"].parent.span_id
+        == spans["Second"].parent.span_id
+        == spans["job"].context.span_id
+    )
+    assert [spans[n].status.is_ok for n in ("First", "Second", "job")] == [True, False, False]
+    assert not any(s.events or s.status.description for s in spans.values())
