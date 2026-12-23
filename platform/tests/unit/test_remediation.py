@@ -478,7 +478,7 @@ def test_render_remediation_keeps_indic_text_unchanged(tmp_path, text):
 def test_yaml_builds_a_pipeline_with_all_steps_registered():
     from omni_ingest.core.pipeline import create_pipeline_from_config, get_step_class
 
-    from app.remediation import detach_content, simplify_math  # noqa: F401
+    from app.remediation import detach_content  # noqa: F401
 
     yaml_path = Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation.yaml"
     runner = create_pipeline_from_config(yaml_path)
@@ -487,7 +487,6 @@ def test_yaml_builds_a_pipeline_with_all_steps_registered():
         "page_chunking",
         "ocr",
         "transform",
-        "simplify_math",
         "recover_figures",
         "extract",
         "clean_figures",
@@ -607,46 +606,6 @@ def test_list_label_step_asks_about_every_item_of_the_pages_that_have_a_list():
 
     assert [item["id"] for item in selected] == ["p2"]
     assert selected[0]["entries"] == [{"id": "b1.0", "text": "one"}, {"id": "b1.1", "text": "two"}]
-
-
-@pytest.mark.parametrize(
-    ("latex", "plain"),
-    [
-        (r"F = G \frac{m_1 m_2}{r^2}", "F = G (m₁ m₂) / r²"),
-        (r"\frac{a+b}{c+d}", "(a+b) / (c+d)"),
-        (r"\sqrt{x^2 + y^2}", "√(x² + y²)"),
-        (r"1\frac{1}{2} \times 4", "1½ × 4"),
-        (r"5\frac{3}{7}", "5 3/7"),
-        (r"\Delta T = \frac{Q}{m c}", "ΔT = Q / (m c)"),
-        (r"A = \pi r^2", "A = πr²"),
-        (r"90^{\circ}", "90°"),
-        (r"\angle ABC = 90^\circ", "∠ABC = 90°"),
-        (r"AB = BC \text{ और } FE = ED", "AB = BC और FE = ED"),
-        (r"540 \times 40 = \text{Rs. } 21,600", "540 × 40 = Rs. 21,600"),
-    ],
-)
-def test_simplify_math_writes_inline_math_as_plain_text(latex, plain):
-    from app.remediation.simplify_math import simplify_math
-
-    assert simplify_math(f"is ${latex}$ here") == f"is {plain} here"
-
-
-def test_simplify_math_writes_a_working_as_one_plain_line_per_row():
-    from app.remediation.simplify_math import simplify_math
-
-    latex = r"$$\begin{aligned} &= 2 \times AB + 2 \times BC \\ &= 2 \times (12 \text{ cm} + 8 \text{ cm}) \\ &= 40 \text{ cm}. \end{aligned}$$"
-
-    assert simplify_math(f"Start\n\n{latex}\n\nEnd") == "Start\n\n= 2 × AB + 2 × BC\n\n= 2 × (12 cm + 8 cm)\n\n= 40 cm.\n\nEnd"
-
-
-@pytest.mark.parametrize(
-    "text",
-    [r"$\sum_{i=1}^{n} x_i$", r"$\overline{AB}$", r"$x_{ab}$", r"$\int_0^1 x\,dx$", "$$- 64$$", "$1. 5$", r"$\frac{1}{2$", "costs $5 and $6"],
-)
-def test_simplify_math_leaves_what_it_cannot_write_plainly_and_prices_alone(text):
-    from app.remediation.simplify_math import simplify_math
-
-    assert simplify_math(text) == text
 
 
 def _flags_from_the_judge(**judged):
@@ -1035,3 +994,20 @@ def test_a_suggested_word_seen_only_inside_other_words_is_not_evidence():
     block = _flag_suggestions([_block("b1", "the hat"), _block("b2", "Zedd Zedd")], [_proposal("hat", "Zed")])[0]
 
     assert block["flags"] == []
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (r"$$\begin{aligned} &= 1 \\ &= 2 \end{aligned}$$", r"$$\begin{aligned} \text{ } = 1 \\ \text{ } = 2 \end{aligned}$$"),
+        (r"$$= AB + BC$$", r"$$\text{ } = AB + BC$$"),
+        (r"so $= 2 \times 4$.", r"so $\text{ } = 2 \times 4$."),
+        (r"$$\begin{aligned} a &= 1 \end{aligned}$$", r"$$\begin{aligned} a &= 1 \end{aligned}$$"),
+        ("$A$ = 5 and $B$ = 6", "$A$ = 5 and $B$ = 6"),
+        (r"$\sqrt[3]{27}$ costs $5", r"$\sqrt[3]{27}$ costs $5"),
+    ],
+)
+def test_a_math_line_that_starts_with_equals_is_given_a_left_side(source, expected):
+    from app.remediation.render import anchor_leading_equals
+
+    assert anchor_leading_equals(source) == expected
