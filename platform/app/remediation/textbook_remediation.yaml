@@ -99,6 +99,8 @@ steps:
 
   - agent: parse_page
     description: "Cut each OCR page into ordered blocks with ids, copying the OCR text"
+    config:
+      label_blocklist: ["Q."]
 
   - agent: place_by_layout
     description: "Put each figure into the table cell or after the text block that the layout of the source PDF puts it in"
