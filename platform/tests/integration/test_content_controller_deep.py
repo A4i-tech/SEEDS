@@ -481,6 +481,8 @@ class TestSasUrlTenant:
                 "audio_content": [{"audio_url": url.replace("acct.blob.core.windows.net", "evil.example.com")}],
             }
         )
+        text_url = "https://acct.blob.core.windows.net/output-container/c1/2.txt"
+        await mock_db["contentsV3"].insert_one({"tenant_id": ObjectId(owner["_id"]), "file_url": text_url})
         provider = MagicMock(get_sas_url_from_blob_url=AsyncMock(return_value="https://signed"))
         with patch("app.controllers.content_controller.get_blob_storage_provider", return_value=provider):
             mine = await client.get("/content/sasUrl", params={"url": url}, headers=_auth(owner))
@@ -488,7 +490,8 @@ class TestSasUrlTenant:
             unparsable = await client.get(
                 "/content/sasUrl", params={"url": "https://acct.blob.core.windows.net/x"}, headers=_auth(owner)
             )
-        assert (mine.status_code, theirs.status_code, unparsable.status_code) == (200, 404, 404)
+            text = await client.get("/content/sasUrl", params={"url": text_url}, headers=_auth(owner))
+        assert (mine.status_code, theirs.status_code, unparsable.status_code, text.status_code) == (200, 404, 404, 200)
         assert mine.json()["url"] == "https://signed"
 
     @pytest.mark.asyncio
