@@ -69,6 +69,10 @@ describe('figureMarkdown', () => {
     expect(figureMarkdown('p-1.png', { alt: ' A plant \n in a pot ', label: '' })).toBe('![](images/p-1.png){alt="A plant in a pot"}')
   })
 
+  it.each(['ends in \\', 'a \\] b', 'two \\\\', '$\\frac{1}{2}$'])('reads back the label %s as written', (label) => {
+    expect(parseFigure(figureMarkdown('a.jpg', { alt: 'x', label }))?.label).toBe(label)
+  })
+
   it('escapes brackets in the label', () => {
     expect(figureMarkdown('a.png', { alt: 'A', label: 'Fig [1]' })).toBe('![Fig \\[1\\]](images/a.png){alt="A"}')
   })

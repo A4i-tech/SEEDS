@@ -15,7 +15,7 @@ const RAW_TAG = /<x-raw v="([^"]*)"\/>/g;
 const oneLine = (text: string) => text.trim().replace(/\s*\n\s*/g, ' ');
 
 export function figureMarkdown(imageName: string, { alt, label }: Figure): string {
-  return `![${oneLine(label).replace(/[[\]]/g, '\\$&')}](images/${imageName}){alt="${oneLine(alt).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"}`;
+  return `![${oneLine(label).replace(/\\(?=[\\[\]]|$)|[[\]]/g, '\\$&')}](images/${imageName}){alt="${oneLine(alt).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"}`;
 }
 
 export function diagramMarkdown({ image_name, alt_text }: Diagram): string {
@@ -29,7 +29,7 @@ export function usesImage(markdown: string, imageName: string): boolean {
 export function parseFigure(block: string): FigureAttrs | undefined {
   const match = FIGURE_BLOCK.exec(block.trim());
   if (!match) return undefined;
-  return { imageName: match[2], alt: match[3].replace(/\\(["\\])/g, '$1'), label: match[1].replace(/\\([[\]])/g, '$1') };
+  return { imageName: match[2], alt: match[3].replace(/\\(["\\])/g, '$1'), label: match[1].replace(/\\([\\[\]])/g, '$1') };
 }
 
 export function maskInline(markdown: string): string {
