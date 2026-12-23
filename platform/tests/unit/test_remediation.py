@@ -851,10 +851,11 @@ def test_render_figure_with_a_backslash_in_alt_escapes_it(tmp_path):
     assert '{alt="The path C:\\\\dir ends with a backslash\\\\"}' in md
 
 
-def test_render_decorative_figure_is_kept_with_empty_alt_and_its_label(tmp_path):
-    md = _figure_markdown(tmp_path, "Fig. 1: A seal", "ignored", size=(8, 8))
-    assert "Fig. 1: A seal" in md
-    assert 'alt=""' in md
+@pytest.mark.parametrize("size", [(8, 8), (700, 20)])
+def test_render_a_small_or_long_figure_keeps_its_alt_text(tmp_path, size):
+    md = _figure_markdown(tmp_path, "Fig. 1", "A metre scale", size=size)
+
+    assert 'alt="A metre scale"' in md
 
 
 def test_render_lists_a_dropped_figure_in_the_unresolved_records(tmp_path):

@@ -26,10 +26,6 @@ from app.remediation.review_compare import compare_pages
 
 logger = logging.getLogger(__name__)
 
-_MIN_FIGURE_SIDE = 24
-_MAX_ASPECT = 8
-_REPEATED_ON_PAGES = 3
-
 
 def md_table(header: list[str], rows: list[list[str]]) -> str:
     width = max([len(header), *(len(row) for row in rows)])
@@ -280,12 +276,9 @@ def _collect_image(
     data, ext = as_jpeg(raw_bytes)
 
     access = meta.get("accessibility") or {}
-    with Image.open(io.BytesIO(data)) as picture:
-        width, height = picture.size
 
     item_id = str(item.get("id") or "")
-    digest = hashlib.md5(raw_bytes).hexdigest()
-    fname = f"{digest[:12]}_{page_num}_img.{ext}"
+    fname = f"{hashlib.md5(raw_bytes).hexdigest()[:12]}_{page_num}_img.{ext}"
     (images_dir / fname).write_bytes(data)
 
     labels = []
@@ -303,8 +296,6 @@ def _collect_image(
         "image_name": fname,
         "src": f"images/{fname}",
         "page": page_num,
-        "kind": "decorative" if min(width, height) < _MIN_FIGURE_SIDE or max(width, height) > _MAX_ASPECT * min(width, height) else "figure",
-        "hash": digest,
         "alt_text": _strip_garbled(str(access.get("alt_text", "")), corpus.unresolved_records, page_num, item_id),
         "observed_result": _strip_garbled(str(access.get("observed_result", "")), corpus.unresolved_records, page_num, item_id),
         "visible_labels": labels,
@@ -366,12 +357,6 @@ def _collect_corpus(ctx: dict[str, object], images_dir: Path) -> _Corpus:
             _collect_image(item, meta, page_num, images_dir, corpus)
         else:
             _collect_page(item, meta, page_num, corpus)
-    pages_of_hash: dict[str, set[int]] = {}
-    for figure in corpus.figures.values():
-        pages_of_hash.setdefault(str(figure["hash"]), set()).add(int(figure["page"]))
-    for figure in corpus.figures.values():
-        if len(pages_of_hash[str(figure["hash"])]) >= _REPEATED_ON_PAGES:
-            figure["kind"] = "decorative"
     corpus.raw_pages.sort(key=lambda p: p[0])
     corpus.pages.sort(key=lambda p: p[0])
     return corpus
@@ -395,10 +380,7 @@ class _MarkdownBuilder:
         if not fig or figure_id in self._used_figures:
             return ""
         self._used_figures.add(figure_id)
-        decorative = fig.get("kind") == "decorative"
-        if decorative:
-            self._remediation_records.append({"page": fig["page"], "rule": "decorative_figure", "image_id": figure_id, "image_name": fig["image_name"]})
-        alt = "" if decorative else " ".join(str(fig["alt_text"]).split())
+        alt = " ".join(str(fig["alt_text"]).split())
         caption = " ".join(label.split())
         quoted = alt.replace("\\", "\\\\").replace('"', '\\"')
         return f'![{caption}]({fig["src"]}){{alt="{quoted}"}}'
