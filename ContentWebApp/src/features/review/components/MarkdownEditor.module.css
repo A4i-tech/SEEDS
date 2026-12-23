@@ -1,10 +1,26 @@
 .editor :global(.milkdown) {
   --crepe-color-background: var(--mantine-color-body);
   --crepe-color-on-background: var(--seeds-text-primary);
-  --crepe-color-outline: var(--seeds-border-default);
-  --crepe-color-primary: var(--mantine-primary-color-filled);
+  --crepe-color-surface: var(--seeds-bg-surface);
+  --crepe-color-surface-low: var(--mantine-color-default-hover);
+  --crepe-color-on-surface: var(--seeds-text-primary);
+  --crepe-color-on-surface-variant: var(--seeds-text-secondary);
+  --crepe-color-outline: var(--seeds-text-secondary);
+  --crepe-color-primary: var(--seeds-btn-primary-bg);
+  --crepe-color-secondary: var(--mantine-primary-color-light);
+  --crepe-color-on-secondary: var(--mantine-primary-color-light-color);
+  --crepe-color-inverse: var(--seeds-text-primary);
+  --crepe-color-on-inverse: var(--mantine-color-body);
+  --crepe-color-inline-code: var(--mantine-color-error);
+  --crepe-color-error: var(--mantine-color-error);
+  --crepe-color-hover: var(--mantine-color-default-hover);
+  --crepe-color-selected: var(--mantine-primary-color-light);
+  --crepe-color-inline-area: var(--mantine-color-default-hover);
   --crepe-font-default: var(--mantine-font-family);
   --crepe-font-title: var(--mantine-font-family);
+  --crepe-font-code: var(--mantine-font-family-monospace);
+  --crepe-shadow-1: var(--mantine-shadow-sm);
+  --crepe-shadow-2: var(--mantine-shadow-md);
   border: 1px solid var(--seeds-border-default);
   border-radius: var(--mantine-radius-md);
 }
