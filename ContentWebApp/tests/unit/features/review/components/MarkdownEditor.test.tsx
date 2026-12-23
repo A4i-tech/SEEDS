@@ -156,9 +156,15 @@ describe('MarkdownEditor', () => {
     const { editor } = await open('')
     expect(editor.querySelector('[data-placeholder="Type here"]')).toBeTruthy()
     expect(await screen.findByRole('button', { name: 'Bold' })).toBeTruthy()
-    for (const name of ['Inline code', 'Task list', 'Table', 'Code block', 'Math block', 'Quote', 'Divider', 'Link']) {
+    for (const name of ['Inline code', 'Task list', 'Code block', 'Math block', 'Quote', 'Divider', 'Link']) {
       expect(screen.queryByRole('button', { name })).toBeNull()
     }
+  })
+
+  it('inserts a new table from the toolbar', async () => {
+    const { saved } = await open('Text')
+    fireEvent.pointerDown(await screen.findByRole('button', { name: 'Table' }))
+    expect(saved()).toContain('| :- |')
   })
 
   it('lets Tab leave the editor', async () => {

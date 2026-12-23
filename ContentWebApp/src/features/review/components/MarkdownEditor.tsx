@@ -12,7 +12,7 @@ import { FigureBlock, FigureImage } from './FigureBlock';
 import './crepe.css';
 import classes from './MarkdownEditor.module.css';
 
-const TOP_BAR_ITEMS = ['heading-selector', 'bold', 'italic', 'strikethrough', 'bullet-list', 'ordered-list'];
+const TOP_BAR_ITEMS = ['heading-selector', 'bold', 'italic', 'strikethrough', 'bullet-list', 'ordered-list', 'table'];
 
 export type InsertMarkdown = (markdown: string) => void;
 
@@ -35,7 +35,7 @@ function createCrepe(root: HTMLElement, value: string, ariaLabel: string, locale
       [Crepe.Feature.BlockEdit]: {
         textGroup: { h4: null, h5: null, h6: null, quote: null, divider: null },
         listGroup: { taskList: null },
-        advancedGroup: null,
+        advancedGroup: { image: null, codeBlock: null, math: null },
       },
       [Crepe.Feature.TopBar]: {
         headingOptions: [null, 1, 2, 3].map((level) => ({ level, label: locale[level ? `block.heading${level}` : 'block.paragraph'] })),

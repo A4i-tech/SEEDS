@@ -364,6 +364,8 @@ void i18n.use(initReactI18next).init({
             'block.heading3': 'Heading 3',
             'block.bulletList': 'Bullet list',
             'block.orderedList': 'Numbered list',
+            'block.table': 'Table',
+            'slashMenu.advancedGroup': 'Insert',
             'slashMenu.textGroup': 'Text',
             'slashMenu.listGroup': 'List',
             'slashMenu.text': 'Text',
