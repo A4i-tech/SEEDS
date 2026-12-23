@@ -505,9 +505,9 @@ def test_yaml_builds_a_pipeline_with_all_steps_registered():
         "decode_codes",
         "extract",
         "transform",
-        "transform",
         "extract",
         "transform",
+        "extract",
         "transform",
         "aggregate_review_feedback",
         "transform",
@@ -528,9 +528,7 @@ def _png(size):
 
 
 def _step(description_prefix):
-    text = (Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation.yaml").read_text()
-    colour_words = yaml.safe_load(text)["parameters"]["properties"]["colour_words"]["default"]
-    steps = yaml.safe_load(text.replace("${.config.colour_words}", colour_words))["steps"]
+    steps = yaml.safe_load((Path(__file__).parents[2] / "app" / "remediation" / "textbook_remediation.yaml").read_text())["steps"]
     return next(s for s in steps if s.get("description", "").startswith(description_prefix))
 
 
@@ -651,51 +649,64 @@ def test_simplify_math_leaves_what_it_cannot_write_plainly_and_prices_alone(text
     assert simplify_math(text) == text
 
 
-def _flag_colour(alt_text, flags=(), **extra):
-    transform = _step("Flag an alt text that names a colour")["config"]["value"]
-    doc = {"items": [{"metadata": {"kind": "image", "accessibility": {"alt_text": alt_text, "flags": list(flags), **extra}}}]}
-    return jq.compile(transform).input_value(doc).first()["items"][0]["metadata"]["accessibility"]
-
-
-@pytest.mark.parametrize("alt_text", ["A red line next to a blue line.", "The shaded area is a darker shade.", "ऊपर लाल रेखा है।", "चित्र में सफेद वृत्त है।"])
-def test_an_alt_text_that_names_a_colour_is_flagged_for_review(alt_text):
-    accessibility = _flag_colour(alt_text)
-
-    assert accessibility["flags"] == [{"code": "alt_text_colour", "step": "alt_text", "reason": "alt text may name a colour"}]
-    assert accessibility["alt_text"] == alt_text
-
-
-def test_the_colour_flag_is_added_after_an_existing_flag():
+def _flags_from_the_judge(**judged):
+    transform = _step("Flag an alt text the judge")["config"]["value"]
     existing = {"code": "alt_text", "step": "alt_text", "reason": "part of it is unreadable"}
-
-    flags = _flag_colour("A red line.", [existing])["flags"]
-
-    assert [flag["reason"] for flag in flags] == ["part of it is unreadable", "alt text may name a colour"]
-
-
-def test_an_alt_text_without_a_colour_word_or_with_one_printed_in_the_figure_is_not_flagged():
-    assert _flag_colour("A line labelled A.")["flags"] == []
-    assert _flag_colour('A key with the printed label "Red area" beside it.')["flags"] == []
-
-
-def test_an_alt_text_the_writer_says_names_a_colour_is_flagged_in_any_language():
-    flags = _flag_colour("ಕೆಂಪು ಗೆರೆ.", names_colour=True)["flags"]
-
-    assert [flag["code"] for flag in flags] == ["alt_text_colour"]
+    doc = {"items": [{"metadata": {"kind": "image", "accessibility": {"alt_text": "x", "flags": [existing], **judged}}}]}
+    flags = jq.compile(transform).input_value(doc).first()["items"][0]["metadata"]["accessibility"]["flags"]
+    return [flag["code"] for flag in flags]
 
 
 @pytest.mark.parametrize(
-    ("check", "alt_text", "codes"),
+    ("judged", "codes"),
     [
-        ({"alt_text": "A line labelled A.", "still_names_colour": False}, "A line labelled A.", ["alt_text"]),
-        ({"alt_text": "A reddish line.", "still_names_colour": True}, "A red line.", ["alt_text", "alt_text_colour"]),
-        ({"alt_text": "", "still_names_colour": True}, "A red line.", ["alt_text", "alt_text_colour"]),
+        ({"colour_words": [], "guess_words": []}, []),
+        ({"colour_words": ["ಕೆಂಪು"], "guess_words": []}, ["alt_text_colour"]),
+        ({"colour_words": [], "guess_words": ["लगता है"]}, ["alt_text_guess"]),
+        ({"unchecked": True}, ["alt_text_unchecked"]),
     ],
 )
-def test_a_colour_rewrite_replaces_the_alt_text_and_its_flag_only_when_it_succeeds(check, alt_text, codes):
-    transform = _step("Use the alt text without colour words")["config"]["value"]
-    flags = [{"code": "alt_text"}, {"code": "alt_text_colour"}]
-    doc = {"items": [{"metadata": {"accessibility": {"alt_text": "A red line.", "flags": flags}, "alt_text_check": check}}]}
+def test_an_alt_text_is_flagged_for_what_the_judge_found(judged, codes):
+    assert _flags_from_the_judge(**judged) == ["alt_text", *codes]
+
+
+def _passes(prefix, output, alt_text, words=()):
+    (assertion,) = _step(prefix)["config"]["assertions"]
+    item = {"metadata": {"accessibility": {"alt_text": alt_text, "colour_words": list(words), "guess_words": []}}}
+    return jq.compile(assertion["expr"], args={"item": item}).input_value(output).first()
+
+
+@pytest.mark.parametrize(
+    ("alt_text", "word", "found"),
+    [
+        ("A Red line.", "red", True),
+        ("A line that looks like a disk.", "looks like", True),
+        ("ऊपर लाल रेखा है।", "लाल", True),
+        ("A measured line.", "red", False),
+        ('A key printed "Red area".', "red", False),
+        ("A line.", "", False),
+    ],
+)
+def test_the_judge_may_only_list_words_the_alt_text_holds(alt_text, word, found):
+    assert _passes("List the words", {"colour_words": [word], "guess_words": []}, alt_text) is found
+
+
+@pytest.mark.parametrize(
+    ("rewritten", "accepted"),
+    [("A measured line.", True), ('A line printed "red".', True), ("A red line.", False), ("", False)],
+)
+def test_a_rewrite_is_accepted_only_without_the_words_the_judge_listed(rewritten, accepted):
+    assert _passes("Rewrite an alt text", {"alt_text": rewritten}, "A red line.", ["red"]) is accepted
+
+
+@pytest.mark.parametrize(
+    ("rewritten", "alt_text", "codes"),
+    [("A line.", "A line.", ["alt_text"]), ("", "A red line.", ["alt_text", "alt_text_colour", "alt_text_guess"])],
+)
+def test_a_rewrite_replaces_the_alt_text_and_its_flags_only_when_it_succeeds(rewritten, alt_text, codes):
+    transform = _step("Use the rewritten alt text")["config"]["value"]
+    flags = [{"code": "alt_text"}, {"code": "alt_text_colour"}, {"code": "alt_text_guess"}]
+    doc = {"items": [{"metadata": {"accessibility": {"alt_text": "A red line.", "flags": flags}, "alt_text_check": {"alt_text": rewritten}}}]}
 
     metadata = jq.compile(transform).input_value(doc).first()["items"][0]["metadata"]
 
@@ -704,15 +715,18 @@ def test_a_colour_rewrite_replaces_the_alt_text_and_its_flag_only_when_it_succee
     assert "alt_text_check" not in metadata
 
 
-def test_only_a_flagged_alt_text_is_rewritten():
-    selector = _step("Rewrite an alt text")["config"]["foreach"]
+def test_only_a_model_written_alt_text_is_judged_and_only_a_flagged_one_rewritten():
+    def selected(prefix, items):
+        return [item["id"] for item in jq.compile(_step(prefix)["config"]["foreach"]).input_value({"items": items}).all()]
+
     items = [
-        {"id": "a", "metadata": {"kind": "image", "accessibility": {"flags": [{"code": "alt_text_colour"}]}}},
-        {"id": "b", "metadata": {"kind": "image", "accessibility": {"flags": []}}},
+        {"id": "a", "metadata": {"kind": "image", "accessibility": {"alt_text": "x", "review_needed": False, "flags": [{"code": "alt_text_guess"}]}}},
+        {"id": "code", "metadata": {"kind": "image", "accessibility": {"alt_text": "QR code", "flags": []}}},
         {"id": "c", "metadata": {"kind": "page"}},
     ]
 
-    assert [item["id"] for item in jq.compile(selector).input_value({"items": items}).all()] == ["a"]
+    assert selected("List the words", items) == ["a"]
+    assert selected("Rewrite an alt text", items) == ["a"]
 
 
 @pytest.mark.parametrize(
@@ -824,22 +838,6 @@ def _alt_text_assertions():
 def _alt_text_is_accepted(alt_text):
     output = {"alt_text": alt_text, "review_needed": False, "review_reason": ""}
     return all(jq.compile(a["expr"]).input_value(output).first() for a in _alt_text_assertions())
-
-
-@pytest.mark.parametrize(
-    "alt_text",
-    [
-        "A tape that looks like a disk.",
-        "The hand appears to rest on a table.",
-        "A bar that resembles a ruler.",
-        "A shape similar to a circle.",
-        "A disk approximately three times the width of the tape.",
-        "A rod about 2 times as long as the tape.",
-        "A rod ABOUT 2 TIMES as long as the tape.",
-    ],
-)
-def test_alt_text_assertion_rejects_looks_like_wording(alt_text):
-    assert not _alt_text_is_accepted(alt_text)
 
 
 def test_alt_text_assertion_accepts_a_plain_description():
@@ -1021,3 +1019,19 @@ def test_a_grade_is_accepted_only_when_the_pages_print_it_with_its_class_word(gr
     item = {"text": "अध्याय 7\nविज्ञान, कक्षा 6\nScience, Class VI"}
 
     assert jq.compile(assertion["expr"], args={"item": item}).input_value({"grade": grade}).first() is valid
+
+
+def test_the_title_is_the_highest_heading_of_page_1_even_after_a_smaller_one():
+    transform = _step("Keep one top heading")["config"]["value"]
+    blocks = [{"id": "b1", "type": "heading", "level": 2}, {"id": "b2", "type": "heading", "level": 1}]
+    doc = {"items": [{"metadata": {"page": 1, "blocks": blocks, "decisions": []}}]}
+
+    out = jq.compile(transform).input_value(doc).first()["items"][0]["metadata"]["blocks"]
+
+    assert [b["level"] for b in out] == [2, 1]
+
+
+def test_a_suggested_word_seen_only_inside_other_words_is_not_evidence():
+    block = _flag_suggestions([_block("b1", "the hat"), _block("b2", "Zedd Zedd")], [_proposal("hat", "Zed")])[0]
+
+    assert block["flags"] == []
