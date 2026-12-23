@@ -630,9 +630,8 @@ def test_an_alt_text_is_flagged_for_what_the_judge_found(judged, codes):
 
 
 def _passes(prefix, output, alt_text, words=()):
-    (assertion,) = _step(prefix)["config"]["assertions"]
     item = {"metadata": {"accessibility": {"alt_text": alt_text, "colour_words": list(words), "guess_words": []}}}
-    return jq.compile(assertion["expr"], args={"item": item}).input_value(output).first()
+    return [jq.compile(assertion["expr"], args={"item": item}).input_value(output).first() for assertion in _step(prefix)["config"]["assertions"]]
 
 
 @pytest.mark.parametrize(
@@ -647,7 +646,7 @@ def _passes(prefix, output, alt_text, words=()):
     ],
 )
 def test_the_judge_may_only_list_words_the_alt_text_holds(alt_text, word, found):
-    assert _passes("List the words", {"colour_words": [word], "guess_words": []}, alt_text) is found
+    assert _passes("List the words", {"colour_words": [word], "guess_words": []}, alt_text) == [found]
 
 
 @pytest.mark.parametrize(
@@ -655,12 +654,27 @@ def test_the_judge_may_only_list_words_the_alt_text_holds(alt_text, word, found)
     [("A measured line.", True), ('A line printed "red".', True), ("A red line.", False), ("", False)],
 )
 def test_a_rewrite_is_accepted_only_without_the_words_the_judge_listed(rewritten, accepted):
-    assert _passes("Rewrite an alt text", {"alt_text": rewritten}, "A red line.", ["red"]) is accepted
+    assert _passes("Rewrite an alt text", {"alt_text": rewritten}, "A red line.", ["red"])[0] is accepted
+
+
+@pytest.mark.parametrize(
+    ("rewritten", "kept"),
+    [
+        ('A side "AB" of 12 cm and a side of 2.5 cm.', True),
+        ('A side "AB" of 12 cm and a shorter side.', False),
+        ('A side of 12 cm and a side of 2.5 cm.', False),
+        ('A side "AB" of 12 cm and a side of 2.5 cm, 3 in all.', False),
+    ],
+)
+def test_a_rewrite_is_accepted_only_with_every_number_and_quoted_label(rewritten, kept):
+    original = 'A red side "AB" of 12 cm and a side of 2.5 cm.'
+
+    assert _passes("Rewrite an alt text", {"alt_text": rewritten}, original, ["red"])[1] is kept
 
 
 @pytest.mark.parametrize(
     ("rewritten", "alt_text", "codes"),
-    [("A line.", "A line.", ["alt_text"]), ("", "A red line.", ["alt_text", "alt_text_colour", "alt_text_guess"])],
+    [("A line.", "A line.", ["alt_text", "alt_text_guess"]), ("", "A red line.", ["alt_text", "alt_text_colour", "alt_text_guess"])],
 )
 def test_a_rewrite_replaces_the_alt_text_and_its_flags_only_when_it_succeeds(rewritten, alt_text, codes):
     transform = _step("Use the rewritten alt text")["config"]["value"]
@@ -685,6 +699,10 @@ def test_only_a_model_written_alt_text_is_judged_and_only_a_flagged_one_rewritte
     ]
 
     assert selected("List the words", items) == ["a"]
+    assert selected("Rewrite an alt text", items) == []
+
+    items[0]["metadata"]["accessibility"]["flags"] = [{"code": "alt_text_colour"}]
+
     assert selected("Rewrite an alt text", items) == ["a"]
 
 
