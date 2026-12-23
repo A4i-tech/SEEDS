@@ -501,10 +501,13 @@ def test_yaml_builds_a_pipeline_with_all_steps_registered():
         "transform",
         "build_page",
         "transform",
+        "transform",
         "decode_codes",
         "extract",
         "transform",
         "transform",
+        "transform",
+        "aggregate_review_feedback",
         "transform",
         "lineage",
         "detach_content",
@@ -644,9 +647,9 @@ def test_simplify_math_leaves_what_it_cannot_write_plainly_and_prices_alone(text
     assert simplify_math(text) == text
 
 
-def _flag_colour(alt_text, review_reason=""):
+def _flag_colour(alt_text, flags=()):
     transform = _step("Flag an alt text that names a colour")["config"]["value"]
-    doc = {"items": [{"metadata": {"kind": "image", "accessibility": {"alt_text": alt_text, "review_needed": False, "review_reason": review_reason}}}]}
+    doc = {"items": [{"metadata": {"kind": "image", "accessibility": {"alt_text": alt_text, "flags": list(flags)}}}]}
     return jq.compile(transform).input_value(doc).first()["items"][0]["metadata"]["accessibility"]
 
 
@@ -654,18 +657,21 @@ def _flag_colour(alt_text, review_reason=""):
 def test_an_alt_text_that_names_a_colour_is_flagged_for_review(alt_text):
     accessibility = _flag_colour(alt_text)
 
-    assert accessibility["review_needed"] is True
-    assert accessibility["review_reason"] == "alt text may name a colour"
+    assert accessibility["flags"] == [{"code": "alt_text_colour", "step": "alt_text", "reason": "alt text may name a colour"}]
     assert accessibility["alt_text"] == alt_text
 
 
-def test_the_colour_flag_is_added_to_an_existing_review_reason():
-    assert _flag_colour("A red line.", "part of it is unreadable")["review_reason"] == "part of it is unreadable; alt text may name a colour"
+def test_the_colour_flag_is_added_after_an_existing_flag():
+    existing = {"code": "alt_text", "step": "alt_text", "reason": "part of it is unreadable"}
+
+    flags = _flag_colour("A red line.", [existing])["flags"]
+
+    assert [flag["reason"] for flag in flags] == ["part of it is unreadable", "alt text may name a colour"]
 
 
 def test_an_alt_text_without_a_colour_word_or_with_one_printed_in_the_figure_is_not_flagged():
-    assert _flag_colour("A line labelled A.")["review_needed"] is False
-    assert _flag_colour('A key with the printed label "Red area" beside it.')["review_needed"] is False
+    assert _flag_colour("A line labelled A.")["flags"] == []
+    assert _flag_colour('A key with the printed label "Red area" beside it.')["flags"] == []
 
 
 def _flag_suggestions(blocks, proposals):
@@ -675,7 +681,7 @@ def _flag_suggestions(blocks, proposals):
 
 
 def _block(block_id, text="", items=(), reason=""):
-    return {"id": block_id, "type": "paragraph", "text": text, "items": list(items), "review_needed": False, "review_reason": reason}
+    return {"id": block_id, "type": "paragraph", "text": text, "items": list(items), "flags": [{"code": "decision", "step": "build_page", "reason": reason}] if reason else []}
 
 
 def _proposal(found, replacement, block_id="b1", confidence="high", print_reading=None):
@@ -696,19 +702,18 @@ _BOOK = [_block("b1", "एक प्रकार को रूलर और द�
 def test_a_suggestion_whose_new_word_is_seen_twice_elsewhere_flags_the_block_and_keeps_its_text():
     blocks = _flag_suggestions(_BOOK, [_proposal("प्रकार को", "परकार को")])
 
-    assert blocks[0]["review_needed"] is True
-    assert blocks[0]["review_reason"] == "OCR may differ from the print: प्रकार को -> परकार को"
+    assert blocks[0]["flags"] == [{"code": "ocr_suggestion", "step": "ocr_suggestions", "reason": "OCR may differ from the print: प्रकार को -> परकार को"}]
     assert blocks[0]["text"] == _BOOK[0]["text"]
     assert blocks[1] == _BOOK[1]
 
 
-def test_a_suggestion_is_added_to_an_existing_review_reason_and_found_in_a_list_item():
+def test_a_suggestion_is_added_after_an_existing_flag_and_found_in_a_list_item():
     blocks = _flag_suggestions(
         [{**_block("b1", "", ["a perimeter is sum"], "check"), "type": "list"}, _block("b2", "is the sum is the sum")],
         [_proposal("is sum", "is the sum")],
     )
 
-    assert blocks[0]["review_reason"] == "check; OCR may differ from the print: is sum -> is the sum"
+    assert [flag["reason"] for flag in blocks[0]["flags"]] == ["check", "OCR may differ from the print: is sum -> is the sum"]
 
 
 @pytest.mark.parametrize(
@@ -874,3 +879,61 @@ def test_a_page_whose_decision_failed_gets_every_block_flagged_and_other_pages_a
     assert out[0] == decided
     assert [(d["id"], d["action"]) for d in out[1]["metadata"]["decisions"]] == [("b1", "flag"), ("b2", "flag")]
     assert out[1]["metadata"]["degraded"] is True
+
+
+def _flag_colour_use(blocks, decisions):
+    transform = _step("Flag a block that uses a colour")["config"]["value"]
+    doc = {"items": [{"metadata": {"decisions": decisions, "remediation": {"blocks": blocks}}}]}
+    return jq.compile(transform).input_value(doc).first()["items"][0]["metadata"]["remediation"]["blocks"]
+
+
+def _decision(block_id, colour_use="none", colour_hint=""):
+    return {"id": block_id, "action": "keep", "reason": "", "label_of": "", "colour_use": colour_use, "colour_hint": colour_hint}
+
+
+def test_a_block_that_uses_a_colour_as_a_pointer_is_flagged_with_the_suggested_wording():
+    blocks = _flag_colour_use([_block("b1", "Look at the red line."), _block("b2", "Second.")], [_decision("b1", "pointer", "the line labelled A"), _decision("b2")])
+
+    assert blocks[0]["flags"] == [{"code": "colour_use", "step": "colour", "reason": "colour used as a pointer; suggested wording: the line labelled A"}]
+    assert blocks[1]["flags"] == []
+
+
+def test_a_colour_pointer_without_a_hint_is_flagged_without_a_suggestion():
+    (block,) = _flag_colour_use([_block("b1", "Look at the red line.")], [_decision("b1", "key")])
+
+    assert block["flags"][0]["reason"] == "colour used as a key"
+
+
+@pytest.mark.parametrize("colour_use", ["none", "observation"])
+def test_a_colour_that_is_the_observation_is_not_flagged(colour_use):
+    (block,) = _flag_colour_use([_block("b1", "The litmus turns red.")], [_decision("b1", colour_use)])
+
+    assert block["flags"] == []
+
+
+def test_a_figure_is_not_flagged_for_colour():
+    (block,) = _flag_colour_use([{**_block("b1"), "type": "figure"}], [_decision("b1", "pointer", "x")])
+
+    assert block["flags"] == []
+
+
+def _alt_text_flags(accessibility):
+    transform = _step("Turn the alt text check")["config"]["value"]
+    doc = {"items": [{"metadata": {"kind": "image", "accessibility": accessibility}}]}
+    return jq.compile(transform).input_value(doc).first()["items"][0]["metadata"]["accessibility"]["flags"]
+
+
+def test_an_alt_text_the_model_could_not_read_becomes_a_flag():
+    flags = _alt_text_flags({"alt_text": "", "review_needed": True, "review_reason": "part of it is unreadable"})
+
+    assert flags == [{"code": "alt_text", "step": "alt_text", "reason": "part of it is unreadable"}]
+
+
+def test_an_alt_text_the_model_accepted_has_no_flags():
+    assert _alt_text_flags({"alt_text": "A line.", "review_needed": False, "review_reason": ""}) == []
+
+
+def test_an_accessibility_result_that_already_has_flags_is_left_alone():
+    existing = [{"code": "qr_unreadable", "step": "decode_codes", "reason": "QR code could not be read"}]
+
+    assert _alt_text_flags({"alt_text": "", "flags": existing}) == existing
