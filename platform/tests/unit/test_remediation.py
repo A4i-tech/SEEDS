@@ -1016,17 +1016,24 @@ def test_a_suggested_word_seen_only_inside_other_words_is_not_evidence():
 
 
 @pytest.mark.parametrize(
-    ("source", "expected"),
+    ("source", "rows"),
     [
-        (r"$$\begin{aligned} &= 1 \\ &= 2 \end{aligned}$$", r"$$\begin{aligned} \text{ } = 1 \\ \text{ } = 2 \end{aligned}$$"),
-        (r"$$= AB + BC$$", r"$$\text{ } = AB + BC$$"),
-        (r"so $= 2 \times 4$.", r"so $\text{ } = 2 \times 4$."),
-        (r"$$\begin{aligned} a &= 1 \end{aligned}$$", r"$$\begin{aligned} a &= 1 \end{aligned}$$"),
-        ("$A$ = 5 and $B$ = 6", "$A$ = 5 and $B$ = 6"),
-        (r"$\sqrt[3]{27}$ costs $5", r"$\sqrt[3]{27}$ costs $5"),
+        (r"$$\begin{aligned} P &= AB \\ &= 2 \end{aligned}$$", ["P=AB", " =2"]),
+        (r"$$\begin{gathered} = 5 \\[4pt] = 6 \end{gathered}$$", [" =5", " =6"]),
+        (r"so $= 2$.", [" =2"]),
+        (r"$A \& B$ and `$= 5$`", ["A&B"]),
     ],
 )
-def test_a_math_line_that_starts_with_equals_is_given_a_left_side(source, expected):
-    from app.remediation.render import anchor_leading_equals
+def test_word_equations_keep_no_alignment_marks_and_no_bare_leading_equals(tmp_path, source, rows):
+    from docx import Document
 
-    assert anchor_leading_equals(source) == expected
+    from app.remediation import render
+
+    out = tmp_path / "out.docx"
+    render.markdown_to_format(source, "docx", out)
+    render.fix_word_equations(out)
+
+    body = Document(str(out)).element.body
+    found = body.xpath(".//m:eqArr/m:e | .//m:mr/m:e") or body.xpath(".//m:oMath")
+
+    assert ["".join(row.itertext()) for row in found] == rows

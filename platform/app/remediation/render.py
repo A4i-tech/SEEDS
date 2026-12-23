@@ -18,7 +18,7 @@ import pypdf
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import parse_xml
-from docx.oxml.ns import nsdecls
+from docx.oxml.ns import nsdecls, qn
 from PIL import Image
 
 from app.models.remediation_job import ArtifactName, artifact_filename
@@ -93,14 +93,6 @@ def _alt_only_figure(match: re.Match) -> str:
     return f"![{alt}]({match.group(1)})"
 
 
-_MATH_RE = re.compile(r"\$\$.+?\$\$|\$(?!\s)[^$\n]+?(?<!\s)\$", re.DOTALL)
-_LEADING_EQUALS_RE = re.compile(r"(\A\$\$?|\\\\|\\begin\{aligned\})(\s*)&?\s*=")
-
-
-def anchor_leading_equals(text: str) -> str:
-    return _MATH_RE.sub(lambda math: _LEADING_EQUALS_RE.sub(r"\1\2\\text{ } =", math.group()), text)
-
-
 def markdown_to_format(
     text: str,
     to: str,
@@ -109,7 +101,6 @@ def markdown_to_format(
     reference_docx: Path | None = None,
 ) -> None:
     text = _UNLABELLED_FIGURE_RE.sub(_alt_only_figure, _HTML_COMMENT_RE.sub("", _MATHML_RE.sub(_math_to_text, text)))
-    text = anchor_leading_equals(text)
     extra_args = ["--standalone"]
 
     if resource_root is not None:
@@ -137,6 +128,21 @@ def add_page_numbers(docx_path: Path) -> None:
     footer = document.sections[0].footer.paragraphs[0]
     footer.alignment = WD_ALIGN_PARAGRAPH.CENTER
     footer._p.append(parse_xml(_PAGE_FIELD))
+    document.save(str(docx_path))
+
+
+_BLANK_MATH_RUN = f'<m:r {nsdecls("m")}><m:t xml:space="preserve"> </m:t></m:r>'
+
+
+def fix_word_equations(docx_path: Path) -> None:
+    document = Document(str(docx_path))
+    body = document.element.body
+    for mark in body.xpath('.//m:r[not(m:rPr)][m:t="&"]'):
+        mark.getparent().remove(mark)
+    for row in body.xpath(".//m:oMath | .//m:e"):
+        first = next((child for child in row if not child.tag.endswith("Pr")), None)
+        if first is not None and first.tag == qn("m:r") and "".join(first.itertext()).startswith("="):
+            first.addprevious(parse_xml(_BLANK_MATH_RUN))
     document.save(str(docx_path))
 
 
@@ -218,6 +224,7 @@ def compile_docx_tex_pdf(
     try:
         markdown_to_format(text, "docx", docx_path, resource_root=resource_root)
         add_page_numbers(docx_path)
+        fix_word_equations(docx_path)
     except Exception as exc:
         if not catch_errors:
             raise
