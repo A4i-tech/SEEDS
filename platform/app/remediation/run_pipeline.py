@@ -79,7 +79,12 @@ async def run_pipeline(
     root = IngestionContext(
         resource=TypeAdapter(Resource).validate_python(str(resource)),
         store=NullMetadataStore(),
-        metadata={"workspace": str(workspace), "trace_session": job_id, "trace_name": pipeline_path.stem},
+        metadata={
+            "workspace": str(workspace),
+            "trace_session": job_id,
+            "trace_name": pipeline_path.stem,
+            "trace_ocr_output": get_settings().langfuse_record_content,
+        },
     )
     [ctx] = [child async for child in runner.flatten(root)]
     runner.step_names = runner.step_descriptions
