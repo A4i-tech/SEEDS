@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import re
@@ -28,6 +29,8 @@ from app.models.responses.remediation import (
     DiagramResponse,
     FindingsPageResponse,
     FlaggedItemResponse,
+    ImageUploadResponse,
+    OcrRegionResponse,
     RemediationJobResponse,
     ReviewSummaryResponse,
 )
@@ -39,6 +42,7 @@ from app.providers.blob_storage import BlobStorageProvider, get_blob_storage_pro
 from app.remediation.accuracy import score_edit
 from app.remediation.edit_diff import edit_diff_pairs
 from app.remediation.render import compile_docx_tex_pdf
+from app.remediation.run_pipeline import run_pipeline
 from app.remediation.translate import run_translation
 from app.repositories.textbook_remediation_repository import TextbookRemediationRepository
 from app.repositories.user_repository import UserRepository
@@ -47,12 +51,16 @@ from app.services.textbook_upload_validation import validate_language, validate_
 logger = logging.getLogger(__name__)
 
 POLL_INTERVAL_SECONDS = 1.0
+REGION_OCR_PIPELINE_PATH = Path(__file__).resolve().parent.parent / "remediation" / "textbook_region_ocr.yaml"
+REGION_OCR_TIMEOUT_SECONDS = 120
+REGION_OCR_LIMIT = 1000
 _TERMINAL: tuple[JobStatus, ...] = (
     JobStatus.READY_TO_REVIEW,
     JobStatus.VERIFIED,
     JobStatus.FAILED,
 )
 _IMAGE_REF = re.compile(r'\]\(images/([^)\s"]+)')
+_IMAGE_MARKDOWN = re.compile(r"!\[[^\]]*\]\([^)]*\)")
 
 
 class TextbookRemediationService:
@@ -317,6 +325,36 @@ class TextbookRemediationService:
             raise NotFoundError("Remediation job", job.job_id)
 
         return self.serialize_job(updated)
+
+    async def upload_image(self, user: dict[str, object], job_id: str, page: int, data: bytes) -> ImageUploadResponse:
+        job = await self.require_job(user, job_id)
+        name = f"{hashlib.sha256(data).hexdigest()[:12]}_{page}_img.jpg"
+
+        await self._blob.upload_file(
+            get_settings().blob_container, f"textbook-remediation/{job.job_id}/images/{name}", data, "image/jpeg"
+        )
+
+        return ImageUploadResponse(image_name=name)
+
+    async def read_region(self, user: dict[str, object], job_id: str, data: bytes) -> OcrRegionResponse:
+        job = await self.require_job(user, job_id)
+
+        if not await self._repo.increment_region_ocr_calls(job.job_id, REGION_OCR_LIMIT):
+            raise AppError("REGION_OCR_LIMIT", f"This job has reached its limit of {REGION_OCR_LIMIT} region OCR calls.", 429)
+
+        with tempfile.TemporaryDirectory() as workspace:
+            region = Path(workspace) / "region.jpg"
+            region.write_bytes(data)
+            ctx_data = await run_pipeline(
+                REGION_OCR_PIPELINE_PATH, region, Path(workspace), {}, timeout=REGION_OCR_TIMEOUT_SECONDS, job_id=str(job.job_id)
+            )
+
+        markdown = _IMAGE_MARKDOWN.sub("", "\n\n".join(str(item["content"]) for item in ctx_data["items"])).strip()
+
+        if not markdown:
+            raise ValidationError("No text found in the selected region")
+
+        return OcrRegionResponse(markdown=markdown)
 
     async def fetch_images(self, job: RemediationJob, markdown: str, out_dir: Path) -> str:
         container = get_settings().blob_container
