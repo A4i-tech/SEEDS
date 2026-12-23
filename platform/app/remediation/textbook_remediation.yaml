@@ -184,9 +184,12 @@ steps:
           style_notes: {type: string}
           evidence: {type: string, description: "The printed line each value came from"}
         required: [grade, subject, language, board, title, style_notes, evidence]
-      assertions:
-        - expr: '.grade == "" or ((.grade | test("\\p{L}")) and (.grade as $grade | $item.text | contains($grade)))'
-          feedback: "grade is not printed on these pages with its class word. Copy it exactly as printed, or set it to an empty string."
+
+  - agent: transform
+    description: "Clear a grade that the pages do not print with its class word"
+    config:
+      update: [metadata]
+      value: '([.items[] | select(.metadata.kind != "image") | .text] | join("\n\n") | ascii_downcase) as $text | (.metadata.book.grade // "") as $grade | if $grade == "" or (($grade | test("\\p{L}")) and ($text | contains($grade | ascii_downcase))) then . else .metadata.book.grade = "" end'
 
   - agent: extract
     description: "Read the printed label of every list item from the page image"

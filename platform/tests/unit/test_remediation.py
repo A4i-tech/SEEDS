@@ -494,6 +494,7 @@ def test_yaml_builds_a_pipeline_with_all_steps_registered():
         "place_by_layout",
         "extract",
         "extract",
+        "transform",
         "extract",
         "extract",
         "transform",
@@ -989,14 +990,16 @@ def test_a_suggestion_matches_whole_words_only(source, found, flagged):
 
 
 @pytest.mark.parametrize(
-    ("grade", "valid"),
-    [("", True), ("कक्षा 6", True), ("Class VI", True), ("कक्षा 7", False), ("7", False)],
+    ("grade", "kept"),
+    [("", ""), ("कक्षा 6", "कक्षा 6"), ("Class VI", "Class VI"), ("कक्षा 7", ""), ("7", "")],
 )
-def test_a_grade_is_accepted_only_when_the_pages_print_it_with_its_class_word(grade, valid):
-    (assertion,) = _step("Build the book profile")["config"]["assertions"]
-    item = {"text": "अध्याय 7\nविज्ञान, कक्षा 6\nScience, Class VI"}
+def test_a_grade_is_kept_only_when_the_pages_print_it_with_its_class_word(grade, kept):
+    transform = _step("Clear a grade")["config"]["value"]
+    pages = [{"text": "अध्याय 7\nविज्ञान, कक्षा 6", "metadata": {}}, {"text": "Science, CLASS VI", "metadata": {}}]
 
-    assert jq.compile(assertion["expr"], args={"item": item}).input_value({"grade": grade}).first() is valid
+    out = jq.compile(transform).input_value({"metadata": {"book": {"grade": grade}}, "items": pages}).first()
+
+    assert out["metadata"]["book"]["grade"] == kept
 
 
 def test_the_title_is_the_highest_heading_of_page_1_even_after_a_smaller_one():
