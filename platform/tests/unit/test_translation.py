@@ -819,11 +819,17 @@ def test_extract_request_skips_oversized_item_and_keeps_the_rest():
     assert [item.key for item in body.items] == ["t1", "t3"]
 
 
+@pytest.mark.parametrize("items", [[], [{"key": "t2", "text": "x" * 5001, "route": "/a"}]])
+def test_extract_request_rejects_when_no_item_is_left(items):
+    with pytest.raises(ValueError, match="at least 1 item|Items must not be empty"):
+        ExtractRequest(site_id="site1", items=items)
+
+
 def test_extract_request_logs_each_skipped_item(caplog):
     with caplog.at_level("WARNING"):
         ExtractRequest(
             site_id="site1",
-            items=[{"key": "t2", "text": "x" * 5001, "route": "/a"}],
+            items=[{"key": "t2", "text": "x" * 5001, "route": "/a"}, {"key": "t1", "text": "kept", "route": "/a"}],
         )
 
     assert caplog.records[0].getMessage() == "extract skipped oversized item site=site1 route=/a key=t2 length=5001"
