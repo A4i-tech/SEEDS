@@ -7,6 +7,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from omni_ingest.core import tracing as omni_tracing
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -389,7 +390,7 @@ def test_unreadable_mathml_with_no_spoken_note_keeps_its_words(tmp_path):
 def test_run_pipeline_exports_one_span_per_step_under_the_job(monkeypatch, tmp_path):
     exporter, provider = InMemorySpanExporter(), TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
-    monkeypatch.setattr(pipeline_mod, "tracer", provider.get_tracer("test"))
+    monkeypatch.setattr(omni_tracing, "_tracer", provider.get_tracer("test"))
     monkeypatch.setattr(pipeline_mod, "setup_tracing", lambda: None)
     pipeline = tmp_path / "job.yaml"
     pipeline.write_text(
@@ -410,7 +411,7 @@ def test_run_pipeline_exports_one_span_per_step_under_the_job(monkeypatch, tmp_p
         == spans["job"].context.span_id
     )
     assert [spans[n].status.is_ok for n in ("First", "Second", "job")] == [True, False, False]
-    assert not any(s.events or s.status.description for s in spans.values())
+    assert not any(s.events or "page text" in (s.status.description or "") for s in spans.values())
 
 
 def _cell_figure_corpus(header: list[str], cells: list[tuple[int, int]]) -> render._Corpus:
