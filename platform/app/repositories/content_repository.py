@@ -83,7 +83,7 @@ class ContentRepository(BaseRepository):
     ) -> dict | None:
         paths = {blob_path, urllib.parse.quote(blob_path)}
         pattern = re.compile("^(" + "|".join(re.escape(f"{container_url}{p}") for p in paths) + r")(\?.*)?$")
-        fields = ("audio_content.audio_url", "title.audio_url", "theme.audio_url")
+        fields = ("file_url", "audio_content.audio_url", "title.audio_url", "theme.audio_url")
         q = {**self._tenant_query(tenant_id, school_id), "$or": [{f: pattern} for f in fields]}
         return await self._col.find_one(q)
 
