@@ -326,7 +326,8 @@ steps:
   - agent: decode_codes
     description: "Replace a figure that holds only QR codes with its links as text, and use other codes as the figure's alt text"
     config:
-      labels:
+      code_kind: code
+      code_templates:
         - {format: EAN13, match: "^97[89]", template: "ISBN: {text}"}
 
   - agent: extract
