@@ -23,7 +23,7 @@ export function useReviewRemediate(jobId: string) {
   const status = useAuthStore((s) => s.status);
   const enabled = status === 'authenticated' && jobId !== '';
 
-  const job = useQuery({ queryKey: reviewKeys.detail(jobId), queryFn: () => getReviewJob(jobId), enabled });
+  const job = useQuery({ queryKey: reviewKeys.detail(jobId), queryFn: () => getReviewJob(jobId), enabled, gcTime: 0 });
   const summary = useQuery({
     queryKey: reviewKeys.summary(jobId),
     queryFn: () => getReviewSummary(jobId),
@@ -33,6 +33,7 @@ export function useReviewRemediate(jobId: string) {
     queryKey: reviewKeys.corrected(jobId),
     queryFn: () => getArtifactMarkdown(jobId, 'corrected'),
     enabled,
+    gcTime: 0,
   });
 
   const save = useMutation({

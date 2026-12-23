@@ -19,11 +19,10 @@ export async function approveReview(jobId: string, title = ''): Promise<void> {
   await apiClient.post(`/textbook-remediation/jobs/${encodeURIComponent(jobId)}/verify`, { title }, { timeoutMs: LONG_TIMEOUT_MS });
 }
 
-export async function getRemediationImage(jobId: string, imageName: string): Promise<string> {
-  const blob = await apiClient.getBlob(
+export function getRemediationImage(jobId: string, imageName: string): Promise<Blob> {
+  return apiClient.getBlob(
     `/textbook-remediation/jobs/${encodeURIComponent(jobId)}/images/${encodeURIComponent(imageName)}`,
   );
-  return URL.createObjectURL(blob);
 }
 
 export function getSourcePage(jobId: string, pageNum: number): Promise<Blob> {
@@ -59,6 +58,8 @@ const diagramSchema = z.object({
   needs_check: z.boolean(),
 });
 
+export type Diagram = z.infer<typeof diagramSchema>;
+
 const reviewSummarySchema = z.object({
   job_id: z.string(),
   status: z.string(),
@@ -69,6 +70,7 @@ const reviewSummarySchema = z.object({
   diagrams: z.array(diagramSchema),
   tables: z.array(z.record(z.string(), z.unknown())),
   flagged_items: z.array(flaggedItemSchema),
+  incomplete: z.boolean(),
 });
 
 export async function getReviewSummary(jobId: string) {

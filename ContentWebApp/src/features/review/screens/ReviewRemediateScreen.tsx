@@ -1,16 +1,17 @@
 import { Alert, Button, Grid, Group, Pagination, Stack, Text } from '@mantine/core';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useBlocker, useParams } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { useResumePage } from '../hooks/useResumePage';
 import { useReviewRemediate } from '../hooks/useReviewRemediate';
 import { useSyncedScroll } from '../hooks/useSyncedScroll';
-import { DraftPage } from '../components/DraftPage';
+import { FigureTray } from '../components/FigureTray';
+import { MarkdownEditor, type InsertMarkdown } from '../components/MarkdownEditor';
 import { OriginalScan } from '../components/OriginalScan';
 import { ReviewFrame } from '../components/ReviewFrame';
 import { RunDetails } from '../components/RunDetails';
 import { DownloadMenu } from '@shared/components/DownloadMenu';
-import { pageContent, replacePage, splitIntoPages } from '../utils/remediationPages';
+import { joinPages, splitIntoPages, type RemediationPage } from '../utils/remediationPages';
 import { AppBreadcrumbs } from '@shared/components/AppBreadcrumbs';
 import { PageTitle } from '@shared/components/PageTitle';
 import { StatusBadge } from '@shared/components/StatusBadge';
@@ -19,15 +20,28 @@ export function ReviewRemediateScreen() {
   const { t } = useTranslation();
   const { jobId = '' } = useParams({ strict: false });
   const { state, save, approve } = useReviewRemediate(jobId);
-  const [text, setText] = useState<string | null>(null);
-  const [saved, setSaved] = useState<string | null>(null);
+  const [draft, setDraft] = useState<{ pages: RemediationPage[]; text: string } | null>(null);
+  const [saved, setSaved] = useState('');
+  const [insert, setInsert] = useState<InsertMarkdown>();
   const scroll = useSyncedScroll();
-  const base = state.status === 'done' ? state.data.job.draft_remediated_md || state.data.corrected : '';
-  const current = text ?? base;
-  const dirty = current !== (saved ?? base);
-  const pages = useMemo(() => splitIntoPages(current), [current]);
+  if (!draft && state.status === 'done') {
+    const text = state.data.job.draft_remediated_md || state.data.corrected;
+    const loaded = splitIntoPages(text);
+    setDraft({ pages: loaded.length > 0 ? loaded : [{ pageNum: 1, marker: '', content: '' }], text });
+    setSaved(text);
+  }
+  const pages = draft?.pages ?? [];
+  const current = draft?.text ?? '';
+  const dirty = current !== saved;
   const [pageIdx, setPageIdx] = useResumePage(jobId, pages.length);
   const pageNum = pages[pageIdx]?.pageNum ?? pageIdx + 1;
+  const content = pages[pageIdx]?.content ?? '';
+  const insertIntoDraft = approve.isPending ? undefined : insert;
+
+  const editPage = (markdown: string) => {
+    const next = pages.map((page, i) => (i === pageIdx ? { ...page, content: markdown } : page));
+    setDraft({ pages: next, text: joinPages(next) });
+  };
 
   const goToPage = (idx: number) => {
     setPageIdx(idx);
@@ -66,7 +80,7 @@ export function ReviewRemediateScreen() {
             <Button
               variant="outline"
               loading={save.isPending}
-              disabled={!dirty}
+              disabled={!dirty || approve.isPending}
               onClick={() => save.mutate(current, { onSuccess: () => setSaved(current) })}
             >
               {t('review.saveDraft')}
@@ -76,6 +90,7 @@ export function ReviewRemediateScreen() {
             ) : (
               <Button
                 loading={approve.isPending}
+                disabled={save.isPending}
                 onClick={() =>
                   approve.mutate({
                     title: state.data.job.source_name.replace(/\.pdf$/i, ' (Accessible)'),
@@ -99,14 +114,15 @@ export function ReviewRemediateScreen() {
             <Grid.Col span={{ base: 12, md: 6 }}>
               <OriginalScan
                 jobId={jobId}
-                pageIndex={pageIdx}
                 pageNum={pageNum}
+                figures={state.data.summary.diagrams}
                 hasPageImages={state.data.job.source_page_count > 0}
                 sync={scroll.frame(0)}
+                onInsert={insertIntoDraft}
               />
             </Grid.Col>
             <Grid.Col span={{ base: 12, md: 6 }}>
-              <Stack gap="xs">
+              <Stack gap="xs" inert={approve.isPending}>
                 <Group justify="space-between">
                   <Text variant="label">{t('review.draft')}</Text>
                   {nextFlagged !== undefined && (
@@ -125,12 +141,21 @@ export function ReviewRemediateScreen() {
                         {flag.text ? `${flag.reason}: ${flag.text}` : flag.reason}
                       </Alert>
                     ))}
-                    <DraftPage
+                    <MarkdownEditor
+                      key={pageIdx}
                       jobId={jobId}
-                      pageIndex={pageIdx}
-                      markdown={pageContent(pages, pageIdx)}
+                      value={content}
                       ariaLabel={t('review.draft')}
-                      onChange={(markdown) => setText(replacePage(current, pageIdx, markdown))}
+                      onChange={editPage}
+                      onReady={(next) => setInsert(() => next)}
+                    />
+                    {state.data.summary.incomplete && <Alert color="yellow">{t('review.blocks.incompleteFigures')}</Alert>}
+                    <FigureTray
+                      jobId={jobId}
+                      page={pageNum}
+                      markdown={current}
+                      figures={state.data.summary.diagrams}
+                      onInsert={insertIntoDraft}
                     />
                   </Stack>
                 </ReviewFrame>

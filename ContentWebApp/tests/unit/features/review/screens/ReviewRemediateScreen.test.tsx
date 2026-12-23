@@ -1,9 +1,10 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { focusManager } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { renderWithProviders } from '../../../test-utils/renderWithProviders'
 import { useAuthStore } from '@features/auth/store/useAuthStore'
-import { approveReview, getArtifactMarkdown, getReviewJob, getReviewSummary } from '@features/review/api/review'
+import { approveReview, getArtifactMarkdown, getReviewJob, getReviewSummary, saveReviewDraft } from '@features/review/api/review'
 import { loadResumePage, saveResumePage } from '@shared/services/resumePages'
 import { useBlocker } from '@tanstack/react-router'
 import { ReviewRemediateScreen } from '@features/review/screens/ReviewRemediateScreen'
@@ -20,6 +21,8 @@ vi.mock('@features/review/api/review', async (importOriginal) => ({
   getArtifactMarkdown: vi.fn(),
   getReviewJob: vi.fn(),
   getReviewSummary: vi.fn(),
+  saveReviewDraft: vi.fn(),
+  getRemediationImage: vi.fn().mockResolvedValue(new Blob()),
 }))
 
 const job = {
@@ -55,16 +58,35 @@ const summary = {
   diagrams: [],
   tables: [],
   flagged_items: [],
+  incomplete: false,
+}
+
+const figure = { id: 'f-1', page: 1, image_name: 'p-1.jpg', alt_text: 'A plant', status: 'described', needs_check: false }
+const placed = '![](images/p-1.jpg){alt="A plant"}'
+
+async function click(name: string) {
+  const button = await screen.findByRole('button', { name })
+  await waitFor(() => expect(button).toBeEnabled())
+  fireEvent.click(button)
+}
+
+function open(markdown: string, diagrams = [figure], raw = '') {
+  vi.mocked(getReviewJob).mockResolvedValue(job)
+  vi.mocked(getReviewSummary).mockResolvedValue({ ...summary, diagrams })
+  vi.mocked(getArtifactMarkdown).mockImplementation(async (_, name) => (name === 'raw' ? raw : markdown))
+  renderWithProviders(<ReviewRemediateScreen />)
+}
+
+const savedDraft = async () => {
+  await click('Save draft')
+  await waitFor(() => expect(saveReviewDraft).toHaveBeenCalled())
+  return vi.mocked(saveReviewDraft).mock.calls[0][1]
 }
 
 describe('ReviewRemediateScreen', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     localStorage.clear()
-    Object.defineProperty(document, 'fonts', {
-      value: { addEventListener: vi.fn(), removeEventListener: vi.fn() },
-      configurable: true,
-    })
     useAuthStore.setState({ status: 'authenticated', role: 'tenant' })
     vi.mocked(getArtifactMarkdown).mockResolvedValue('text')
     vi.mocked(getReviewSummary).mockResolvedValue(summary)
@@ -116,6 +138,73 @@ describe('ReviewRemediateScreen', () => {
     expect(await screen.findByRole('button', { name: 'Show OCR text' })).toBeTruthy()
   })
 
+  it('keeps the page markers out of the editor and saves them back around an edit', async () => {
+    open('<!-- page 1 -->\n\nFirst\n\n<!-- page 2 -->\n\nSecond')
+    await click('Add to page')
+    expect(screen.getByRole('textbox', { name: 'Draft' }).textContent).not.toContain('page 1')
+    expect(await screen.findByLabelText('Alt text')).toBeTruthy()
+    expect(await savedDraft()).toBe(`<!-- page 1 -->\n\nFirst\n\n${placed}\n\n<!-- page 2 -->\n\nSecond`)
+  })
+
+  it('splits a draft without markers once, so inserted text is not duplicated', async () => {
+    open(`${'a'.repeat(3460)}\n\n${'b'.repeat(100)}`, [], '<!-- page 1 -->\n\nExtra line')
+    await click('Show OCR text')
+    await click('Insert below current block')
+    await click('Insert below current block')
+    expect((await savedDraft()).split('Extra line')).toHaveLength(3)
+  })
+
+  it('keeps the loaded draft when the job data is fetched again', async () => {
+    open('Old text', [])
+    await screen.findByText('Old text')
+    vi.mocked(getArtifactMarkdown).mockResolvedValue('New text')
+    focusManager.setFocused(false)
+    focusManager.setFocused(true)
+    await waitFor(() => expect(getArtifactMarkdown).toHaveBeenCalledTimes(2))
+    expect(screen.getByText('Old text')).toBeTruthy()
+    focusManager.setFocused(undefined)
+  })
+
+  it('loads the draft afresh on each visit instead of pinning a cached one', async () => {
+    vi.mocked(getReviewJob).mockResolvedValue({ ...job, draft_remediated_md: 'first visit' })
+    const { rerender } = renderWithProviders(<ReviewRemediateScreen />)
+    expect(await screen.findByText('first visit')).toBeTruthy()
+    rerender(<></>)
+    await act(() => new Promise((resolve) => setTimeout(resolve)))
+    vi.mocked(getReviewJob).mockResolvedValue({ ...job, draft_remediated_md: 'published since' })
+    rerender(<ReviewRemediateScreen />)
+    expect(await screen.findByText('published since')).toBeTruthy()
+  })
+
+  it('offers only named figures that are nowhere in the draft', async () => {
+    open(`<!-- page 1 -->\n\nFirst\n\n<!-- page 2 -->\n\n${placed}`, [figure, { ...figure, id: 'f-2', image_name: '' }])
+    await screen.findByText('First')
+    expect(screen.queryByRole('button', { name: 'Add to page' })).toBeNull()
+  })
+
+  it('warns when the figure list is incomplete', async () => {
+    vi.mocked(getReviewJob).mockResolvedValue(job)
+    vi.mocked(getReviewSummary).mockResolvedValue({ ...summary, incomplete: true })
+    renderWithProviders(<ReviewRemediateScreen />)
+    expect(await screen.findByText(/may be missing figures/)).toBeTruthy()
+  })
+
+  it('blocks editing and inserting while publishing', async () => {
+    vi.mocked(approveReview).mockReturnValue(new Promise(() => {}))
+    open('Text')
+    await click('Verify & publish')
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Draft' }).closest('[inert]')).toBeTruthy())
+    expect(screen.getByRole('button', { name: 'Add to page' })).toBeDisabled()
+  })
+
+  it('does not let a publish overlap a draft save', async () => {
+    vi.mocked(saveReviewDraft).mockReturnValue(new Promise(() => {}))
+    open('Text')
+    await click('Add to page')
+    await click('Save draft')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Verify & publish' })).toBeDisabled())
+  })
+
   it('publishes through one Verify & publish action', async () => {
     vi.mocked(getReviewJob).mockResolvedValue(job)
     renderWithProviders(<ReviewRemediateScreen />)
@@ -150,10 +239,6 @@ describe('ReviewRemediateScreen', () => {
 describe('ReviewRemediateScreen header', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    Object.defineProperty(document, 'fonts', {
-      value: { addEventListener: vi.fn(), removeEventListener: vi.fn() },
-      configurable: true,
-    })
     useAuthStore.setState({ status: 'authenticated', role: 'tenant' })
     vi.mocked(getArtifactMarkdown).mockResolvedValue('text')
     vi.mocked(getReviewSummary).mockResolvedValue(summary)

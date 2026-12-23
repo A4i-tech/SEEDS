@@ -1,80 +1,109 @@
 import { describe, expect, it } from 'vitest'
 
-import { figureMarkdown, joinSegments, splitSegments } from '@features/review/utils/remediationFigures'
+import { figureMarkdown, maskInline, parseFigure, unmaskInline, usesImage } from '@features/review/utils/remediationFigures'
 
-const page = '<!-- page 2 -->\n\nIntro\n\nMore text\n\n![Fig. 5.1: A plant](images/p-1.png){alt="A green plant"}\n\nMiddle\n\n![](images/p-2.png){alt="Other"}'
-
-describe('splitSegments', () => {
-  it('keeps figures as their own segments between text', () => {
-    expect(splitSegments(page)).toEqual([
-      { type: 'text', markdown: '<!-- page 2 -->\n\nIntro\n\nMore text' },
-      { type: 'figure', imageName: 'p-1.png', figure: { alt: 'A green plant', label: 'Fig. 5.1: A plant' } },
-      { type: 'text', markdown: 'Middle' },
-      { type: 'figure', imageName: 'p-2.png', figure: { alt: 'Other', label: '' } },
-    ])
+describe('parseFigure', () => {
+  it('reads the alt text of a figure without a label', () => {
+    expect(parseFigure('![](images/p-1.png){alt="A plant"}')).toEqual({ imageName: 'p-1.png', alt: 'A plant', label: '' })
   })
 
-  it('does not treat an image inside a paragraph as a figure block', () => {
-    expect(splitSegments('See ![x](images/a.png) here')).toEqual([{ type: 'text', markdown: 'See ![x](images/a.png) here' }])
+  it('does not read the older figure forms', () => {
+    expect(parseFigure('![A plant](images/p-1.png)')).toBeUndefined()
+    expect(parseFigure('![A plant](images/p-1.png "A green plant")')).toBeUndefined()
   })
 
-  it('does not read the older figure forms as figure blocks', () => {
-    for (const line of ['![A plant](images/p-1.png)', '![A plant](images/p-1.png "A green plant")']) {
-      expect(splitSegments(line)).toEqual([{ type: 'text', markdown: line }])
-    }
+  it('reads the label and the alt text of a labelled figure', () => {
+    expect(parseFigure('![Fig. 5.1: Use of handspan](images/p-1.png){alt="A hand on a table edge"}')).toEqual({
+      imageName: 'p-1.png',
+      alt: 'A hand on a table edge',
+      label: 'Fig. 5.1: Use of handspan',
+    })
   })
 
-  it('reads quotes and backslashes in the alt text back as they were written', () => {
-    expect(splitSegments('![Fig. 1](images/p-1.png){alt="a \\"b\\" c\\\\d"}')).toEqual([
-      { type: 'figure', imageName: 'p-1.png', figure: { alt: 'a "b" c\\d', label: 'Fig. 1' } },
-    ])
+  it('reads a quote inside the alt text of a labelled figure', () => {
+    expect(parseFigure('![Fig. 1](images/p-1.png){alt="The word \\"scale\\" is printed"}')).toEqual({
+      imageName: 'p-1.png',
+      alt: 'The word "scale" is printed',
+      label: 'Fig. 1',
+    })
   })
 
-  it('returns an empty text segment for an empty page', () => {
-    expect(splitSegments('')).toEqual([{ type: 'text', markdown: '' }])
-  })
-})
-
-describe('joinSegments', () => {
-  it('round-trips a page', () => {
-    expect(joinSegments(splitSegments(page))).toBe(page)
+  it('reads an escaped backslash inside the alt text of a labelled figure', () => {
+    expect(parseFigure('![Fig. 1](images/p-1.png){alt="The path C:\\\\dir ends with a backslash\\\\"}')).toEqual({
+      imageName: 'p-1.png',
+      alt: 'The path C:\\dir ends with a backslash\\',
+      label: 'Fig. 1',
+    })
   })
 
-  it('rewrites only the edited figure', () => {
-    const segments = splitSegments(page)
-    segments[1] = { type: 'figure', imageName: 'p-1.png', figure: { alt: 'A "fern"\nin a pot', label: 'Fig. 5.1: Fern' } }
-    const next = joinSegments(segments)
-    expect(next).toContain('![Fig. 5.1: Fern](images/p-1.png){alt="A \\"fern\\" in a pot"}')
-    expect(next).toContain('![](images/p-2.png){alt="Other"}')
+  it('reads brackets in a label, escaped or not', () => {
+    expect(parseFigure('![Fig \\[1\\]](images/a.png){alt="A"}')?.label).toBe('Fig [1]')
+    expect(parseFigure('![Fig [1]](images/a.png){alt="A"}')?.label).toBe('Fig [1]')
+  })
+
+  it('does not treat an image inside a paragraph as a figure', () => {
+    expect(parseFigure('See ![x](images/a.png) here')).toBeUndefined()
+    expect(parseFigure('![x](images/a.png) then text')).toBeUndefined()
+  })
+
+  it.each([
+    '![Fig. 5.1: Use of handspan](images/p-1.png){alt="A hand on a table edge"}',
+    '![Fig. 1](images/p-1.png){alt="The word \\"scale\\" is printed"}',
+    '![Fig. 1](images/p-1.png){alt="The path C:\\\\dir ends with a backslash\\\\"}',
+    '![Fig. 1](images/p-1.png){alt=""}',
+    '![](images/p-1.png){alt="A plant"}',
+  ])('writes the figure %s back unchanged', (line) => {
+    const parsed = parseFigure(line)
+    expect(figureMarkdown(parsed!.imageName, parsed!)).toBe(line)
   })
 })
 
 describe('figureMarkdown', () => {
-  it('writes an empty label when there is none, still with the alt text', () => {
-    expect(figureMarkdown('p-1.png', { alt: 'A plant', label: ' ' })).toBe('![](images/p-1.png){alt="A plant"}')
+  it('writes the label as the caption and the alt text as an attribute', () => {
+    expect(figureMarkdown('p-1.png', { alt: 'A plant\nin a pot', label: ' Fig. 2 ' })).toBe(
+      '![Fig. 2](images/p-1.png){alt="A plant in a pot"}',
+    )
+  })
+
+  it('writes the alt text on one line with an empty label', () => {
+    expect(figureMarkdown('p-1.png', { alt: ' A plant \n in a pot ', label: '' })).toBe('![](images/p-1.png){alt="A plant in a pot"}')
+  })
+
+  it.each(['ends in \\', 'a \\] b', 'two \\\\', '$\\frac{1}{2}$'])('reads back the label %s as written', (label) => {
+    expect(parseFigure(figureMarkdown('a.jpg', { alt: 'x', label }))?.label).toBe(label)
+  })
+
+  it('escapes brackets in the label', () => {
+    expect(figureMarkdown('a.png', { alt: 'A', label: 'Fig [1]' })).toBe('![Fig \\[1\\]](images/a.png){alt="A"}')
   })
 })
 
-describe('table and display math blocks', () => {
-  const table = '| A | B |\n| --- | --- |\n| 1 | 2 |'
-  const math = '$$a = \\frac{v-u}{t}$$'
+describe('maskInline', () => {
+  const FIGURE = '![](images/a.png){alt="x * y | z"}'
 
-  it('leaves a pipe table inside the text segment for the editor', () => {
-    const page = `Intro
-
-${table}
-
-Outro`
-    expect(splitSegments(page)).toEqual([{ type: 'text', markdown: page }])
+  it('leaves a figure that is a block of its own', () => {
+    const markdown = `One\n\n${FIGURE}\n\nTwo`
+    expect(maskInline(markdown)).toBe(markdown)
+    expect(maskInline(FIGURE)).toBe(FIGURE)
   })
 
-  it('keeps display math as its own raw segment, including multi-line math', () => {
-    expect(splitSegments(math)).toEqual([{ type: 'raw', markdown: math }])
-    const multi = '$$\na = b\n$$'
-    expect(splitSegments(multi)).toEqual([{ type: 'raw', markdown: multi }])
+  it.each([
+    `| A |\n| --- |\n| ${FIGURE} |`,
+    `- ${FIGURE}`,
+    `See ${FIGURE} here`,
+    'Area <math><mi>r</mi></math> here',
+    '<math display="block">\n<mi>x</mi>\n</math>\n\n<!-- spoken: x -->',
+  ])('turns %s into one tag and back', (markdown) => {
+    const masked = maskInline(markdown)
+    expect(masked).toContain('<x-raw v="')
+    expect(masked).not.toMatch(/<math|images\/a\.png\)/)
+    expect(unmaskInline(masked)).toBe(markdown)
   })
+})
 
-  it('does not treat a paragraph with a pipe or a dollar as raw', () => {
-    expect(splitSegments('cost is $5 | or $6')).toEqual([{ type: 'text', markdown: 'cost is $5 | or $6' }])
+describe('usesImage', () => {
+  it('matches the whole image name', () => {
+    expect(usesImage('![](images/a.jpg){alt="A"}', 'a.jpg')).toBe(true)
+    expect(usesImage('![](images/a.jpg2){alt="A"}', 'a.jpg')).toBe(false)
   })
 })
