@@ -16,6 +16,7 @@ parameters:
 
 steps:
   - agent: translate
+    name: translate
     description: "Translate the remediated Markdown into the target language"
     config:
       src: ${if .config.source_language == "auto" then null else .config.source_language end}
@@ -24,4 +25,5 @@ steps:
       path: ".metadata.translated_text"
 
   - agent: lineage
+    name: lineage
     description: "Record the run for audit"

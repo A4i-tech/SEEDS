@@ -30,11 +30,13 @@ parameters:
 
 steps:
   - agent: page_chunking
+    name: split_pages
     description: "Split the book into single-page PDFs"
     config:
       mode: pdf
 
   - agent: ocr
+    name: ocr
     description: "Read page text with the configured OCR model"
     config:
       engine: ${.config.ocr_engine}
@@ -47,15 +49,18 @@ steps:
       deduplicate: true
 
   - agent: transform
+    name: rebuild_page_items
     description: "Rebuild page items so OCR figure payloads leave the content metadata"
     config:
       update: [items]
       value: "."
 
   - agent: recover_figures
+    name: recover_figures
     description: "Add figures that are in the PDF and that the OCR did not return, with a marker at the end of the page"
 
   - agent: extract
+    name: figure_kind
     description: "Decide for every figure whether it holds only printed words, a QR code or barcode, or a picture that teaches something"
     config:
       foreach: '.items[] | select(.metadata.kind == "image")'
@@ -89,20 +94,24 @@ steps:
         required: [kind, reason]
 
   - agent: clean_figures
+    name: clean_figures
     description: "Drop a figure that holds a smaller figure or only words the page text already has, and write a figure of words on a decorative background as text"
     config:
       engine: ${.config.ocr_engine}
       drop_kinds: [text_only]
 
   - agent: parse_page
+    name: parse_page
     description: "Cut each OCR page into ordered blocks with ids, copying the OCR text"
     config:
       label_blocklist: ["Q."]
 
   - agent: place_by_layout
+    name: place_figures
     description: "Put each figure into the table cell or after the text block that the layout of the source PDF puts it in"
 
   - agent: extract
+    name: ocr_suggestions
     description: "Read the page image and suggest a correction for a block whose OCR text differs from the print, for the reviewer to accept"
     config:
       foreach: '.items[] | select(.metadata.blocks != null)'
@@ -148,6 +157,7 @@ steps:
             confidence: {type: string, enum: [high, low]}
           required: [block_id, found, replacement, reason, print_reading, misread_kind, confidence]
   - agent: extract
+    name: book_profile
     description: "Build the book profile from pages sampled across the whole book"
     config:
       foreach: '[.items[] | select(.metadata.kind != "image")] | sort_by(.metadata.page) | length as $n | ([${.config.profile_pages}, $n] | min) as $k | [range(0; $k) as $i | .[($i * $n / $k | floor)] | .text] | {text: join("\n\n")}'
@@ -189,6 +199,7 @@ steps:
           feedback: "grade is not printed on these pages with its class word. Copy it exactly as printed, or set it to an empty string."
 
   - agent: extract
+    name: list_labels
     description: "Read the printed label of every list item from the page image"
     config:
       foreach: '.items[] | select(.metadata.blocks != null and any(.metadata.blocks[]; .type == "list")) | . + {entries: [.metadata.blocks[] | select(.type == "list") | . as $b | .items | to_entries[] | {id: ($b.id + "." + (.key | tostring)), text: .value[0:40]}]}'
@@ -224,6 +235,7 @@ steps:
           feedback: "Return every list item id exactly once and no other id."
 
   - agent: extract
+    name: block_decision
     description: "Decide for every block of a page whether to keep it, drop it as non-subject print, or flag it for review"
     config:
       foreach: '.metadata.book as $book | .items[] | select(.metadata.kind != "image") | . + {book: $book, recovered: (.metadata.recovered_figures as $found | [.metadata.blocks[] | select(.type == "figure" and (.image_id | IN($found[]))) | .id])}'
@@ -307,32 +319,38 @@ steps:
           feedback: "Decide every block id exactly once and no other id. Never drop a figure block. label_of must be empty, or the id of a block on the page."
 
   - agent: transform
+    name: flag_failed_pages
     description: "Flag every block of a page whose decision failed, so a reviewer checks the whole page"
     config:
       update: [items]
       value: '.items |= map(if .metadata.blocks != null and .metadata.decisions == null then .metadata.degraded = true | .metadata.decisions = [.metadata.blocks[] | {id: .id, action: "flag", reason: "page decision unavailable", label_of: "", colour_use: "none", colour_hint: ""}] else . end)'
 
   - agent: transform
+    name: heading_levels
     description: "Keep one top heading: every heading after the first heading of page 1 is at least level 2"
     config:
       update: [items]
       value: '.items |= map(if .metadata.blocks != null then (.metadata.page == 1) as $first | [.metadata.decisions[] | select(.action == "drop") | .id] as $drop | ([.metadata.blocks[] | select($first and .type == "heading" and (.id | IN($drop[]) | not)) ] | min_by(.level).id) as $top | .metadata.blocks |= map(if .type == "heading" and .id != $top then .level = ([.level, 2] | max) else . end) else . end)'
 
   - agent: build_page
+    name: build_page
     description: "Build each page from its kept and flagged blocks and stop the job on a broken check"
 
   - agent: transform
+    name: flag_colour_references
     description: "Flag a block that uses a colour as a pointer or a key, with the wording the model suggested"
     config:
       update: [items]
       value: '.items |= map(if .metadata.remediation != null and .metadata.decisions != null then (.metadata.decisions | map({key: .id, value: .}) | from_entries) as $d | .metadata.remediation.blocks |= map(. as $b | ($d[$b.id] // {}) as $x | if $b.type != "figure" and ($x.colour_use == "pointer" or $x.colour_use == "key") then .flags += [{code: "colour_use", step: "colour", reason: ("colour used as a " + $x.colour_use + (if ($x.colour_hint // "") != "" then "; suggested wording: " + $x.colour_hint else "" end))}] else . end) else . end)'
 
   - agent: transform
+    name: flag_ocr_suggestions
     description: "Flag a block with the correction the model suggested, for the reviewer to accept"
     config:
       update: [items]
       value: '([.items[] | select(.metadata.remediation != null) | .metadata.remediation.blocks[] | (.text, (.items | join(" ")))] | join(" ")) as $book | def inv: gsub("[\u200c\u200d\\s]"; ""); def core: gsub("[^\\p{L}\\p{N}\\p{M}]"; ""); def digs: [match("\\p{N}"; "g").string]; def hits($w): split($w) as $part | [range(1; $part | length) | . as $i | select(($part[$i - 1] | test("[\\p{L}\\p{M}\\p{N}\u200c\u200d]$") | not) and ($part[$i] | test("^[\\p{L}\\p{M}\\p{N}\u200c\u200d]") | not))] | length; def newword($x): (($x.replacement | split(" ")) - ($x.found | split(" "))) | map(gsub("^[\\p{P}\\p{S}]+|[\\p{P}\\p{S}]+$"; "")) | map(select(length > 0)) | (.[0] // ""); .items |= map(if .metadata.proposals != null and .metadata.remediation != null then .metadata.proposals as $p | .metadata.remediation.blocks |= map(. as $b | ($b.text + " " + ($b.items | join(" "))) as $source | [$p[] | . as $x | select(($x.confidence == "high" and $x.print_reading == $x.replacement and $x.print_reading != $x.found) and $x.found != $x.replacement and ($x.block_id == $b.id) and (($source | hits($x.found)) > 0) and (($x.found | inv) != ($x.replacement | inv)) and (($x.found | core) != ($x.replacement | core)) and (($x.found | digs) == ($x.replacement | digs)) and (newword($x) as $w | $w != "" and (($book | hits($w)) >= 2)))] as $s | if ($s | length) > 0 then .flags += [$s[] | {code: "ocr_suggestion", step: "ocr_suggestions", reason: ("OCR may differ from the print: " + .found + " -> " + .replacement)}] else . end) else . end)'
   - agent: decode_codes
+    name: decode_codes
     description: "Replace a figure that holds only QR codes with its links as text, and use other codes as the figure's alt text"
     config:
       code_kind: code
@@ -340,6 +358,7 @@ steps:
         - {format: EAN13, match: "^97[89]", template: "ISBN: {text}"}
 
   - agent: extract
+    name: alt_text
     description: "Write alt text for every figure that is not a readable code, for a reader with no sight"
     config:
       foreach: '.metadata.book.language as $language | ([.items[] | select(.metadata.remediation != null) | .metadata.remediation.blocks[] | select(.type == "figure") | {key: .image_id, value: .text}] | from_entries) as $labels | .items[] | select(.metadata.kind == "image" and .metadata.accessibility == null) | . + {language: $language, label: $labels[.id]}'
@@ -399,12 +418,14 @@ steps:
           feedback: "alt_text is empty. Describe the figure, or set review_needed."
 
   - agent: transform
+    name: flag_alt_text_check
     description: "Turn the alt text check the model made into a review flag"
     config:
       update: [items]
       value: '.items |= map(if .metadata.kind == "image" and .metadata.accessibility != null and .metadata.accessibility.flags == null then .metadata.accessibility |= (.flags = (if .review_needed == true then [{code: "alt_text", step: "alt_text", reason: (.review_reason // "")}] else [] end)) else . end)'
 
   - agent: extract
+    name: alt_text_judge
     description: "List the words of an alt text that name a colour or guess how the figure looks"
     config:
       foreach: '.items[] | select(.metadata.kind == "image" and .metadata.accessibility.review_needed != null and .metadata.accessibility.alt_text != "")'
@@ -436,12 +457,14 @@ steps:
           feedback: "Copy every entry exactly as it is written in the alt text, outside quotation marks."
 
   - agent: transform
+    name: flag_alt_text_wording
     description: "Flag an alt text the judge found a colour or a guess in"
     config:
       update: [items]
       value: '.items |= map(if .metadata.kind == "image" and .metadata.accessibility != null then .metadata.accessibility |= (.flags += [(select(.unchecked == true) | {code: "alt_text_unchecked", step: "alt_text", reason: "alt text was not checked for colour or guess words"}), (select((.colour_words // []) != []) | {code: "alt_text_colour", step: "alt_text", reason: "alt text may name a colour"}), (select((.guess_words // []) != []) | {code: "alt_text_guess", step: "alt_text", reason: "alt text may guess how the figure looks"})]) else . end)'
 
   - agent: extract
+    name: alt_text_rewrite
     description: "Rewrite an alt text that names a colour or guesses so that it does neither"
     config:
       foreach: '.items[] | select(.metadata.kind == "image" and ((.metadata.accessibility.flags // []) | any(.code == "alt_text_colour" or .code == "alt_text_guess")))'
@@ -475,15 +498,18 @@ steps:
           feedback: "alt_text is empty or still holds one of the words to remove. Rewrite it without them."
 
   - agent: transform
+    name: use_rewritten_alt_text
     description: "Use the rewritten alt text"
     config:
       update: [items]
       value: '.items |= map(if .metadata.alt_text_check != null then .metadata.alt_text_check.alt_text as $new | (if $new != "" then .metadata.accessibility |= (.alt_text = $new | .flags |= map(select(.code != "alt_text_colour" and .code != "alt_text_guess"))) else . end) | del(.metadata.alt_text_check) else . end)'
 
   - agent: aggregate_review_feedback
+    name: review_feedback
     description: "Merge every review flag of a block and of an alt text into the reason the reviewer reads"
 
   - agent: transform
+    name: fallback_limit
     description: "Stop the job when too many pages or figures fell back"
     config:
       update: [metadata]
@@ -494,7 +520,9 @@ steps:
         message: "More than a quarter of the pages and figures fell back after a model error"
 
   - agent: lineage
+    name: lineage
     description: "Record the run for audit"
 
   - agent: detach_content
+    name: detach_content
     description: "Move image bytes to disk and clear the resource content before the context is dumped to JSON"

@@ -40,34 +40,11 @@ from omni_ingest.core.model import Resource, StepStatus  # noqa: E402
 from omni_ingest.core.output import json_dump_context  # noqa: E402
 from omni_ingest.core.pipeline import IngestionContext, create_pipeline_from_config  # noqa: E402
 from omni_ingest.port.metadata_store import NullMetadataStore  # noqa: E402
-from opentelemetry import trace  # noqa: E402
 from pydantic import TypeAdapter  # noqa: E402
 
 from app.remediation.tracing import setup_tracing  # noqa: E402
 
 logger = logging.getLogger(__name__)
-tracer = trace.get_tracer(__name__)
-
-
-def _trace_step(step: Any, name: str) -> None:
-    run = step.run
-
-    async def traced(ctx: Any) -> Any:
-        with tracer.start_as_current_span(
-            name, attributes={"gen_ai.operation.name": "execute_tool"}, record_exception=False, set_status_on_exception=False
-        ) as span:
-            try:
-                result = await run(ctx)
-            except BaseException:
-                span.set_status(trace.StatusCode.ERROR)
-                raise
-            if result.status == StepStatus.FAILURE:
-                span.set_status(trace.StatusCode.ERROR)
-            return result
-
-    object.__setattr__(step, "run", traced)
-
-
 def _progress_event(e: event.Event) -> dict[str, object] | None:
     if isinstance(e, event.PipelineStepBeginEvent):
         return {"type": "step_begin", "step_name": e.step_name, "message": f"Starting {e.step_name}"}
@@ -100,11 +77,14 @@ async def run_pipeline(
     root = IngestionContext(
         resource=TypeAdapter(Resource).validate_python(str(resource)),
         store=NullMetadataStore(),
-        metadata={"workspace": str(workspace), "trace_session": job_id},
+        metadata={
+            "workspace": str(workspace),
+            "trace_session": job_id,
+            "trace_name": pipeline_path.stem,
+            "trace_ocr_output": get_settings().langfuse_record_content,
+        },
     )
     [ctx] = [child async for child in runner.flatten(root)]
-    for step in runner.steps:
-        _trace_step(step, runner.step_descriptions[id(step)])
     last_step: str | None = None
 
     async def _forward_progress() -> None:
@@ -126,13 +106,8 @@ async def run_pipeline(
     await asyncio.sleep(0)
     logger.info("remediation: pipeline %s started run_id=%s", pipeline_path.name, ctx.run_id)
     try:
-        with tracer.start_as_current_span(
-            pipeline_path.stem, attributes={"gen_ai.operation.name": "invoke_workflow", "session.id": job_id}
-        ) as span:
-            async with asyncio.timeout(timeout):
-                results = await runner.run(ctx)
-            if any(r.status == StepStatus.FAILURE for r in results):
-                span.set_status(trace.StatusCode.ERROR)
+        async with asyncio.timeout(timeout):
+            results = await runner.run(ctx)
     except TimeoutError as exc:
         logger.error("remediation: pipeline %s run_id=%s timed out after %ss at step %s", pipeline_path.name, ctx.run_id, timeout, last_step)
         raise RuntimeError(
