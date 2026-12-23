@@ -928,3 +928,60 @@ async def test_loading_all_rules_warns_with_the_count_when_the_load_cap_is_reach
     assert warned[0].max_rules == 2
     assert warned[0].site_id == "site1"
     assert "2 rules for site site1" in warned[0].getMessage()
+
+
+@pytest.mark.parametrize("path", ["runtime_translate", "get_or_translate"])
+async def test_translation_memory_uses_one_lookup_per_route(
+    translation_repo, translation_service, fake_provider, monkeypatch, path
+):
+    await _extract(translation_service, *[(f"k{i}", f"Text {i}") for i in range(20)])
+    await _extract(translation_service, ("a", "Text 0"), ("b", "Text 1"), route="/approved")
+    await translation_repo.save_translation("site1", "/approved", "a", "hi", "memory", "P", auto_approved=True)
+    await translation_repo.save_translation("site1", "/approved", "b", "hi", "not approved", "P")
+    lookups = []
+    original = translation_service._repo.find_exact_matches
+
+    async def counted(site_id, docs, lang, batch_size):
+        lookups.append((len(docs), batch_size))
+        return await original(site_id, docs, lang, batch_size)
+
+    monkeypatch.setattr(translation_service._repo, "find_exact_matches", counted)
+
+    await getattr(translation_service, path)("site1", "/h", "hi")
+
+    assert lookups == [(20, 200)]
+    served = {d["key"]: d["translations"]["hi"] for d in await translation_repo.find_by_route("site1", "/h")}
+    assert (served["k0"]["text"], served["k0"]["provider"]) == ("memory", "TranslationMemory")
+    assert served["k1"]["text"] == "[hi] Text 1"
+    assert "Text 0" not in fake_provider.calls
+
+
+async def test_find_exact_matches_is_scoped_to_site_and_source_language(translation_repo):
+    for site, key, source_lang in (("site1", "en", "en"), ("site1", "fr", "fr"), ("other", "en", "en")):
+        await translation_repo.upsert_source(site, "/x", key, source_lang, "Chat")
+        await translation_repo.save_translation(site, "/x", key, "hi", f"{site}-{source_lang}", "P", auto_approved=True)
+
+    matches = await translation_repo.find_exact_matches("site1", [{"source_text": "Chat", "source_lang": "en"}], "hi", 200)
+
+    assert matches == {("en", "Chat"): "site1-en"}
+    assert await translation_repo.find_exact_matches("site1", [], "hi", 200) == {}
+
+
+async def test_find_exact_matches_queries_in_batches(translation_repo, monkeypatch):
+    docs = [{"source_text": f"Text {i}", "source_lang": "en"} for i in range(12)]
+    for i, doc in enumerate(docs):
+        await translation_repo.upsert_source("site1", "/x", f"k{i}", "en", doc["source_text"])
+        await translation_repo.save_translation("site1", "/x", f"k{i}", "hi", f"hi {i}", "P", auto_approved=True)
+    sizes = []
+    original = translation_repo._col.aggregate
+
+    async def counted(pipeline, *args, **kwargs):
+        sizes.append(len(pipeline[0]["$match"]["source_text"]["$in"]))
+        return await original(pipeline, *args, **kwargs)
+
+    monkeypatch.setattr(translation_repo._col, "aggregate", counted)
+
+    matches = await translation_repo.find_exact_matches("site1", docs, "hi", 5)
+
+    assert sizes == [5, 5, 2]
+    assert matches == {("en", f"Text {i}"): f"hi {i}" for i in range(12)}
