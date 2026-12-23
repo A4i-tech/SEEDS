@@ -47,7 +47,7 @@ export function ScanCrop({
         <img ref={image} src={src} alt={t('review.scanAlt', { page: pageNum })} />
       </ReactCrop>
       <Group gap="xs">
-        <Button variant="default" disabled={!drawn} onClick={() => setOpen(true)}>
+        <Button variant="default" disabled={!drawn || readText.isPending} onClick={() => setOpen(true)}>
           {t('review.blocks.addAsFigure')}
         </Button>
         <Button

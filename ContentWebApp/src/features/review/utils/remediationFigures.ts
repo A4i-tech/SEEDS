@@ -17,5 +17,3 @@ export function parseFigure(block: string): { imageName: string; figure: Figure 
   if (!match) return undefined;
   return { imageName: match[2], figure: { alt: match[3].replace(/\\(["\\])/g, '$1'), label: match[1] } };
 }
-
-export const placedFigures = (markdown: string) => new Set(markdown.split('\n').flatMap((line) => parseFigure(line)?.imageName ?? []));

@@ -20,12 +20,8 @@ vi.mock('@features/review/api/review', async (importOriginal) => ({
   getArtifactMarkdown: vi.fn(),
   getReviewJob: vi.fn(),
   getReviewSummary: vi.fn(),
-  getAltRecords: vi.fn().mockResolvedValue([{ id: 'f-1', page: 1, image_name: 'p-1.jpg', alt_text: 'A plant' }]),
   getRemediationImage: vi.fn().mockResolvedValue(new Blob()),
 }))
-
-URL.createObjectURL = vi.fn(() => 'blob:figure')
-URL.revokeObjectURL = vi.fn()
 
 const job = {
   job_id: 'job-1',
@@ -122,6 +118,8 @@ describe('ReviewRemediateScreen', () => {
   })
 
   it('puts a figure from the tray into the draft', async () => {
+    const figure = { id: 'f-1', page: 1, image_name: 'p-1.jpg', alt_text: 'A plant', status: 'described', needs_check: false }
+    vi.mocked(getReviewSummary).mockResolvedValue({ ...summary, diagrams: [figure] })
     renderWithProviders(<ReviewRemediateScreen />)
     fireEvent.click(await screen.findByRole('button', { name: 'Add to page' }))
     expect(await screen.findByLabelText('Alt text')).toBeTruthy()

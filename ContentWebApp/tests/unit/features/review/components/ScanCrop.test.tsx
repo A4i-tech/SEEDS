@@ -1,4 +1,5 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { useEffect, type ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { renderWithProviders } from '../../../test-utils/renderWithProviders'
@@ -16,26 +17,18 @@ vi.mock('@features/review/utils/cropImage', () => ({
   cropToJpeg: vi.fn(),
 }))
 
-vi.mock('react-image-crop', async () => {
-  const React = await import('react')
-  const MockCrop = ({ children, onChange }: { children: React.ReactNode; onChange: (crop: object) => void }) => {
-    React.useEffect(() => {
-      onChange({ x: 0, y: 0, width: 10, height: 10 })
-    }, [onChange])
-    return React.createElement('div', { 'data-testid': 'react-crop' }, children)
-  }
-  return { default: MockCrop }
-})
+vi.mock('react-image-crop', () => ({
+  default: function MockCrop({ children, onChange }: { children: ReactNode; onChange: (crop: object) => void }) {
+    useEffect(() => onChange({ x: 0, y: 0, width: 10, height: 10 }), [onChange])
+    return <div>{children}</div>
+  },
+}))
 
 describe('ScanCrop', () => {
   const onInsert = vi.fn()
 
   beforeEach(() => {
     vi.clearAllMocks()
-    Object.defineProperty(document, 'fonts', {
-      value: { addEventListener: vi.fn(), removeEventListener: vi.fn() },
-      configurable: true,
-    })
     vi.mocked(uploadFigure).mockResolvedValue('abc123_5_img.jpg')
     vi.mocked(readRegion).mockResolvedValue('# Read text')
     vi.mocked(cropToJpeg).mockResolvedValue(new Blob(['crop'], { type: 'image/jpeg' }))

@@ -1,29 +1,14 @@
 import { z } from 'zod';
 import { LONG_TIMEOUT_MS, apiClient } from '@shared/services/apiClient';
-import { text } from '@shared/utils/schema';
 import { remediationJobSchema } from '@features/jobs/types/job.types';
 import { contentUpdateSchema } from '@features/library/types/content.types';
 import type { ContentUpdate } from '@features/library/types/content.types';
 
-export async function getArtifactMarkdown(jobId: string, name: 'raw' | 'corrected' | 'alt'): Promise<string> {
+export async function getArtifactMarkdown(jobId: string, name: 'raw' | 'corrected'): Promise<string> {
   const { data } = await apiClient.get<string>(
     `/textbook-remediation/jobs/${encodeURIComponent(jobId)}/artifacts/${name}`,
   );
   return z.string().parse(data);
-}
-
-const altRecordSchema = z.object({
-  id: text,
-  page: z.number(),
-  image_name: text,
-  alt_text: text,
-});
-
-export type AltRecord = z.infer<typeof altRecordSchema>;
-
-export async function getAltRecords(jobId: string): Promise<AltRecord[]> {
-  const jsonl = await getArtifactMarkdown(jobId, 'alt');
-  return z.array(altRecordSchema).parse(jsonl.split('\n').filter(Boolean).map((line) => JSON.parse(line)));
 }
 
 export async function saveReviewDraft(jobId: string, draftMd: string): Promise<void> {
@@ -103,6 +88,8 @@ const diagramSchema = z.object({
   needs_check: z.boolean(),
 });
 
+export type Diagram = z.infer<typeof diagramSchema>;
+
 const reviewSummarySchema = z.object({
   job_id: z.string(),
   status: z.string(),
@@ -141,7 +128,6 @@ export const reviewKeys = {
   quiz: (id: string) => ['review', 'quiz', id] as const,
   queue: ['review', 'queue'] as const,
   image: (jobId: string, imageName: string) => ['review', jobId, 'image', imageName] as const,
-  alt: (jobId: string) => ['review', jobId, 'alt'] as const,
   sourcePage: (jobId: string, pageNum: number) => ['review', jobId, 'source-page', pageNum] as const,
   sourcePdf: (jobId: string) => ['review', jobId, 'source-pdf'] as const,
 };

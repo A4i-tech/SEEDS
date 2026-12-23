@@ -42,6 +42,8 @@ import { reviewScopeSchema } from '@features/localize/types/localize.types';
 import { canAccess } from './roleAccess';
 import { Shell } from './Shell';
 
+const ReviewRemediateScreen = lazyRouteComponent(() => import('@features/review/screens/ReviewRemediateScreen'), 'ReviewRemediateScreen');
+
 function requireAuth({ location }: { location: { href: string } }) {
   if (useAuthStore.getState().status !== 'authenticated') {
     throw redirect({ to: '/', search: { redirect: location.href } });
@@ -137,10 +139,7 @@ const routeTree = rootRoute.addChildren([
     protectedRoute('/review/audio/$id', ReviewAudioScreen),
     protectedRoute('/review/audio/$id/edit', ReviewAudioEditScreen),
     protectedRoute('/review/quiz/$id', ReviewQuizScreen),
-    protectedRoute(
-    '/review/remediate/$jobId',
-    lazyRouteComponent(() => import('@features/review/screens/ReviewRemediateScreen'), 'ReviewRemediateScreen'),
-  ),
+    protectedRoute('/review/remediate/$jobId', ReviewRemediateScreen),
     protectedRoute('/review/approved', ReviewApprovedScreen),
     protectedRoute('/account/profile', AccountProfileScreen),
     protectedRoute('/account/settings', AccountSettingsScreen),

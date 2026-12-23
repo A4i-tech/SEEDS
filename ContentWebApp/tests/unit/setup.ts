@@ -26,6 +26,12 @@ class ResizeObserverStub {
   disconnect() {}
 }
 window.ResizeObserver = ResizeObserverStub
+URL.createObjectURL = vi.fn(() => 'blob:test')
+URL.revokeObjectURL = vi.fn()
+Object.defineProperty(document, 'fonts', {
+  value: { addEventListener: vi.fn(), removeEventListener: vi.fn() },
+  configurable: true,
+})
 window.HTMLElement.prototype.scrollIntoView = vi.fn()
 
 window.__ENV__ = { REACT_APP_API_BASE_URL: 'http://localhost:4000' };

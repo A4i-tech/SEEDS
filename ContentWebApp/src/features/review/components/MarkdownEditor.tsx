@@ -5,7 +5,7 @@ import { editorViewCtx, parserCtx } from '@milkdown/kit/core';
 import { htmlSchema } from '@milkdown/kit/preset/commonmark';
 import { Plugin } from '@milkdown/kit/prose/state';
 import { $prose, $view } from '@milkdown/kit/utils';
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
+import { useEffect, useEffectEvent, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { PAGE_MARKER } from '../utils/remediationPages';
@@ -29,10 +29,7 @@ export function MarkdownEditor({
   const { t } = useTranslation();
   const root = useRef<HTMLDivElement>(null);
   const editor = useRef<Crepe>(null);
-  const change = useRef(onChange);
-  useLayoutEffect(() => {
-    change.current = onChange;
-  });
+  const change = useEffectEvent(onChange);
   const [figures, setFigures] = useState<FigurePortal[]>([]);
 
   useEffect(() => {
@@ -55,7 +52,7 @@ export function MarkdownEditor({
     const onEdit = $prose(() => new Plugin({
       view: () => ({
         update: (view, previous) => {
-          if (!view.state.doc.eq(previous.doc)) change.current(crepe.getMarkdown());
+          if (!view.state.doc.eq(previous.doc)) change(crepe.getMarkdown());
         },
       }),
     }));

@@ -3,9 +3,8 @@ import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toApiState } from '@shared/utils/apiState';
-import { useAltRecords } from '../hooks/useAltRecords';
 import { useObjectUrl } from '../hooks/useObjectUrl';
-import { getArtifactMarkdown, getSourcePage, getSourcePdf, reviewKeys } from '../api/review';
+import { getArtifactMarkdown, getSourcePage, getSourcePdf, reviewKeys, type Diagram } from '../api/review';
 import { figureMarkdown } from '../utils/remediationFigures';
 import { PAGE_MARKER, pageContent, splitIntoPages, toPlainText } from '../utils/remediationPages';
 import type { FrameSync } from '../hooks/useSyncedScroll';
@@ -51,25 +50,33 @@ function ScanPdf({ jobId, pageNum }: { jobId: string; pageNum: number }) {
   );
 }
 
-function OcrText({ jobId, pageIndex, onInsert }: { jobId: string; pageIndex: number; onInsert: (markdown: string) => void }) {
+function OcrText({
+  jobId,
+  pageNum,
+  figures,
+  onInsert,
+}: {
+  jobId: string;
+  pageNum: number;
+  figures: Diagram[];
+  onInsert: (markdown: string) => void;
+}) {
   const { t } = useTranslation();
   const raw = useQuery({ queryKey: reviewKeys.raw(jobId), queryFn: () => getArtifactMarkdown(jobId, 'raw') });
-  const figures = useAltRecords(jobId);
   const pages = useMemo(() => splitIntoPages(raw.data ?? ''), [raw.data]);
   const state = toApiState(raw);
   if (state.status === 'error') return <Alert>{state.error.message}</Alert>;
-  if (figures.isError) return <Alert>{figures.error.message}</Alert>;
   if (state.status === 'loading') return <Text c="dimmed">{t('common.loading')}</Text>;
-  const blocks = pageContent(pages, pageIndex).replace(PAGE_MARKER, '').trim().split(/\n{2,}/).filter(Boolean);
+  const blocks = pageContent(pages, pages.findIndex((page) => page.pageNum === pageNum)).replace(PAGE_MARKER, '').trim().split(/\n{2,}/).filter(Boolean);
   return (
     <Stack gap="xs">
       {blocks.map((block, index) => {
-        const record = figures.data.find((figure) => block.trim() === `<image id="${figure.id}"/>`);
-        const markdown = record ? figureMarkdown(record.image_name, { alt: record.alt_text, label: '' }) : block;
+        const figure = figures.find((diagram) => block.trim() === `<image id="${diagram.id}"/>`);
+        const markdown = figure ? figureMarkdown(figure.image_name, { alt: figure.alt_text, label: '' }) : block;
         return (
           <Group key={index} gap="xs" align="flex-start" wrap="nowrap">
-            {record ? (
-              <FigureImage jobId={jobId} imageName={record.image_name} alt={record.alt_text} />
+            {figure ? (
+              <FigureImage jobId={jobId} imageName={figure.image_name} alt={figure.alt_text} />
             ) : (
               <Text flex={1} style={{ whiteSpace: 'pre-wrap' }}>{toPlainText(block)}</Text>
             )}
@@ -85,15 +92,15 @@ function OcrText({ jobId, pageIndex, onInsert }: { jobId: string; pageIndex: num
 
 export function OriginalScan({
   jobId,
-  pageIndex,
   pageNum,
+  figures,
   hasPageImages,
   sync,
   onInsert,
 }: {
   jobId: string;
-  pageIndex: number;
   pageNum: number;
+  figures: Diagram[];
   hasPageImages: boolean;
   sync: FrameSync;
   onInsert: (markdown: string) => void;
@@ -116,7 +123,7 @@ export function OriginalScan({
         </Group>
       </Group>
       <ReviewFrame label={t('review.scanTitle')} sync={sync}>
-        {mode === 'ocr' && <OcrText jobId={jobId} pageIndex={pageIndex} onInsert={onInsert} />}
+        {mode === 'ocr' && <OcrText jobId={jobId} pageNum={pageNum} figures={figures} onInsert={onInsert} />}
         {mode !== 'ocr' && hasPageImages && (
           <ScanImage key={pageNum} jobId={jobId} pageNum={pageNum} cropping={mode === 'crop'} onInsert={onInsert} />
         )}

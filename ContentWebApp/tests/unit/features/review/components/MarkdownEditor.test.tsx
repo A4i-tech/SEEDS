@@ -11,9 +11,6 @@ vi.mock('@features/review/api/review', async (importOriginal) => ({
   getRemediationImage: vi.fn(),
 }))
 
-URL.createObjectURL = vi.fn(() => 'blob:figure')
-URL.revokeObjectURL = vi.fn()
-
 const SOURCE = [
   '<!-- page 2 -->',
   'snake_case 2 * 3 [1] fill ____ a<b R&D &amp; costs $5 and $10',
@@ -34,10 +31,6 @@ async function open(value: string) {
 
 describe('MarkdownEditor', () => {
   beforeEach(() => {
-    Object.defineProperty(document, 'fonts', {
-      value: { addEventListener: vi.fn(), removeEventListener: vi.fn() },
-      configurable: true,
-    })
     vi.mocked(getRemediationImage).mockResolvedValue(new Blob())
   })
 

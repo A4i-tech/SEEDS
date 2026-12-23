@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { figureMarkdown, parseFigure, placedFigures } from '@features/review/utils/remediationFigures'
+import { figureMarkdown, parseFigure } from '@features/review/utils/remediationFigures'
 
 describe('parseFigure', () => {
   it('reads the alt text of a figure without a label', () => {
@@ -47,13 +47,6 @@ describe('parseFigure', () => {
   ])('writes the figure %s back unchanged', (line) => {
     const parsed = parseFigure(line)
     expect(figureMarkdown(parsed!.imageName, parsed!.figure)).toBe(line)
-  })
-})
-
-describe('placedFigures', () => {
-  it('lists the image names of the figures on the page', () => {
-    const page = '<!-- page 2 -->\n\nIntro\n\n![](images/p-1.png){alt="A plant"}\n\nSee ![x](images/a.png) here\n\n![Fig. 2](images/p-2.png){alt="Other"}'
-    expect(placedFigures(page)).toEqual(new Set(['p-1.png', 'p-2.png']))
   })
 })
 

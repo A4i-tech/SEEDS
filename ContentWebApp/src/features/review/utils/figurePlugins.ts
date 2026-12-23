@@ -31,7 +31,7 @@ const figureRemark = $remark('figure', () => () => (tree, file) => {
   walk(tree as MdastNode);
 });
 
-export const figureSchema = $nodeSchema('figure', () => ({
+const figureSchema = $nodeSchema('figure', () => ({
   group: 'block',
   atom: true,
   attrs: { imageName: { default: '' }, alt: { default: '' }, label: { default: '' } },
@@ -61,7 +61,6 @@ export function figurePlugins(setFigures: Dispatch<SetStateAction<FigurePortal[]
     return {
       dom,
       update: (node) => {
-        if (node.type !== initial.type) return false;
         show(node);
         return true;
       },

@@ -104,8 +104,8 @@ export function ReviewRemediateScreen() {
             <Grid.Col span={{ base: 12, md: 6 }}>
               <OriginalScan
                 jobId={jobId}
-                pageIndex={pageIdx}
                 pageNum={pageNum}
+                figures={state.data.summary.diagrams}
                 hasPageImages={state.data.job.source_page_count > 0}
                 sync={scroll.frame(0)}
                 onInsert={insertIntoDraft}
@@ -139,7 +139,13 @@ export function ReviewRemediateScreen() {
                       ariaLabel={t('review.draft')}
                       onChange={(markdown) => setText(replacePage(current, pageIdx, markdown))}
                     />
-                    <FigureTray jobId={jobId} page={pageNum} markdown={content} onInsert={insertIntoDraft} />
+                    <FigureTray
+                      jobId={jobId}
+                      page={pageNum}
+                      markdown={content}
+                      figures={state.data.summary.diagrams}
+                      onInsert={insertIntoDraft}
+                    />
                   </Stack>
                 </ReviewFrame>
               </Stack>
