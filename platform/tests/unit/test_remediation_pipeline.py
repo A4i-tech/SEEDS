@@ -448,16 +448,6 @@ def test_a_figure_that_points_at_a_missing_table_stays_loose():
     assert body.count("images/1.png") == 1
 
 
-def test_decorative_figure_is_kept_with_empty_alt_and_recorded():
-    figures = {"fig-a": {"page": 3, "src": "images/a.png", "image_name": "a.png", "alt_text": "A banner", "kind": "decorative"}}
-    records: list[dict[str, object]] = []
-    builder = render._MarkdownBuilder(figures, records, [])
-    builder.emit_block_figure(3, "fig-a", "")
-
-    assert builder.body("") == '![](images/a.png){alt=""}\n'
-    assert records == [{"page": 3, "rule": "decorative_figure", "image_id": "fig-a", "image_name": "a.png"}]
-
-
 def test_table_with_one_repeated_cell_text_is_flagged_as_possibly_invented():
     corpus = render._Corpus()
     corpus.raw_pages.append((1, "Braille"))

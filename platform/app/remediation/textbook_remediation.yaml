@@ -465,11 +465,11 @@ steps:
 
   - agent: extract
     name: alt_text_rewrite
-    description: "Rewrite an alt text that names a colour or guesses so that it does neither"
+    description: "Rewrite an alt text that names a colour so that it names none"
     config:
-      foreach: '.items[] | select(.metadata.kind == "image" and ((.metadata.accessibility.flags // []) | any(.code == "alt_text_colour" or .code == "alt_text_guess")))'
+      foreach: '.items[] | select(.metadata.kind == "image" and ((.metadata.accessibility.flags // []) | any(.code == "alt_text_colour")))'
       input: "[.id]"
-      context: '"Alt text:\n" + .metadata.accessibility.alt_text + "\n\nWords to remove: " + (.metadata.accessibility.colour_words + .metadata.accessibility.guess_words | tojson)'
+      context: '"Alt text:\n" + .metadata.accessibility.alt_text + "\n\nWords to remove: " + (.metadata.accessibility.colour_words | tojson)'
       path: ".metadata.alt_text_check"
       on_error: '{alt_text: ""}'
       model: ${.config.verify_model}
@@ -481,8 +481,8 @@ steps:
         cannot use colour. Work from the alt text. Use the figure only to check a label or a
         position that you keep. Never add anything the alt text does not already say.
 
-        Rewrite it without those words, and without any other word for a colour, a shade or a
-        guess about how something looks. Keep every other fact and every printed label
+        Rewrite it without those words, and without any other word for a colour or a shade.
+        Keep every other fact, every number and every printed label
         exactly, and point at things by label, position, shape, pattern, count or order. When
         a colour is the only thing that tells two parts apart, say that the parts are
         different and keep their labels. Text inside quotation marks is printed in the figure:
@@ -494,15 +494,17 @@ steps:
           alt_text: {type: string}
         required: [alt_text]
       assertions:
-        - expr: 'def norm: " " + (gsub("\"[^\"]*\"|“[^”]*”"; "") | ascii_downcase | [splits("[^\\p{L}\\p{M}\\p{N}\u200c\u200d]+") | select(. != "")] | join(" ")) + " "; (.alt_text | norm) as $text | $text != "  " and all(($item.metadata.accessibility | .colour_words + .guess_words)[]; norm as $word | $text | contains($word) | not)'
+        - expr: 'def norm: " " + (gsub("\"[^\"]*\"|“[^”]*”"; "") | ascii_downcase | [splits("[^\\p{L}\\p{M}\\p{N}\u200c\u200d]+") | select(. != "")] | join(" ")) + " "; (.alt_text | norm) as $text | $text != "  " and all($item.metadata.accessibility.colour_words[]; norm as $word | $text | contains($word) | not)'
           feedback: "alt_text is empty or still holds one of the words to remove. Rewrite it without them."
+        - expr: 'def kept: [scan("\"[^\"]*\"|“[^”]*”|\\p{N}+(?:[.,]\\p{N}+)*")] | sort; (.alt_text | kept) == ($item.metadata.accessibility.alt_text | kept)'
+          feedback: "alt_text must hold the same numbers and the same quoted labels as the original."
 
   - agent: transform
     name: use_rewritten_alt_text
     description: "Use the rewritten alt text"
     config:
       update: [items]
-      value: '.items |= map(if .metadata.alt_text_check != null then .metadata.alt_text_check.alt_text as $new | (if $new != "" then .metadata.accessibility |= (.alt_text = $new | .flags |= map(select(.code != "alt_text_colour" and .code != "alt_text_guess"))) else . end) | del(.metadata.alt_text_check) else . end)'
+      value: '.items |= map(if .metadata.alt_text_check != null then .metadata.alt_text_check.alt_text as $new | (if $new != "" then .metadata.accessibility |= (.alt_text = $new | .flags |= map(select(.code != "alt_text_colour"))) else . end) | del(.metadata.alt_text_check) else . end)'
 
   - agent: aggregate_review_feedback
     name: review_feedback
