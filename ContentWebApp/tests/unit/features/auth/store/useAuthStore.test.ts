@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { login, logout, refresh } from '@features/auth/api/login';
 import { useAuthStore } from '@features/auth/store/useAuthStore';
 import { authHeaders } from '@shared/services/apiClient';
+import { loadResumePage, saveResumePage } from '@shared/services/resumePages';
 import { makeToken } from '../../../test-utils/makeToken';
 
 vi.mock('@mantine/notifications', () => ({ notifications: { show: vi.fn() } }));
@@ -43,6 +44,13 @@ describe('useAuthStore', () => {
       await useAuthStore.getState().hydrate();
       expect(useAuthStore.getState()).toMatchObject({ status: 'unauthenticated', token: '' });
     });
+
+    it('keeps the saved remediation pages when refresh fails', async () => {
+      saveResumePage('a', 2);
+      vi.mocked(refresh).mockRejectedValue(new Error('Unauthorized'));
+      await useAuthStore.getState().hydrate();
+      expect(loadResumePage('a')).toBe(2);
+    });
   });
 
   describe('login / logout', () => {
@@ -73,13 +81,26 @@ describe('useAuthStore', () => {
       expect(authHeaders()).toEqual({});
     });
 
+    it('logout forgets the saved remediation pages', async () => {
+      vi.mocked(login).mockResolvedValue(makeToken({ role: 'tenant', exp: FUTURE }));
+      await useAuthStore.getState().login('id', 'pw');
+      saveResumePage('a', 1);
+      saveResumePage('b', 2);
+      vi.mocked(logout).mockResolvedValue();
+      await useAuthStore.getState().logout();
+      expect(loadResumePage('a')).toBe(0);
+      expect(loadResumePage('b')).toBe(0);
+    });
+
     it('logout fails closed when revoke fails', async () => {
       const token = makeToken({ role: 'tenant', exp: FUTURE });
       vi.mocked(login).mockResolvedValue(token);
       await useAuthStore.getState().login('id', 'pw');
+      saveResumePage('a', 1);
       vi.mocked(logout).mockRejectedValue(new Error('offline'));
       await expect(useAuthStore.getState().logout()).resolves.toBe(false);
       expect(useAuthStore.getState()).toMatchObject({ status: 'authenticated', token });
+      expect(loadResumePage('a')).toBe(1);
     });
 
     it('shares one in-flight refresh', async () => {

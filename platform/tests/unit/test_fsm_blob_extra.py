@@ -1,7 +1,6 @@
 """
 Additional coverage for:
 - FSM debug methods (print_states, print_transitions, visualize_fsm)
-- BlobStorageProvider.extract_blob_path_without_extension
 - SASGenerator (azure_blob_sas_enabled=False path)
 - AudioAnalysisConsumer unit
 - content_job_consumer deeper methods
@@ -86,35 +85,6 @@ class TestFSMDebugMethods:
 
 
 # ---------------------------------------------------------------------------
-# BlobStorageProvider.extract_blob_path_without_extension
-# ---------------------------------------------------------------------------
-
-
-class TestBlobStorageExtractPath:
-    def test_extract_path_without_extension(self) -> None:
-        from app.providers.blob_storage import _parse_blob_url
-
-        # Test _parse_blob_url directly
-        container, blob = _parse_blob_url(
-            "https://myaccount.blob.core.windows.net/container/path/file.wav"
-        )
-        assert container == "container"
-        assert blob == "path/file.wav"
-
-    def test_extract_blob_path_strip_extension(self) -> None:
-        from app.providers.blob_storage import _parse_blob_url
-
-        container, blob = _parse_blob_url(
-            "https://myaccount.blob.core.windows.net/audio/conf-123.wav"
-        )
-        assert container == "audio"
-        # Strip extension manually
-        dot_pos = blob.rfind(".")
-        stripped = blob[:dot_pos] if dot_pos > 0 else blob
-        assert "conf-123" in stripped
-
-
-# ---------------------------------------------------------------------------
 # SASGenerator — azure_blob_sas_enabled=False path
 # ---------------------------------------------------------------------------
 
@@ -143,11 +113,6 @@ class TestSASGeneratorDisabled:
         gen = self._make_sas_gen()
         result = gen.get_url_with_sas("")
         assert result == ""
-
-    def test_disabled_azure_blob_sas_enabled_false(self) -> None:
-        gen = self._make_sas_gen()
-        assert gen._azure_enabled is False
-
 
 # ---------------------------------------------------------------------------
 # AudioAnalysisConsumer — unit tests

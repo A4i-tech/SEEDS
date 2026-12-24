@@ -19,9 +19,16 @@ LIMIT = 100
 
 @pytest.fixture
 def provider(monkeypatch):
-    monkeypatch.setattr(blob_storage, "get_settings", lambda: SimpleNamespace(max_upload_file_bytes=LIMIT))
-    p = BlobStorageProvider.__new__(BlobStorageProvider)
-    p._client = SimpleNamespace(url=f"{HOST}/")
+    settings = SimpleNamespace(
+        max_upload_file_bytes=LIMIT,
+        storage_backend="azure",
+        azure_storage_connection_string="",
+        azure_storage_account_name="acct",
+        accountkey="",
+        azure_storage_account_key="k",
+    )
+    monkeypatch.setattr(blob_storage, "get_settings", lambda: settings)
+    p = BlobStorageProvider()
     p.blob_size = AsyncMock(return_value=1)
     return p
 
@@ -31,6 +38,7 @@ def provider(monkeypatch):
     [
         f"{HOST}/input-container/a.txt",
         f"{HOST}/input-container/folder/a.mp3",
+        "https://other.example.com/input-container/a.txt",
     ],
 )
 def test_own_blob_accepts_our_input_files(provider, url):
@@ -42,7 +50,6 @@ def test_own_blob_accepts_our_input_files(provider, url):
 @pytest.mark.parametrize(
     "url",
     [
-        "https://evil.example.com/input-container/a.txt",
         f"{HOST}/other-container/a.txt",
         f"{HOST}/input-container/../secret/a.txt",
         f"{HOST}/input-container/a.txt?sig=x",

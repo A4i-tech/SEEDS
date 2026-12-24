@@ -44,7 +44,6 @@ from pydantic import TypeAdapter  # noqa: E402
 
 from app.remediation import (  # noqa: E402, F401
     detach_content,
-    safe_extract,
 )
 from app.remediation.tracing import setup_tracing  # noqa: E402
 
@@ -83,9 +82,15 @@ async def run_pipeline(
     root = IngestionContext(
         resource=TypeAdapter(Resource).validate_python(str(resource)),
         store=NullMetadataStore(),
-        metadata={"workspace": str(workspace), "trace_session": job_id},
+        metadata={
+            "workspace": str(workspace),
+            "trace_session": job_id,
+            "trace_name": pipeline_path.stem,
+            "trace_ocr_output": get_settings().langfuse_record_content,
+        },
     )
     [ctx] = [child async for child in runner.flatten(root)]
+    runner.step_names = runner.step_descriptions
     last_step: str | None = None
 
     async def _forward_progress() -> None:

@@ -4,8 +4,10 @@ Extra coverage for audio_capture.py service.
 
 from __future__ import annotations
 
+import os
 import tempfile
-from unittest.mock import MagicMock
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -220,3 +222,48 @@ class TestAudioCaptureFlushUpload:
         result = await service.flush_and_upload()
         # No upload configured — returns None
         assert result is None
+
+
+class TestAudioCaptureProviderUpload:
+    def _service(self, tmp_path):
+        from app.services.audio.audio_capture import AudioCaptureService
+
+        mock_settings = MagicMock()
+        mock_settings.audio_capture_enabled = True
+        mock_settings.audio_capture_upload_to_azure = True
+        mock_settings.audio_capture_container = "recordings"
+        mock_settings.audio_capture_delete_local_after_upload = True
+        mock_settings.audio_capture_dir = str(tmp_path)
+
+        service = AudioCaptureService(conference_id="conf_upload", settings=mock_settings)
+        service.upload_max_retries = 1
+        service.write_chunk(b"\x00" * 200)
+        return service
+
+    @pytest.mark.asyncio
+    async def test_finalize_uploads_wav_through_the_provider(self, tmp_path) -> None:
+        service = self._service(tmp_path)
+        path = service.file_path
+        upload = AsyncMock(return_value="https://store/recordings/x.wav")
+        provider = MagicMock(upload_file=upload)
+
+        with patch("app.services.audio.audio_capture.get_blob_storage_provider", return_value=provider):
+            url = await service.finalize()
+
+        assert url == "https://store/recordings/x.wav"
+        container, blob_name, data, content_type = upload.await_args.args
+        assert (container, content_type) == ("recordings", "audio/wav")
+        assert data == Path(path)
+        assert blob_name.endswith(".wav")
+        assert not os.path.exists(path)
+
+    @pytest.mark.asyncio
+    async def test_failed_upload_keeps_the_local_file(self, tmp_path) -> None:
+        service = self._service(tmp_path)
+        provider = MagicMock(upload_file=AsyncMock(side_effect=RuntimeError("store down")))
+
+        with patch("app.services.audio.audio_capture.get_blob_storage_provider", return_value=provider):
+            url = await service.finalize()
+
+        assert url is None
+        assert os.path.exists(service.file_path)

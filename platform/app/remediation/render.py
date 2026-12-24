@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import functools
 import hashlib
-import html
 import io
 import json
 import logging
@@ -16,6 +15,10 @@ from pathlib import Path
 
 import pypandoc
 import pypdf
+from docx import Document
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.oxml import parse_xml
+from docx.oxml.ns import nsdecls, qn
 from PIL import Image
 
 from app.models.remediation_job import ArtifactName, artifact_filename
@@ -25,22 +28,16 @@ logger = logging.getLogger(__name__)
 
 
 def md_table(header: list[str], rows: list[list[str]]) -> str:
-    if not any(str(cell or "").strip() for cell in header):
-        return html_table([], rows)
+    width = max([len(header), *(len(row) for row in rows)])
+    header = list(header) + [""] * (width - len(header))
     lines = [
         "| " + " | ".join(str(c).replace("|", "\\|") for c in header) + " |",
         "| " + " | ".join("---" for _ in header) + " |",
     ]
     for row in rows:
-        padded = list(row) + [""] * (len(header) - len(row))
-        lines.append("| " + " | ".join(str(c).replace("|", "\\|") for c in padded[: len(header)]) + " |")
+        padded = list(row) + [""] * (width - len(row))
+        lines.append("| " + " | ".join(str(c).replace("|", "\\|") for c in padded) + " |")
     return "\n".join(lines)
-
-
-def html_table(header: list[str], rows: list[list[str]]) -> str:
-    head = f"<thead><tr>{''.join(f'<th>{html.escape(str(c))}</th>' for c in header)}</tr></thead>" if header else ""
-    body = "".join("<tr>" + "".join(f"<td>{html.escape(str(c))}</td>" for c in row) + "</tr>" for row in rows)
-    return f'<table border="1">{head}<tbody>{body}</tbody></table>'
 
 
 def _sniff_image_ext(raw: bytes) -> str | None:
@@ -88,6 +85,14 @@ def _math_to_text(match: re.Match[str]) -> str:
     return match.group(2) or " ".join(_TAG_RE.sub(" ", match.group(1)).split())
 
 
+_UNLABELLED_FIGURE_RE = re.compile(r'^!\[\]\(([^)\s]+)\)\{alt="((?:[^"\\]|\\.)*)"\}$', re.MULTILINE)
+
+
+def _alt_only_figure(match: re.Match) -> str:
+    alt = re.sub(r'\\(["\\])', r"\1", match.group(2))
+    return f"![{alt}]({match.group(1)})"
+
+
 def markdown_to_format(
     text: str,
     to: str,
@@ -95,7 +100,7 @@ def markdown_to_format(
     resource_root: Path | None = None,
     reference_docx: Path | None = None,
 ) -> None:
-    text = _HTML_COMMENT_RE.sub("", _MATHML_RE.sub(_math_to_text, text))
+    text = _UNLABELLED_FIGURE_RE.sub(_alt_only_figure, _HTML_COMMENT_RE.sub("", _MATHML_RE.sub(_math_to_text, text)))
     extra_args = ["--standalone"]
 
     if resource_root is not None:
@@ -111,6 +116,34 @@ def markdown_to_format(
         outputfile=str(out_path),
         extra_args=extra_args,
     )
+
+
+_PAGE_FIELD = f'<w:fldSimple {nsdecls("w")} w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple>'
+
+
+def add_page_numbers(docx_path: Path) -> None:
+    document = Document(str(docx_path))
+    if not document.sections:
+        raise RuntimeError(f"{docx_path.name} has no section properties to hold a page number footer")
+    footer = document.sections[0].footer.paragraphs[0]
+    footer.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    footer._p.append(parse_xml(_PAGE_FIELD))
+    document.save(str(docx_path))
+
+
+_BLANK_MATH_RUN = f'<m:r {nsdecls("m")}><m:t xml:space="preserve"> </m:t></m:r>'
+
+
+def fix_word_equations(docx_path: Path) -> None:
+    document = Document(str(docx_path))
+    body = document.element.body
+    for mark in body.xpath('.//m:r[not(m:rPr)][m:t="&"]'):
+        mark.getparent().remove(mark)
+    for row in body.xpath(".//m:oMath | .//m:e"):
+        first = next((child for child in row if not child.tag.endswith("Pr")), None)
+        if first is not None and first.tag == qn("m:r") and "".join(first.itertext()).startswith("="):
+            first.addprevious(parse_xml(_BLANK_MATH_RUN))
+    document.save(str(docx_path))
 
 
 _UNSAFE_LATEX_RE = re.compile(r"\\(input|include|write18)\b[^\n]*")
@@ -190,6 +223,8 @@ def compile_docx_tex_pdf(
 ) -> Path | None:
     try:
         markdown_to_format(text, "docx", docx_path, resource_root=resource_root)
+        add_page_numbers(docx_path)
+        fix_word_equations(docx_path)
     except Exception as exc:
         if not catch_errors:
             raise
@@ -268,9 +303,7 @@ def _collect_image(
         "image_name": fname,
         "src": f"images/{fname}",
         "page": page_num,
-        "kind": access.get("kind", "figure"),
         "alt_text": _strip_garbled(str(access.get("alt_text", "")), corpus.unresolved_records, page_num, item_id),
-        "long_description": _strip_garbled(str(access.get("long_description", "")), corpus.unresolved_records, page_num, item_id),
         "observed_result": _strip_garbled(str(access.get("observed_result", "")), corpus.unresolved_records, page_num, item_id),
         "visible_labels": labels,
         "confidence": access.get("confidence", 1.0),
@@ -284,7 +317,6 @@ def _collect_image(
             "page": page_num,
             "image_name": fname,
             "alt_text": fig_data["alt_text"],
-            "long_description": fig_data["long_description"],
             "observed_result": fig_data["observed_result"],
             "status": "described" if not fig_data["review_needed"] else "needs_check",
         }
@@ -312,6 +344,11 @@ def _collect_page(
     rem = meta.get("remediation")
     if rem:
         corpus.pages.append((page_num, rem))
+
+    for dropped in meta.get("dropped_figures") or []:
+        corpus.unresolved_records.append(
+            {"id": dropped["id"], "page": page_num, "type": "dropped_figure", "text": "", "reason": dropped["reason"], "needs_check": False}
+        )
 
     ver = meta.get("verified") or {}
     for corr in ver.get("corrections") or []:
@@ -345,26 +382,20 @@ class _MarkdownBuilder:
         self._used_figures: set[str] = set()
         self._blocks: list[str] = []
 
-    def emit_figure(self, figure_id: str) -> None:
+    def figure_markdown(self, figure_id: str, label: str) -> str:
         fig = self._figures.get(figure_id)
-        if not fig or figure_id in self._used_figures or fig.get("kind") == "decorative":
-            return
+        if not fig or figure_id in self._used_figures:
+            return ""
         self._used_figures.add(figure_id)
-        alt = str(fig.get("alt_text") or "").strip()
-        long_desc = str(fig.get("long_description") or "").strip().replace("\n", " ").replace('"', "'")
-        title = f' "{long_desc}"' if long_desc else ""
-        self._blocks.append(f"![{alt}]({fig['src']}{title})")
+        alt = " ".join(str(fig["alt_text"]).split())
+        caption = " ".join(label.split())
+        quoted = alt.replace("\\", "\\\\").replace('"', '\\"')
+        return f'![{caption}]({fig["src"]}){{alt="{quoted}"}}'
 
-    def emit_block_figure(self, page_num: int, image_id: str) -> None:
+    def emit_block_figure(self, page_num: int, image_id: str, label: str) -> None:
         figure_id = "".join(image_id.split())
         if figure_id not in self._figures or figure_id in self._used_figures:
-            figure_id = next(
-                (
-                    fid for fid, fig in self._figures.items()
-                    if fig["page"] == page_num and fid not in self._used_figures and fig.get("kind") != "decorative"
-                ),
-                "",
-            )
+            figure_id = ""
         if not figure_id:
             self._unresolved_records.append({
                 "page": page_num,
@@ -373,7 +404,10 @@ class _MarkdownBuilder:
                 "reason": "The page text refers to a figure that was not extracted from the PDF. Check the page image.",
                 "needs_check": True,
             })
-        self.emit_figure(figure_id)
+        if markdown := self.figure_markdown(figure_id, label):
+            self._blocks.append(markdown)
+        elif label:
+            self.append(label)
 
     def start_page(self, page_num: int) -> None:
         self._blocks.append(f"<!-- page {page_num} -->")
@@ -383,6 +417,9 @@ class _MarkdownBuilder:
 
     def add_removed_artifact(self, page_num: int, artifact: dict[str, object]) -> None:
         self._remediation_records.append({"page": page_num, "rule": "removed_artifact", **artifact})
+
+    def add_unresolved(self, record: dict[str, object]) -> None:
+        self._unresolved_records.append(record)
 
     def add_remediation_record(self, record: dict[str, object]) -> None:
         self._remediation_records.append(record)
@@ -400,6 +437,8 @@ class _MarkdownBuilder:
                     "needs_check": True,
                 }
             )
+        if block.get("in_table_cell"):
+            return
         renderer = BLOCK_RENDERERS.get(str(block.get("type") or ""))
         if renderer is not None:
             renderer(self, page_num, block, b_text)
@@ -408,13 +447,13 @@ class _MarkdownBuilder:
 
     def emit_page_figures(self, page_num: int) -> None:
         for figure_id, fig in self._figures.items():
-            if fig["page"] == page_num and figure_id not in self._used_figures and fig.get("kind") != "decorative":
-                self.emit_figure(figure_id)
+            if fig["page"] == page_num and figure_id not in self._used_figures and (markdown := self.figure_markdown(figure_id, "")):
+                self._blocks.append(markdown)
 
     def emit_remaining_figures(self) -> None:
         for figure_id in self._figures:
-            if figure_id not in self._used_figures:
-                self.emit_figure(figure_id)
+            if figure_id not in self._used_figures and (markdown := self.figure_markdown(figure_id, "")):
+                self._blocks.append(markdown)
 
     def body(self, fallback: str) -> str:
         return "\n\n".join(self._blocks) + "\n" if self._blocks else fallback + "\n"
@@ -426,6 +465,14 @@ def _render_heading(builder: _MarkdownBuilder, page_num: int, block: dict[str, o
         builder.append("#" * level + " " + b_text)
 
 
+_LIST_MARKER_LOOKALIKE = re.compile(r"^(\(?)(\d+|[A-Za-z]|[ivxlcdm]+|[IVXLCDM]+)([.)])(?=\s)")
+
+
+def _escape_marker(match: re.Match[str]) -> str:
+    opening, label, closing = match.groups()
+    return f"\\({label}{closing}" if opening else f"{label}\\{closing}"
+
+
 def _render_list(builder: _MarkdownBuilder, page_num: int, block: dict[str, object], b_text: str) -> None:
     items = block.get("items") or []
     if items:
@@ -434,16 +481,46 @@ def _render_list(builder: _MarkdownBuilder, page_num: int, block: dict[str, obje
         if b_text and not repeats_items:
             builder.append(b_text)
 
-        builder.append("\n".join(f"- {str(i)}" for i in items))
+        markers = block.get("markers") or ["-"] * len(items)
+        depths = block.get("depths") or [0] * len(items)
+        lines = [
+            f"{'    ' * depth}{marker or '-'} {_LIST_MARKER_LOOKALIKE.sub(_escape_marker, item)}"
+            for item, marker, depth in zip(items, markers, depths, strict=True)
+        ]
+        builder.append("\n\n".join(lines))
     elif b_text:
         builder.append(b_text)
+
+
+def _attach_cell_figures(blocks: list[dict[str, object]]) -> None:
+    tables = {str(block.get("id")): block for block in blocks if block.get("type") == "table"}
+    for block in blocks:
+        table = tables.get(str(block.get("table_of") or ""))
+        if table is not None:
+            table.setdefault("cell_figures", []).append(block)
+            block["in_table_cell"] = True
 
 
 def _render_table(builder: _MarkdownBuilder, page_num: int, block: dict[str, object], b_text: str) -> None:
     header = [str(c) for c in (block.get("header") or [])]
     rows = [[str(c) for c in row] for row in (block.get("rows") or [])]
+    grid = ([header] if header else []) + rows
+    for figure in block.get("cell_figures") or []:
+        row, column = int(figure["row"]), int(figure["col"])
+        if row >= len(grid):
+            continue
+        grid[row].extend([""] * (column + 1 - len(grid[row])))
+        content = builder.figure_markdown("".join(str(figure["image_id"]).split()), "") if figure.get("image_id") else " ".join(str(figure.get("text") or "").split())
+        grid[row][column] = f"{grid[row][column]} {content}".strip()
+    if header:
+        header, rows = grid[0], grid[1:]
+    else:
+        rows = grid
     builder.add_remediation_record({"page": page_num, "rule": "table_summary", "rows": len(rows)})
-    if rows:
+    cells = [cell.strip() for row in rows for cell in row if cell.strip()]
+    if cells and (max(cells.count(cell) for cell in set(cells)) * 2 > len(cells) and len(cells) > 3 or any(set(cell) <= set("-•○●| ") for cell in cells)):
+        builder.add_unresolved({"page": page_num, "type": "table", "text": cells[0][:80], "reason": "Most cells hold the same text or a placeholder, so the table may be invented. Check the page image.", "needs_check": True})
+    if header or rows:
         builder.append(md_table(header, rows))
     else:
         builder.append("> Table structure found, cells unreadable. Needs manual entry.")
@@ -461,9 +538,7 @@ def _render_math(builder: _MarkdownBuilder, page_num: int, block: dict[str, obje
 
 
 def _render_figure(builder: _MarkdownBuilder, page_num: int, block: dict[str, object], b_text: str) -> None:
-    builder.emit_block_figure(page_num, str(block.get("image_id") or ""))
-    if b_text:
-        builder.append(b_text)
+    builder.emit_block_figure(page_num, str(block.get("image_id") or ""), b_text)
 
 
 BLOCK_RENDERERS: dict[str, Callable[[_MarkdownBuilder, int, dict[str, object], str], None]] = {
@@ -496,7 +571,8 @@ def _build_remediated_body(corpus: _Corpus, remediation_records: list[dict[str, 
                 })
             blocks = [b for b in blocks if b.get("type") == "figure"]
         else:
-            corpus.unresolved_records.extend(compare_pages(raw_by_page[page_num], blocks, page_num))
+            corpus.unresolved_records.extend(compare_pages(raw_by_page[page_num], blocks, page_num, rem.get("removed_artifacts", [])))
+        _attach_cell_figures(blocks)
         for block in blocks:
             builder.render_block(page_num, block)
         builder.emit_page_figures(page_num)

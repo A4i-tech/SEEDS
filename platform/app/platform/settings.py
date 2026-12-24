@@ -70,6 +70,13 @@ class Settings(BaseSettings):
     tts_model: str = ""
     tts_voice: str = ""
 
+    storage_backend: Literal["azure", "s3"] = "azure"
+    s3_endpoint_url: str = ""
+    s3_public_endpoint_url: str = ""
+    s3_access_key_id: str = Field(default="", repr=False)
+    s3_secret_access_key: str = Field(default="", repr=False)
+    s3_region: str = "us-east-1"
+    s3_bucket_name: str = ""
     azure_blob_sas_enabled: bool = True
     azure_storage_account_name: str = ""
     azure_storage_account_key: str = Field(default="", repr=False)
@@ -104,6 +111,8 @@ class Settings(BaseSettings):
 
     redis_url: str = Field(default="", repr=False)
     redis_conference_ttl_seconds: int = 7200
+    translation_cache_ttl_seconds: int = Field(default=172800, ge=1)
+    translation_memory_batch_size: int = Field(default=200, ge=1)
 
     openai_api_key: str = Field(default="", repr=False)
     openai_org_id: str = ""
@@ -123,7 +132,7 @@ class Settings(BaseSettings):
     langfuse_public_key: str = Field(default="", repr=False)
     langfuse_secret_key: str = Field(default="", repr=False)
     langfuse_host: str = ""
-    langfuse_record_content: bool = False
+    langfuse_record_content: bool = True
 
     translation_provider: str = "openai"
     translation_base_url: str = ""
@@ -193,6 +202,43 @@ class Settings(BaseSettings):
     subodha_collection_name: str = "subodhaCourses"
     subodha_jobs_collection_name: str = "subodhaSyncJobs"
     subodha_asset_container: str = "subodha"
+
+    @field_validator("storage_backend", mode="before")
+    @classmethod
+    def _check_storage_backend(cls, v: object) -> object:
+        if v not in ("azure", "s3"):
+            raise ValueError(f"STORAGE_BACKEND={v!r} is not supported. Set STORAGE_BACKEND to 'azure' or 's3'.")
+        return v
+
+    @model_validator(mode="after")
+    def _check_storage_config(self) -> Settings:
+        if self.storage_backend == "s3":
+            fields = (
+                ("S3_ENDPOINT_URL", self.s3_endpoint_url),
+                ("S3_ACCESS_KEY_ID", self.s3_access_key_id),
+                ("S3_SECRET_ACCESS_KEY", self.s3_secret_access_key),
+                ("S3_BUCKET_NAME", self.s3_bucket_name),
+            )
+            missing = [n for n, val in fields if not val]
+            if missing:
+                raise ValueError(
+                    f"STORAGE_BACKEND=s3 requires {', '.join(missing)}. "
+                    "Set them, or set STORAGE_BACKEND=azure."
+                )
+            self.s3_public_endpoint_url = self.s3_public_endpoint_url or self.s3_endpoint_url
+        else:
+            conn = self.azure_storage_connection_string
+            keys = {part.split("=", 1)[0] for part in conn.split(";") if part}
+            if not ({"AccountName", "AccountKey"} <= keys if conn else self.azure_storage_account_name):
+                raise ValueError(
+                    "STORAGE_BACKEND=azure requires AZURE_STORAGE_CONNECTION_STRING with AccountName and AccountKey, "
+                    "or AZURE_STORAGE_ACCOUNT_NAME. Set one of them, or set STORAGE_BACKEND=s3."
+                )
+        return self
+
+    @property
+    def blob_container(self) -> str:
+        return self.s3_bucket_name if self.storage_backend == "s3" else self.azure_storage_container
 
     @field_validator("tts_provider", mode="before")
     @classmethod
@@ -266,6 +312,12 @@ class Settings(BaseSettings):
             raise ValueError(
                 "NATS_STREAM is empty. Set it to a stream name when QUEUE_PROVIDER is 'nats'."
             )
+        return self
+
+    @model_validator(mode="after")
+    def _check_redis_settings(self) -> Settings:
+        if not self.redis_url.strip():
+            raise ValueError("REDIS_URL is empty. Set it to a Redis server URL.")
         return self
 
     @model_validator(mode="after")

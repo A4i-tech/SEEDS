@@ -13,6 +13,7 @@ import {
   saveReviewDraft,
 } from '../api/review';
 import { jobKeys } from '@features/jobs/types/job.types';
+import { clearResumePage } from '@shared/services/resumePages';
 import { notifyApiError } from '@shared/utils/notifyApiError';
 
 export function useReviewRemediate(jobId: string) {
@@ -22,7 +23,7 @@ export function useReviewRemediate(jobId: string) {
   const status = useAuthStore((s) => s.status);
   const enabled = status === 'authenticated' && jobId !== '';
 
-  const job = useQuery({ queryKey: reviewKeys.detail(jobId), queryFn: () => getReviewJob(jobId), enabled });
+  const job = useQuery({ queryKey: reviewKeys.detail(jobId), queryFn: () => getReviewJob(jobId), enabled, gcTime: 0 });
   const summary = useQuery({
     queryKey: reviewKeys.summary(jobId),
     queryFn: () => getReviewSummary(jobId),
@@ -32,6 +33,7 @@ export function useReviewRemediate(jobId: string) {
     queryKey: reviewKeys.corrected(jobId),
     queryFn: () => getArtifactMarkdown(jobId, 'corrected'),
     enabled,
+    gcTime: 0,
   });
 
   const save = useMutation({
@@ -50,6 +52,7 @@ export function useReviewRemediate(jobId: string) {
     },
     onSuccess: () => {
       notifications.show({ message: t('review.approved') });
+      clearResumePage(jobId);
       void queryClient.invalidateQueries({ queryKey: jobKeys.all });
       void queryClient.invalidateQueries({ queryKey: reviewKeys.queue });
       void navigate({ to: `/review/approved`, state: { title: job.data?.source_name ?? jobId } });

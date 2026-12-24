@@ -72,8 +72,9 @@ class SchoolService:
 
         Raises ConflictError if email already taken.
         """
-        if await self._user_repo.find_by_email_and_role(email, UserRole.SCHOOL_ADMIN.value) is not None:
-            raise ConflictError(f"School with email {email}")
+        existing = await self._user_repo.find_by_email(email)
+        if existing:
+            raise ConflictError(f"User with email {email} already exists as {existing.role.value}")
 
         hashed = await hash_password(plain_password)
 
@@ -81,7 +82,7 @@ class SchoolService:
             UserCreate(
                 role=UserRole.SCHOOL_ADMIN,
                 name=name.strip(),
-                email=email.strip(),
+                email=email,
                 hashed_password=hashed,
                 tenant_id=tenant_id,
                 is_active=True,
@@ -103,7 +104,12 @@ class SchoolService:
         if body.name:
             updates["name"] = body.name.strip()
         if body.email:
-            updates["email"] = body.email.strip()
+            updates["email"] = body.email
+            existing = await self._user_repo.find_by_email(updates["email"])
+            if existing and existing.id != school_id:
+                raise ConflictError(
+                    f"User with email {updates['email']} already exists as {existing.role.value}"
+                )
         if body.password:
             updates["hashed_password"] = await hash_password(body.password)
 

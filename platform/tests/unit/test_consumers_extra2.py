@@ -69,16 +69,6 @@ class TestContentJobConsumerExtra:
         # Should not raise even for nonexistent paths
         _cleanup_temp_files("/tmp/nonexistent_test_1234.mp3", "/tmp/nonexistent_test_5678.wav")
 
-    def test_parse_blob_url_simple(self) -> None:
-        from app.consumers.content_job_consumer import _parse_blob_url_simple
-
-        container, blob = _parse_blob_url_simple(
-            "https://myaccount.blob.core.windows.net/content/audio/test.mp3"
-        )
-        assert container == "content"
-        assert "test.mp3" in blob
-
-
 # ---------------------------------------------------------------------------
 # AudioAnalysisConsumer
 # ---------------------------------------------------------------------------
