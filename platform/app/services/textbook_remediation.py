@@ -316,7 +316,8 @@ class TextbookRemediationService:
         if updated is None:
             raise NotFoundError("Remediation job", job.job_id)
 
-        return self.serialize_job(updated)
+        await self.build_documents(job, draft_md)
+        return await self.get(user, job_id)
 
     async def fetch_images(self, job: RemediationJob, markdown: str, out_dir: Path) -> str:
         container = get_settings().blob_container
@@ -335,6 +336,35 @@ class TextbookRemediationService:
         # One folder per job, so figures of two chapters can never share a file name.
         return _IMAGE_REF.sub(lambda m: f"](images/{job.job_id}/{Path(m.group(1)).name}", markdown)
 
+    async def build_documents(self, job: RemediationJob, markdown: str) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_dir = Path(tmpdir)
+            try:
+                markdown = await self.fetch_images(job, markdown, out_dir)
+                out_docx, out_tex, out_pdf = await asyncio.to_thread(self.compile_verified, markdown, out_dir)
+            except Exception as exc:
+                logger.error("Could not compile artifacts for job %s: %s", job.job_id, exc)
+                raise ValidationError(f"Could not build the document: {exc}") from exc
+
+            container = get_settings().blob_container
+            verified: dict[str, str] = {}
+
+            for name, out_path in (
+                (ArtifactName.DOCX, out_docx),
+                (ArtifactName.TEX, out_tex),
+                (ArtifactName.PDF, out_pdf),
+            ):
+                if out_path and out_path.exists():
+                    with out_path.open("rb") as fh:
+                        verified[name] = await self._blob.upload_file(
+                            container,
+                            f"textbook-remediation/{job.job_id}/verified/{ARTIFACTS[name][0]}",
+                            fh,
+                            ARTIFACTS[name][1],
+                        )
+
+            await self._repo.record_documents(job.job_id, verified)
+
     async def verify_job(
         self, job: RemediationJob, *, title: str, verified_by: str, edited_by: str
     ) -> RemediationJob:
@@ -347,35 +377,8 @@ class TextbookRemediationService:
         final_md = previous_md if job.draft_remediated_md is None else job.draft_remediated_md
         accuracy = await asyncio.to_thread(score_edit, previous_md, final_md)
 
-        if job.draft_remediated_md is not None:
-            with tempfile.TemporaryDirectory() as tmpdir:
-                out_dir = Path(tmpdir)
-                try:
-                    markdown = await self.fetch_images(job, job.draft_remediated_md, out_dir)
-                    out_docx, out_tex, out_pdf = await asyncio.to_thread(self.compile_verified, markdown, out_dir)
-                except Exception as exc:
-                    logger.error("Could not compile verified artifacts for job %s: %s", job.job_id, exc)
-                    raise ValidationError(f"Could not build the verified document: {exc}") from exc
-
-                container = get_settings().blob_container
-                verified: dict[str, str] = {}
-
-                for name, out_path in (
-                    (ArtifactName.DOCX, out_docx),
-                    (ArtifactName.TEX, out_tex),
-                    (ArtifactName.PDF, out_pdf),
-                ):
-                    if out_path and out_path.exists():
-                        with out_path.open("rb") as fh:
-                            verified[name] = await self._blob.upload_file(
-                                container,
-                                f"textbook-remediation/{job.job_id}/verified/{ARTIFACTS[name][0]}",
-                                fh,
-                                ARTIFACTS[name][1],
-                            )
-
-                if verified:
-                    await self._repo.record_artifacts(job.job_id, verified, {})
+        if job.draft_remediated_md is not None and not job.documents_current:
+            await self.build_documents(job, job.draft_remediated_md)
 
         updated = await self._repo.mark_verified(
             job.job_id,
