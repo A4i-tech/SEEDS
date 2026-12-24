@@ -96,7 +96,7 @@ test.describe('tenant content lifecycle: create, cross-school visibility, update
     await waitForLibraryRow(page, id);
   });
 
-  test('TC-CONT-005 tenant content update — PATCH accepted (200); propagation not asserted, see note above', async ({
+  test('TC-CONT-005 tenant content update — PATCH accepted (200) and updated title propagates to a4itestschool@iiitb.ac.in', async ({
     page,
     browser,
   }) => {
@@ -111,18 +111,20 @@ test.describe('tenant content lifecycle: create, cross-school visibility, update
       PERSONAS.schoolA4I.identifier,
       PERSONAS.schoolA4I.password,
     );
-    await gotoLibrary(a4iPage);
-    await expect(libraryRow(a4iPage, id).first()).toBeVisible({ timeout: 10000 });
+    await waitForLibraryRow(a4iPage, updatedId);
+    await searchLibrary(a4iPage, id);
+    await expect(libraryRow(a4iPage, id)).toHaveCount(0);
     await a4iContext.close();
   });
 
-  test('TC-CONT-006 tenant content update — pre-edit title still visible to school@test-a4i.local, then cleanup', async ({
+  test('TC-CONT-006 tenant content update — updated title visible to school@test-a4i.local, then cleanup', async ({
     page,
     browser,
   }) => {
     await login(page, PERSONAS.school.identifier, PERSONAS.school.password);
-    await gotoLibrary(page);
-    await expect(libraryRow(page, id).first()).toBeVisible({ timeout: 10000 });
+    await waitForLibraryRow(page, updatedId);
+    await searchLibrary(page, id);
+    await expect(libraryRow(page, id)).toHaveCount(0);
 
     const { context: tenantContext, page: tenantPage } = await loginInNewContext(
       browser,
@@ -130,7 +132,7 @@ test.describe('tenant content lifecycle: create, cross-school visibility, update
       PERSONAS.tenant.password,
     );
     await gotoLibrary(tenantPage);
-    await deleteEitherId(tenantPage, updatedId, id);
+    await deleteContent(tenantPage, updatedId);
     await tenantContext.close();
   });
 
@@ -210,7 +212,7 @@ test.describe('school content lifecycle + isolation (unique per run, self-cleani
     await deleteContent(page, a4iId);
   });
 
-  test('TC-CONT-012 school content update — PATCH accepted (200); propagation not asserted, see TC-CONT-005 note', async ({
+  test('TC-CONT-012 school content update — PATCH accepted (200) and updated title propagates', async ({
     page,
   }) => {
     await login(page, PERSONAS.school.identifier, PERSONAS.school.password);
@@ -218,6 +220,10 @@ test.describe('school content lifecycle + isolation (unique per run, self-cleani
     await waitUntilContentProcessed(page, schoolId);
     const status = await updateContentTitle(page, `school-test-a4i-content-${updatedId}`);
     expect(status).toBe(200);
+
+    await waitForLibraryRow(page, updatedId);
+    await searchLibrary(page, schoolId);
+    await expect(libraryRow(page, schoolId)).toHaveCount(0);
   });
 
   test('TC-CONT-013 school can delete content', async ({ page }) => {
@@ -266,7 +272,7 @@ test.describe('content creator content CRUD (unique per run, self-cleaning)', ()
     await waitForLibraryRow(page, id);
   });
 
-  test('TC-CONT-016 content creator content update — PATCH accepted (200); propagation not asserted, see TC-CONT-005 note', async ({
+  test('TC-CONT-016 content creator content update — PATCH accepted (200) and updated title propagates', async ({
     page,
   }) => {
     await login(page, PERSONAS.contentCreator.identifier, PERSONAS.contentCreator.password);
@@ -274,6 +280,10 @@ test.describe('content creator content CRUD (unique per run, self-cleaning)', ()
     await waitUntilContentProcessed(page, id);
     const status = await updateContentTitle(page, `cc-content-${updatedId}`);
     expect(status).toBe(200);
+
+    await waitForLibraryRow(page, updatedId);
+    await searchLibrary(page, id);
+    await expect(libraryRow(page, id)).toHaveCount(0);
   });
 
   test('TC-CONT-017 content creator can delete content', async ({ page }) => {
