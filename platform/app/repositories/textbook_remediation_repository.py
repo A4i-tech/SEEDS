@@ -167,6 +167,7 @@ class TextbookRemediationRepository:
         update: dict[str, object] = {
             "draft_remediated_md": draft_md, "status": JobStatus.IN_REVIEW,
             "edit_accuracy": 0.0, "edit_chars_changed": 0, "edit_chars_total": 0,
+            "documents_current": False,
         }
         if draft_url:
             update[f"artifacts.{ArtifactName.DRAFT}"] = draft_url
@@ -197,6 +198,11 @@ class TextbookRemediationRepository:
     ) -> RemediationJob | None:
         update: dict[str, object] = {f"artifacts.{name}": url for name, url in artifacts.items()}
         update.update({f"counts.{name}": value for name, value in counts.items()})
+        return await self._update(job_id, update)
+
+    async def record_documents(self, job_id: str, artifacts: dict[ArtifactName, str]) -> RemediationJob | None:
+        update: dict[str, object] = {f"artifacts.{name}": url for name, url in artifacts.items()}
+        update["documents_current"] = ArtifactName.PDF in artifacts
         return await self._update(job_id, update)
 
     async def set_translation_error(self, job_id: str, message: str | None) -> RemediationJob | None:
