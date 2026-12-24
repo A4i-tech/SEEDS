@@ -76,6 +76,13 @@ export class ApiError extends Error {
   }
 }
 
+export class TimeoutError extends Error {
+  constructor() {
+    super('Request timed out');
+    this.name = 'TimeoutError';
+  }
+}
+
 function describeValidationItem({ loc, msg }: z.infer<typeof validationItemSchema>): string {
   return `${loc.slice(1).join('.')}: ${msg}`;
 }
@@ -141,6 +148,11 @@ async function fetchResponse<T>(
       return await rejectResponse(response);
     }
     return await read(response);
+  } catch (error) {
+    if (controller.signal.aborted && error instanceof Error && error.name === 'AbortError') {
+      throw new TimeoutError();
+    }
+    throw error;
   } finally {
     clearTimeout(timer);
   }
