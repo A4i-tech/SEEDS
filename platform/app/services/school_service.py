@@ -162,7 +162,10 @@ class SchoolService:
         """Return all teachers and content_creators for a given school."""
         all_users = await self._user_repo.find_all_by_tenant(tenant_id)
         return [
-            SchoolTeacherResponse(id=str(u.id), name=u.name, phone_number=u.phone, role=u.role.value)
+            SchoolTeacherResponse(
+                id=str(u.id), name=u.name, phone_number=u.phone, role=u.role.value,
+                board=u.board, grades=u.grades, subjects=u.subjects,
+            )
             for u in all_users
             if u.school_id == school_id and u.role.value in ("teacher", "content_creator")
         ]

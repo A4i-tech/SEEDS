@@ -49,6 +49,15 @@ class ClassroomRepository(BaseRepository):
         doc["_id"] = str(result.inserted_id)
         return Classroom.from_mongo(doc)
 
+    async def assign(self, teacher_id: str, school_id: str, board: str | None, grades: list[int], subjects: list[str]) -> None:
+        for grade in grades:
+            for subject in subjects:
+                if await self._col.find_one({"teacher": teacher_id, "grade": grade, "section": "A", "subject": subject}) is None:
+                    await self.create(ClassroomCreate(
+                        school_id=school_id, name=f"Class {grade} {subject}", teacher=teacher_id,
+                        grade=grade, subject=subject, board=board,
+                    ))
+
     async def update(self, id: str, updates: dict) -> Classroom | None:
         updates["updated_at"] = datetime.now(UTC)
         result = await self._col.find_one_and_update(

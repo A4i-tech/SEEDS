@@ -29,11 +29,18 @@ class AggregatorTokenResponse(TokenResponse):
     refresh_token: str
 
 
+class JourneyTeacherProfile(BaseModel):
+    language: str | None = None
+    board: str | None = None
+    grades: list[int] = []
+    subjects: list[str] = []
+
+
 class JourneyUser(BaseModel):
     id: str
     name: str
     phone: str
-    profile: dict[str, str] = {}
+    profile: dict[str, JourneyTeacherProfile] = {}
 
 
 class JourneyGrant(BaseModel):
@@ -52,8 +59,13 @@ class JourneyData(BaseModel):
     @classmethod
     def from_domain(cls, user: User, token: str | None = None) -> JourneyData:
         return cls(
-            user=JourneyUser(id=user.id, name=user.name, phone=user.phone or user.email),
-            permissions=[JourneyGrant(dep=user.school_id)],
+            user=JourneyUser(
+                id=user.id, name=user.name, phone=user.phone or user.email,
+                profile={"teacher": JourneyTeacherProfile(
+                    language=user.language_preference, board=user.board, grades=user.grades, subjects=user.subjects,
+                )},
+            ),
+            permissions=[JourneyGrant(dep=user.school_id or f"teacher-{user.id}")],
             token=token,
         )
 

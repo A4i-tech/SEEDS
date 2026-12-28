@@ -329,30 +329,38 @@ class TestJourneyIdentity:
                 AuthService(mock_db),
             )
             body = response.model_dump(by_alias=True, exclude_none=True)
-            assert body["data"]["user"] == {"id": str(teacher.id), "name": "Teach", "phone": "9000000001", "profile": {}}
+            assert body["data"]["user"] == {"id": str(teacher.id), "name": "Teach", "phone": "9000000001",
+                "profile": {"teacher": {"grades": [], "subjects": []}},
+            }
             assert body["data"]["permissions"] == [
                 {"permission": "agentic.journey.use", "scopeType": "SCHOOL", "dep": "school-1"}
             ]
             assert body["data"]["token"]
         assert await mock_db["userRefreshTokens"].count_documents({}) == 0
 
-    @pytest.mark.parametrize(
-        "overrides",
-        [{"is_active": False}, {"role": UserRole.CONTENT_CREATOR}, {"school_id": None}],
-    )
-    async def test_login_refuses_inactive_non_teacher_and_schoolless(self, mock_db, overrides):
-        await self._teacher(mock_db, **overrides)
-        with pytest.raises(UnauthorizedError):
-            await AuthService(mock_db).login_teacher("9000000001", "teacher-pass")
-        with pytest.raises(UnauthorizedError):
+    async def test_login_refuses_wrong_password_with_no_hint(self, mock_db):
+        await self._teacher(mock_db)
+        with pytest.raises(UnauthorizedError, match="Invalid credentials"):
             await AuthService(mock_db).login_teacher("9000000001", "wrong-pass")
 
-    async def test_me_refuses_inactive_and_schoolless_teachers(self, mock_db):
+    @pytest.mark.parametrize(
+        ("overrides", "code"),
+        [
+            ({"is_active": False}, "ACCOUNT_OFF"),
+            ({"role": UserRole.CONTENT_CREATOR}, "NOT_A_TEACHER"),
+            ({"role": UserRole.TEXTBOOK_REMEDIATION_VOLUNTEER}, "NOT_A_TEACHER"),
+        ],
+    )
+    async def test_login_tells_inactive_and_non_teacher_what_to_do(self, mock_db, overrides, code):
+        await self._teacher(mock_db, **overrides)
+        with pytest.raises(AppError) as exc:
+            await AuthService(mock_db).login_teacher("9000000001", "teacher-pass")
+        assert exc.value.code == code
+
+    async def test_me_refuses_inactive_teacher(self, mock_db):
         inactive = await self._teacher(mock_db, is_active=False)
-        schoolless = await self._teacher(mock_db, phone="9000000002", email="b@example.com", school_id=None)
-        for teacher in (inactive, schoolless):
-            with pytest.raises(UnauthorizedError):
-                await journey_me({"sub": str(teacher.id)}, AuthService(mock_db))
+        with pytest.raises(UnauthorizedError):
+            await journey_me({"sub": str(inactive.id)}, AuthService(mock_db))
 
     async def test_logout_leaves_web_app_sessions_active(self, mock_db):
         teacher = await self._teacher(mock_db)

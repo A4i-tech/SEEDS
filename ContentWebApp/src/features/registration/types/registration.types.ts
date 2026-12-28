@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { text } from '@shared/utils/schema';
+import { list, text } from '@shared/utils/schema';
 
 export const schoolCreateSchema = z.object({
   name: z.string(),
@@ -34,18 +34,34 @@ export const schoolTeacherSchema = z.object({
   name: z.string(),
   phone_number: text,
   role: z.enum(['teacher', 'content_creator']),
+  board: text,
+  grades: list(z.number()),
+  subjects: list(z.string()),
 });
 
 export type SchoolTeacher = z.infer<typeof schoolTeacherSchema>;
 
 const phoneNumber = z.string().refine((v) => /^\d{10}$/.test(v), 'Enter a valid 10-digit phone number');
 
-export const teacherRegisterSchema = z.object({
-  phone_number: phoneNumber,
-  password: z.string(),
-  name: z.string(),
-  role: z.string().default('teacher'),
-});
+const classAssignment = {
+  board: z.string(),
+  grades: z.array(z.coerce.number()),
+  subjects: z.array(z.string()),
+};
+
+const gradesWithSubjects = (v: { grades: number[]; subjects: string[] }) =>
+  (v.grades.length > 0) === (v.subjects.length > 0);
+const gradesWithSubjectsIssue = { path: ['subjects'], message: 'registration.errors.gradesNeedSubjects' };
+
+export const teacherRegisterSchema = z
+  .object({
+    phone_number: phoneNumber,
+    password: z.string(),
+    name: z.string(),
+    role: z.string().default('teacher'),
+    ...classAssignment,
+  })
+  .refine(gradesWithSubjects, gradesWithSubjectsIssue);
 
 export type TeacherRegister = z.infer<typeof teacherRegisterSchema>;
 
@@ -65,11 +81,14 @@ export const coAdminSchema = z.object({ id: z.string(), name: z.string(), email:
 
 export type CoAdmin = z.infer<typeof coAdminSchema>;
 
-export const teacherUpdateSchema = z.object({
-  name: z.string(),
-  phone_number: phoneNumber,
-  password: z.string(),
-});
+export const teacherUpdateSchema = z
+  .object({
+    name: z.string(),
+    phone_number: phoneNumber,
+    password: z.string(),
+    ...classAssignment,
+  })
+  .refine(gradesWithSubjects, gradesWithSubjectsIssue);
 
 export type TeacherUpdate = z.infer<typeof teacherUpdateSchema>;
 

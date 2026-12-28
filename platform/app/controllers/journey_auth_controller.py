@@ -6,19 +6,11 @@ from fastapi import APIRouter, Depends, status
 
 from app.models.requests.auth_requests import JourneyLoginRequest
 from app.models.responses.login import JourneyData, JourneyResponse
-from app.platform.error_handling import AppError
 from app.platform.auth.dependencies import require_teacher
 from app.services.auth_service import AuthService, get_auth_service
 
 router = APIRouter(prefix="/journey", tags=["Journey identity"])
 
-NO_SCHOOL = "Your account is not linked to a school. Ask your school admin to add you to a school, then sign in again."
-
-
-def _with_school(user, token: str | None = None) -> JourneyResponse:
-    if not user.school_id:
-        raise AppError("NO_SCHOOL", NO_SCHOOL, 403)
-    return JourneyResponse(data=JourneyData.from_domain(user, token))
 
 
 @router.post(
@@ -32,7 +24,7 @@ async def journey_login(
     service: AuthService = Depends(get_auth_service),
 ) -> JourneyResponse:
     result = await service.login_teacher(body.identifier, body.secret)
-    return _with_school(result["user"], result["access_token"])
+    return JourneyResponse(data=JourneyData.from_domain(result["user"], result["access_token"]))
 
 
 @router.get(
@@ -46,7 +38,7 @@ async def journey_me(
     service: AuthService = Depends(get_auth_service),
 ) -> JourneyResponse:
     user = await service.get_journey_teacher(current_user["sub"])
-    return _with_school(user)
+    return JourneyResponse(data=JourneyData.from_domain(user))
 
 
 @router.post(

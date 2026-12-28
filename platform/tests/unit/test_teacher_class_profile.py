@@ -33,6 +33,7 @@ async def test_class_profile_returns_shared_shape(mock_db):
     (cls,) = body["data"]["classes"]
     assert cls == {
         "sectionId": cls["sectionId"],
+        "name": "n",
         "board": "CBSE",
         "medium": "en",
         "class": 8,
@@ -86,16 +87,6 @@ async def test_class_profile_excludes_classes_of_other_schools(mock_db):
     body = await get_class_profile(current_user=user, db=mock_db)
 
     assert [c["class"] for c in body["data"]["classes"]] == [8]
-
-
-async def test_require_school_teacher_rejects_teacher_without_school():
-    from app.platform.auth.dependencies import require_school_teacher
-    from app.platform.error_handling import ForbiddenError
-
-    with pytest.raises(ForbiddenError):
-        await require_school_teacher({"sub": "t-1", "role": "teacher", "school_id": ""})
-    user = {"sub": "t-1", "role": "teacher", "school_id": "school-1"}
-    assert await require_school_teacher(user) is user
 
 
 async def test_query_token_ignored_unless_event_stream(monkeypatch):
