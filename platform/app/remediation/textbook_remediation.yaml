@@ -1,7 +1,7 @@
 pipeline_id: textbook_remediation
 domain_profile: accessibility
 input_modality: document
-description: "Remediate a scanned textbook into clean page text. The text is copied from the OCR, never written by a model."
+description: "Remediate a scanned textbook into clean page text. The text is copied from the OCR. A word or a sentence that a model read goes in only when a second reading of the page agrees, with a flag."
 
 parameters:
   properties:
@@ -43,118 +43,40 @@ steps:
       keep_source: true
       extract_images: true
       image_min_size: 40
-      extract_header_footer: true
+      render_dpi: 200
+      layout: true
       deduplicate: true
 
   - agent: transform
-    description: "Rebuild page items so OCR figure payloads leave the content metadata"
+    description: "Rebuild page items so OCR figure payloads leave the content metadata, write a list label that the OCR repeats in a loop once, turn math commands that the OCR spelled out back into commands, remove a run of labels with no text, and put a line that is only a word in square brackets into a block of its own"
     config:
       update: [items]
-      value: "."
+      value: |
+        def run: "(?<!\\S)(?:\\(?[\\p{L}\\p{M}\\p{N}]{1,4}[.)]\\s+){29,}\\(?[\\p{L}\\p{M}\\p{N}]{1,4}[.)](?!\\S)";
+        .items |= map(if .metadata.layout != null then .metadata.layout |= map(
+          .text |= gsub("\\\\backslash (?<command>[a-z]+)(?<groups>(?:\\\\\\{[^{}\\\\]*\\\\\\})+)"; "\\" + .command + (.groups | gsub("\\\\"; "")))
+          | (.text | gsub("(?<!\\S)(?<label>\\(?[\\p{L}\\p{M}\\p{N}]+[.)])(?:\\s+\\k<label>){4,}(?!\\S)"; .label)) as $text
+          | if $text != .text then .text = $text | .flags += [{code: "ocr_repeat", step: "ocr", reason: "the OCR repeated a list label here and the repeats were removed, check the labels"}] else . end)
+          | if any(.metadata.layout[]; .text | test(run)) then .metadata.layout |= map(.text |= gsub(run; ""))
+            | .metadata.page_flags += [{code: "ocr_repeat", step: "ocr", reason: "the OCR wrote a long run of list labels with no text and it was removed, check the page"}] else . end
+          | .metadata.layout |= map(if .type == "text" and (.text | test("(?:^|\\n)\\[[\\p{L}\\p{M}]+\\](?:\\n|$)")) then . as $block | .text | gsub("(?<![^\\n])(?<word>\\[[\\p{L}\\p{M}]+\\])(?![^\\n])"; "\u0001" + .word + "\u0001") | split("\u0001")[] | select(test("\\S")) as $part | $block | .text = $part else . end)
+          else . end)
 
   - agent: recover_figures
-    description: "Add figures that are in the PDF and that the OCR did not return, with a marker at the end of the page"
-
-  - agent: extract
-    description: "Decide for every figure whether it holds only printed words, a QR code or barcode, or a picture that teaches something"
-    config:
-      foreach: '.items[] | select(.metadata.kind == "image")'
-      input: "[.id]"
-      path: ".metadata.figure_kind"
-      on_error: '{kind: "picture", reason: "classification unavailable"}'
-      model: ${.config.verify_model}
-      concurrency: ${.config.page_concurrency}
-      retries: 3
-      prompt: |
-        You are given one image cut from a page of a school textbook. Say whether it is text_only,
-        code or picture.
-
-        text_only: the image holds printed words, and everything else in it is decoration, such
-        as a background, a frame, a torn-paper edge, a bullet, or an icon or small drawing placed
-        beside the words. A heading, title, or label on a decorative banner or ribbon is
-        text_only, with or without an icon beside it.
-        code: the image is a QR code or a barcode, with or without a short printed code beside it.
-        picture: the image holds a drawing, photograph, diagram, chart, graph, map, table,
-        scale, or illustrated scene that shows something the words do not say, even when words
-        are printed in it or beside it.
-
-        When you are not sure, answer picture. Give a short reason.
-      schema:
-        type: object
-        properties:
-          kind:
-            type: string
-            enum: [text_only, code, picture]
-          reason: {type: string}
-        required: [kind, reason]
-
-  - agent: clean_figures
-    description: "Drop a figure that holds a smaller figure or only words the page text already has, and write a figure of words on a decorative background as text"
+    description: "Add figures that are in the PDF and that the OCR did not return, with their place, and text that it missed"
     config:
       engine: ${.config.ocr_engine}
-      drop_kinds: [text_only]
 
-  - agent: parse_page
-    description: "Cut each OCR page into ordered blocks with ids, copying the OCR text"
-    config:
-      label_blocklist: ["Q."]
-
-  - agent: place_by_layout
-    description: "Put each figure into the table cell or after the text block that the layout of the source PDF puts it in"
-
-  - agent: extract
-    description: "Read the page image and suggest a correction for a block whose OCR text differs from the print, for the reviewer to accept"
-    config:
-      foreach: '.items[] | select(.metadata.blocks != null)'
-      input: "[.id]"
-      attach: source
-      context: '"Blocks: " + (.metadata.blocks | map(select(.type != "figure") | {id, text, items}) | tojson)'
-      path: ".metadata.proposals"
-      on_error: "[]"
-      model: ${.config.verify_model}
-      concurrency: ${.config.page_concurrency}
-      retries: 3
-      prompt: |
-        You are given a page image and the OCR text of that page as blocks (id + text). Find places where the OCR text differs from what the page prints because the OCR misread glyphs. Your suggestions go to a human reviewer, so each one must be something you can verify by looking at the print.
-
-        For each suggestion:
-        - Locate the exact word in the printed page and read it glyph by glyph. Do not rely on meaning, frequency, or what the word "should" be. A word that is a valid, common word is still wrong if the print shows a different one.
-        - Quote in print_reading the printed word as you see it, and say in misread_kind what the OCR got wrong: letter_or_sign (a letter, vowel sign, or conjunct differs), digit_letter (a digit and a letter swapped), dropped_or_added_char (a character missing or extra), or other.
-        - The OCR word and the printed word must visibly differ in at least one character. If you cannot point to the glyph that differs, do not suggest.
-        - found: an exact copy of the shortest OCR span from the block, usually one word.
-        - replacement: exactly the printed characters.
-        - confidence: high only if the print is clear and the difference is unambiguous; otherwise low.
-
-        Never suggest:
-        - changes to spaces, joiners, or line breaks
-        - punctuation or quote style changes
-        - number, unit, or digit changes unless the print clearly shows a different digit
-        - spelling, grammar, or wording fixes of what the page itself prints
-        - filling blanks, or adding or removing sentences
-        - a change because the OCR word looks unusual, or because your replacement is more common
-
-        If the same misread repeats, give one suggestion per occurrence, each with its own block_id and quote. If unsure, return nothing. An empty list is a good answer.
-      schema:
-        type: array
-        items:
-          type: object
-          properties:
-            block_id: {type: string}
-            found: {type: string}
-            replacement: {type: string}
-            reason: {type: string}
-            print_reading: {type: string}
-            misread_kind: {type: string, enum: [letter_or_sign, digit_letter, dropped_or_added_char, other]}
-            confidence: {type: string, enum: [high, low]}
-          required: [block_id, found, replacement, reason, print_reading, misread_kind, confidence]
   - agent: extract
     description: "Build the book profile from pages sampled across the whole book"
     config:
       foreach: '[.items[] | select(.metadata.kind != "image")] | sort_by(.metadata.page) | length as $n | ([${.config.profile_pages}, $n] | min) as $k | [range(0; $k) as $i | .[($i * $n / $k | floor)] | .text] | {text: join("\n\n")}'
       input: ".text"
       path: ".metadata.book"
+      on_error: '{grade: "", subject: "", language: "", language_code: "", board: "", title: "", style_notes: "", evidence: ""}'
       model: ${.config.verify_model}
       retries: 3
+      timeout: 60
       prompt: |
         You read sample pages of a school textbook, taken evenly from the whole book.
         Report what the pages print: the grade, the subject, the medium of instruction,
@@ -167,6 +89,10 @@ steps:
         printed, with that word. A chapter, unit,
         section, page or file code number is never the grade. A single chapter often prints
         no grade: then set grade to an empty string.
+        In language_code, give the BCP 47 code of the language that most of the sentences are written
+        in, without a region or a script: two letters when the language has such a code, otherwise
+        three. Two languages can share a script, so judge by the words. Use an empty string when you
+        cannot tell.
         The subject is the school subject, not the chapter title or its topic.
 
         In style_notes, describe how this book writes, as the pages show it: the script
@@ -179,162 +105,762 @@ steps:
           grade: {type: string}
           subject: {type: string}
           language: {type: string}
+          language_code: {type: string}
           board: {type: string}
           title: {type: string}
           style_notes: {type: string}
           evidence: {type: string, description: "The printed line each value came from"}
-        required: [grade, subject, language, board, title, style_notes, evidence]
+        required: [grade, subject, language, language_code, board, title, style_notes, evidence]
 
   - agent: transform
-    description: "Clear a grade that the pages do not print with its class word"
+    description: "Clear a grade that the pages do not print with its class word, and use the language that the user chose"
     config:
       update: [metadata]
-      value: '([.items[] | select(.metadata.kind != "image") | .text] | join("\n\n") | ascii_downcase) as $text | (.metadata.book.grade // "") as $grade | if $grade == "" or (($grade | test("\\p{L}")) and ($text | contains($grade | ascii_downcase))) then . else .metadata.book.grade = "" end'
+      value: '([.items[] | select(.metadata.kind != "image") | .text] | join("\n\n") | ascii_downcase) as $text | (.metadata.book.grade // "") as $grade | if $grade == "" or (($grade | test("\\p{L}")) and ($text | contains($grade | ascii_downcase))) then . else .metadata.book.grade = "" end | "${.config.language}" as $chosen | if $chosen == "auto" then . else .metadata.book.language_code = $chosen | .metadata.book.language = "the language with the ISO 639 code " + $chosen end'
 
   - agent: extract
-    description: "Read the printed label of every list item from the page image"
+    description: "Describe every picture: its kind, the label and the sentences printed in it, and one statement for each thing it shows"
     config:
-      foreach: '.items[] | select(.metadata.blocks != null and any(.metadata.blocks[]; .type == "list")) | . + {entries: [.metadata.blocks[] | select(.type == "list") | . as $b | .items | to_entries[] | {id: ($b.id + "." + (.key | tostring)), text: .value[0:40]}]}'
+      foreach: '.metadata.book.language as $language | ([.items[] | select(.metadata.layout != null) | {key: .id, value: ([.metadata.layout[].text] | join("\n"))}] | from_entries) as $text | .items[] | select(.metadata.kind == "image") | . + {language: $language, page_text: ($text[.metadata.parent_id] // "")}'
       input: "[.id]"
-      attach: source
-      context: '"List items: " + (.entries | tojson)'
-      path: ".metadata.list_labels"
-      on_error: '[.metadata.blocks[] | select(.type == "list") | . as $b | .markers | to_entries[] | {id: ($b.id + "." + (.key | tostring)), label: (.value | if IN("-", "*", "+", "•") then "" else . end)}]'
+      context: '"Book language: " + .language + "\n\nPage text: " + .page_text'
+      path: ".metadata.figure_kind"
+      on_error: '{kind: "picture", label: "", sentences: [], statements: [], unreadable: true}'
       model: ${.config.verify_model}
       concurrency: ${.config.page_concurrency}
       retries: 3
+      timeout: 60
       prompt: |
-        You are given the image of one page of a school textbook and the list items of that
-        page. Each list item has an id and the start of its text, in reading order.
+        You are given one image cut from a page of a school textbook, the language of the book, and the
+        text that the OCR read on that page. The answer is for a reader who has no sight and has never seen.
 
-        For every list item return its id and label: the label that item prints on the page
-        image, copied exactly as printed, with its dot or bracket. The OCR often
-        renumbers a list or turns a letter into a digit, so read the page and not the OCR
-        numbering. Use an empty string for an item that is marked by a bullet, a dash, a tick
-        or a symbol, or by nothing. A label is only a number, a letter or a numeral of any script
-        followed by a dot or a closing bracket. Return every item id once.
-        Never write or copy any item text.
+        kind: text_only when the image holds printed words and everything else in it is decoration, such
+        as a background, a frame, a banner, a bullet or an icon beside the words. code for a QR code or a
+        barcode. picture for all others, and when you are not sure. An image is a picture when its words
+        name parts of a drawing, stand on or beside objects of their own, or carry meaning by their order,
+        position or connection. Words that are only listed in straight rows or columns, each in a plain
+        box of its own, are text_only, also under a title with an icon. Words on drawn objects, scattered words,
+        words inside a container and words joined by lines or arrows make a picture.
+        label: the item label or short title that is printed in the image beside the drawing to number or
+        name the whole drawing, such as a letter, a number or a word with a number, exactly as printed.
+        Never a letter, a name or a value of a part of the drawing. An empty string when there is none.
+        sentences: every whole sentence printed in the image, such as the words of a speech bubble, a rule
+        or a problem, each one complete and exactly as printed, in reading order. Leave out labels, names
+        of parts, values, and a sentence that the edge of the image cuts. An empty list for text_only and code.
+        statements: the description, as a list of short complete sentences. Each one says one thing and can
+        be understood when another one is taken away. The first says what the figure is. The next ones say
+        its parts with every printed label and value copied exactly, where they are, and how they are
+        joined. An empty list for text_only and code.
+        - Name an object, person, place or species only when its name is printed in the figure or the page
+          text, and the figure shows it. Otherwise describe its parts and shape. Never copy an answer or a
+          value from the page text that the figure does not show.
+        - Use position, order, direction, shape and count. Count the things one by one before you write a
+          count, and put every count in a statement of its own. Give a size only when a printed number gives it.
+        - Never write a colour, a shade, light, shadow, depth or texture, or how something looks. When a
+          colour marks a meaning, write the meaning.
+        - Leave out pale letters or lines that lie behind the whole figure or run out of it: they are a mark
+          of the paper. Leave out words and lines of the page that the edge of the image cuts. Do not say
+          what the figure teaches. Do not repeat a printed sentence or the label.
+        - Write plain text: a fraction or a formula as it is read in a line, never as LaTeX or other markup.
+        Write every statement in the book language, whatever the language of the words in the image. Use one statement for a single object and no
+        more than twelve.
+        unreadable: true when you cannot tell what the figure shows.
       schema:
-        type: array
-        items:
-          type: object
-          properties:
-            id: {type: string}
-            label: {type: string}
-          required: [id, label]
+        type: object
+        properties:
+          kind: {type: string, enum: [text_only, code, picture]}
+          label: {type: string}
+          sentences: {type: array, items: {type: string}}
+          statements: {type: array, items: {type: string}}
+          unreadable: {type: boolean}
+        required: [kind, label, sentences, statements, unreadable]
       assertions:
-        - expr: '(map(.id) | sort) == ([$item.metadata.blocks[] | select(.type == "list") | . as $b | .items | to_entries[] | $b.id + "." + (.key | tostring)] | sort)'
-          feedback: "Return every list item id exactly once and no other id."
+        - expr: '.kind != "picture" or .unreadable or .statements != []'
+          feedback: "statements is empty. Describe the figure, or set unreadable."
+        - expr: '[.label, .sentences[], .statements[]] | all(test("[\\x00-\\x08\\x0b-\\x1f]") | not)'
+          feedback: "The answer holds control characters. Write quotation marks and formulas as plain text."
+
+  - agent: transform
+    description: "Keep a picture that was added from the PDF also when the page text already has its words"
+    config:
+      update: [items]
+      value: 'del(.items[] | select(.metadata.figure_kind.kind == "picture") | .metadata.recovered)'
+
+  - agent: clean_figures
+    description: "Drop a figure that holds a smaller figure or only words the page text already has, and write a figure of words on a decorative background as text"
+    config:
+      engine: ${.config.ocr_engine}
+      drop_kinds: [text_only]
 
   - agent: extract
-    description: "Decide for every block of a page whether to keep it, drop it as non-subject print, or flag it for review"
+    description: "Check every statement about a picture on its own, and read the label and the sentences printed in it a second time without seeing the first reading"
     config:
-      foreach: '.metadata.book as $book | .items[] | select(.metadata.kind != "image") | . + {book: $book, recovered: (.metadata.recovered_figures as $found | [.metadata.blocks[] | select(.type == "figure" and (.image_id | IN($found[]))) | .id])}'
+      foreach: '.items[] | select(.metadata.kind == "image" and (.metadata.figure_kind | .statements + .sentences != [] or .label != ""))'
       input: "[.id]"
-      attach: source
-      context: '"Book facts: " + (.book | tojson) + "\n\nRecovered figure blocks: " + (.recovered | tojson) + "\n\nBlocks: " + (.metadata.blocks | tojson)'
-      path: ".metadata.decisions"
-      on_error: 'null'
+      context: '"Whole sentences printed in the figure: \(.metadata.figure_kind.sentences | length)\n\nStatements:\n" + ([.metadata.figure_kind.statements | to_entries[] | "\(.key): \(.value)"] | join("\n"))'
+      path: ".metadata.accessibility"
+      on_error: "null"
       model: ${.config.verify_model}
       concurrency: ${.config.page_concurrency}
       retries: 3
+      timeout: 60
       prompt: |
-        You are given one page of a school textbook as an image, facts about the book, and
-        the blocks the OCR text of that page was cut into. Each block has an id. Decide what
-        happens to every block.
+        You are given a figure from a school textbook, the number of whole sentences printed in it, and
+        numbered statements about it.
 
-        - keep: the block is subject matter of the book. Headings, paragraphs, lists,
-          tables, figures, exercises, examples, and captions are subject matter.
-        - drop: the block is print that is not subject matter: page numbers, running
-          headers and footers, print-run and file marks, short links, and
-          registration marks. Never drop a figure block. Keep every figure, even one that looks
-          like a picture of a table or a fragment of another figure, and flag it with that
-          reason when you cannot tell whether it is needed.
-        A number, and the word for it, that numbers a chapter, a unit or a section and is printed
-        with its title is subject matter. Keep it, even when the word and the number are
-        separate blocks, and even when the word is printed small or turned sideways beside the
-        number. Only a number that numbers the page is a page number.
+        statements: check every statement on its own. In seen, first say what the figure shows at that
+        place: count the things one by one when the statement gives a count, follow the line when it gives a
+        direction, and read the print when it quotes a label. Then set right: true only when the statement
+        agrees with what you saw. It is also right when it uses other words or does not say everything.
+        It is wrong when it names something that is not there, gives another count, direction or order, or
+        quotes words that are not printed. colour: true when the statement names a colour or a shade outside
+        quotation marks. Return every id once.
+        sentences: copy every whole sentence printed in the figure, such as the words of a speech bubble, a
+        rule or a problem, from its first word to its last, in reading order. Read it word by word, glyph by
+        glyph. Never complete or correct a sentence. An empty list when the number of sentences is 0.
+        label: the item label or short title that is printed beside the drawing to number or name the whole
+        drawing, such as a letter, a number or a word with a number, exactly as printed. Never a letter, a
+        name or a value of a part of the drawing. An empty string when there is none.
+      schema:
+        type: object
+        properties:
+          statements:
+            type: array
+            items:
+              type: object
+              properties:
+                id: {type: integer}
+                seen: {type: string}
+                right: {type: boolean}
+                colour: {type: boolean}
+              required: [id, seen, right, colour]
+          sentences: {type: array, items: {type: string}}
+          label: {type: string}
+        required: [statements, sentences, label]
 
-        - flag: the block is subject matter, but its text looks wrong or unreadable when
-          you compare it with the page image. Never correct it.
+  - agent: transform
+    description: "Keep the statements about a picture that the figure shows, and write its label before it and its sentences after it when two readings agree"
+    config:
+      update: [items]
+      value: |
+        def words: [ascii_downcase | splits("[^\\p{L}\\p{M}\\p{N}\u200c\u200d]+") | select(. != "")];
+        def core: gsub("[^\\p{L}\\p{M}\\p{N}]"; "");
+        def bare: sub("^[^\\p{L}\\p{N}]+"; "");
+        def spaced: " " + (words | join(" ")) + " ";
+        def close_to($other): words as $a | ($other | words) as $b | [scan("\\p{N}+")] == [$other | scan("\\p{N}+")] and ($a | length) == ($b | length)
+          and ([range($a | length) | select($a[.] != $b[.])] | length) * 5 <= ($a | length);
+        def on_page($blocks): words as $a | ($a | length) as $n | core as $core | any($blocks[]; (core | contains($core)) or (words as $b | any(range(($b | length) - $n + 1); . as $i | [range($n) | select($a[.] != $b[$i + .])] | length * 5 <= $n)));
+        def second($readings): . as $text | if any($readings[]; core == ($text | core)) or ($readings | join(" ") | spaced | contains($text | spaced)) then $text
+          else first($readings[] | . as $reading | select($text | close_to($reading))) // null end;
+        def beside($figure): [.bbox[0] - $figure.bbox[2], $figure.bbox[0] - .bbox[2], .bbox[1] - $figure.bbox[3], $figure.bbox[1] - .bbox[3]] | max <= ($figure.bbox[3] - $figure.bbox[1]) / 2;
+        def starts_with($label): ($label | bare) as $start | any(.text | splits("\n|\\||<[^>]*>"); bare | startswith($start) and (.[($start | length):] | test("^[\\p{L}\\p{M}\\p{N}]") | not));
+        def written($text; $reason): .type = "text" | .image_id = "" | .text = $text | .flags = [{code: "written_from_figure", step: "picture_text", reason: ("text written from a figure, check its place" + $reason)}];
+        ([.items[] | select(.metadata.kind == "image") | {key: .id, value: (.metadata.figure_kind + {check: .metadata.accessibility})}] | from_entries) as $read
+        | .items |= map(if .metadata.layout != null then .metadata.layout as $layout
+            | ([$layout[] | select(.image_id == "" and .text != "" and .type != "table") | (.bbox[3] - .bbox[1]) / (.text | split("\n") | length) | select(. > 0)] | min) as $line
+            | [$layout[] | select(.image_id != "") | . as $figure | $read[.image_id] | .label as $label | {id: $figure.image_id,
+                label: (if ($label | core) == "" or any($layout[]; .image_id == "" and beside($figure) and starts_with($label)) then "" else $label end),
+                label_agreed: (($label | core) == (.check.label // "" | core)),
+                sentences: [(.check.sentences // []) as $again | .sentences[] | select(words != [] and (on_page([$layout[].text]) | not)) | {text: ., again: second($again)}]}] as $found
+            | ([$found[] | .label | core] | group_by(.) | map(select(length > 1)[0])) as $twice
+            | ($found | map(.label_agreed = (.label_agreed and (.label | core | IN($twice[]) | not)))) as $found
+            | .metadata.layout |= [.[] | . as $block | first($found[] | select(.id == $block.image_id)) // {label: "", sentences: []}
+                | (select(.label != "" and .label_agreed) | .label as $label | $block | written($label; "") | .bbox[3] = .bbox[1] + ($line // (.bbox[3] - .bbox[1]) / 10)),
+                  $block,
+                  (.sentences[] | select(.again != null) | . as $sentence | $block | written($sentence.text; if $sentence.again == $sentence.text then "" else " and its words, the readings were: " + $sentence.text + " / " + $sentence.again end))]
+            | [$found[] | (select(.label != "" and (.label_agreed | not)) | .label | select(. as $label | (any($layout[]; .image_id == "" and starts_with($label)) or (core | length) > 3 and on_page([$layout[].text])) | not)), (.sentences[] | select(.again == null) | .text)] as $unread
+            | if $unread != [] then .metadata.page_flags += [{code: "picture_text_unread", step: "picture_text", reason: ("a picture on this page holds a label or a sentence that could not be read for certain, so it is not in the text: " + ($unread | join(" / ")))}] else . end
+          elif .metadata.kind == "image" then .metadata.figure_kind as $kind | .metadata.accessibility as $check
+            | [$kind.statements | to_entries[] | select([.key as $id | $check.statements[]? | select(.id == $id) | .right and (.colour | not)] | . != [] and all) | .value] as $kept
+            | def flag($code; $reason): {code: $code, step: "alt_text", reason: $reason};
+            .metadata.accessibility = {alt_text: ($kept | join(" ")), flags: [
+              (select($kind.unreadable) | flag("alt_text"; "the model could not tell what the figure shows")),
+              (select($kind.kind != "code") | if $check == null then flag("alt_text_unchecked"; "the figure has no alt text because its description could not be made or checked against the figure")
+                elif $kept == [] then flag("alt_text_unsupported"; "the figure has no alt text because every statement about it was doubted")
+                elif ($kept | length) < ($kind.statements | length) then flag("alt_text_cut"; "a statement that the figure does not show, or that names a colour, was left out of the alt text, check that the rest is enough")
+                else empty end)]}
+          else . end)
 
-        A block that is only a figure's printed label or caption gets label_of set to the id
-        of that figure's block, and is kept. For every other block, label_of is an empty
-        string. The label may sit above or below its figure. With several figures on the
-        page, pick the figure the label belongs to by its position on the page image, and
-        flag the label when you are not sure. When the figure that a caption belongs to is not
-        one of the blocks, leave label_of empty and flag the caption.
+  - agent: parse_page
+    description: "Cut each OCR page into ordered blocks with ids, copying the OCR text"
 
-        Some blocks use a colour to tell the reader something. Set colour_use for every block:
-        - pointer: the block uses a colour to say which thing is meant, such as which line,
-          shape, part, row or cell the text is about.
-        - key: the block gives a colour a meaning, as in a key or legend, or relies on one.
-        - observation: the colour is itself the fact the reader must learn, such as the colour
-          a substance turns.
-        - none: the block does not mention a colour.
-        A figure block is always none. So is any block whose own text holds no word that names
-        a colour or a shade, even when the page shows colours.
-        For a pointer or a key, write colour_hint: a short wording, in the language of the
-        block, that says the same by a label, position, shape, pattern, count or step and names
-        no colour. For every other block, colour_hint is an empty string. The hint is a
-        suggestion for a reviewer. It never replaces the block text.
+  - agent: place_by_layout
+    description: "Put each figure into the table cell or after the text block that the layout of the source PDF puts it in"
 
-        Decide every block id exactly once, and no other id. When you are not sure a block
-        is non-subject print, keep it. Give a short reason for every drop and every flag.
-        Return ids, actions, reasons, and colour hints only. Never write or copy any block text.
+  - agent: extract
+    description: "Read the printed label of every list item from the page image, and find the list items that the OCR ran together"
+    config:
+      foreach: |
+        .items[] | select(.metadata.blocks != null)
+        | . + {entries: [.metadata.blocks[] | . as $b
+            | if .type == "list" then .items | to_entries[] | {id: "\($b.id).\(.key)", list: true, text: .value}
+              elif .type == "paragraph" and .label_of == "" and (.role | IN("text", "list")) then {id, list: false, text} else empty end
+            | .text |= (gsub("\\s+"; " ") | ltrimstr(" ") | rtrimstr(" ")) | select(.text != "")]}
+        | select(.entries != [])
+      input: "[.id]"
+      attach: source
+      context: '"Texts: " + (.entries | map({id, text}) | tojson)'
+      path: ".metadata.list_items"
+      on_error: "null"
+      model: ${.config.verify_model}
+      concurrency: ${.config.page_concurrency}
+      retries: 3
+      timeout: 60
+      prompt: |
+        You are given one page of a school textbook and the texts that the OCR read on it, each with an
+        id, in reading order. Find each text on the page and say which list items the page prints in it.
 
-        The book facts and the page image help you judge what is subject matter. They never
-        change the text.
+        A list item is a piece of text that the page starts on a new line or in a new column with a
+        printed label or a printed bullet of its own. A label is a number, a letter or a numeral of any
+        script with a dot or a bracket, such as those of questions, parts and options. A bullet is a dot, a dash, a
+        diamond, a tick or another small mark at the start of the line. A line that only wraps is not
+        a new item. Neither is a paragraph that is only indented, a heading, or a line of a formula.
+
+        In items, return the items of each text in the order of the text:
+        - label: the label that the page prints for this item, copied exactly as printed, with its
+          dot or bracket. The OCR often renumbers a list, writes a number for a printed letter, puts a
+          number of its own before the printed one, or leaves the label out. So read the page and
+          never the numbering of the OCR. An empty string for a bullet, or when nothing is printed.
+        - start: the first one to four words of the item after its label or bullet, copied exactly
+          from the given text. When the page prints two labels one after the other, label is the first
+          one, and start begins with the second.
+        Most texts hold one item or none. Return an empty list for a text that starts with no label and
+        no bullet on the page and holds no item. A text whose id has a dot was read as a list item:
+        always return at least one item for it. Return every text id once.
       schema:
         type: array
         items:
           type: object
           properties:
             id: {type: string}
-            action:
-              type: string
-              enum: [keep, drop, flag]
-            reason: {type: string}
-            label_of: {type: string}
-            colour_use:
-              type: string
-              enum: [none, pointer, key, observation]
-            colour_hint: {type: string}
-          required: [id, action, reason, label_of, colour_use, colour_hint]
+            items:
+              type: array
+              items:
+                type: object
+                properties:
+                  label: {type: string}
+                  start: {type: string}
+                required: [label, start]
+          required: [id, items]
+      assertions:
+        - expr: '(map(.id) | sort) == ([$item.entries[].id] | sort)'
+          feedback: "Return every text id exactly once and no other id."
+        - expr: '($item.entries | map({key: .id, value: .}) | from_entries) as $of | all(.[]; ($of[.id].list | not) or .items != [])'
+          feedback: "A text whose id has a dot needs at least one item."
+
+  - agent: transform
+    description: "Give every list item its printed label, and cut a text into the list items that the page prints"
+    config:
+      update: [items]
+      value: |
+        def core: gsub("[^\\p{L}\\p{M}\\p{N}]"; "");
+        def trimmed: sub("^\\s+"; "") | sub("\\s+$"; "");
+        def before($label): trimmed | (if $label != "" then rtrimstr($label) else . end) | sub("(?:^|\\s)(?:\\$\\\\[A-Za-z]+\\$|[\\p{So}•●▪])\\s*$"; "") | trimmed;
+        def cut($items): gsub("\\s+"; " ") | . as $text
+          | (reduce $items[] as $i ({rest: $text, at: 0, parts: []};
+              if $i.start != "" and (.rest | contains($i.start)) then (.rest | split($i.start)) as $s | ($s[0] | length) as $skip
+                | .parts += [{label: $i.label, from: (.at + $skip)}] | .at += $skip + ($i.start | length) | .rest = ($s[1:] | join($i.start))
+              elif .parts == [] then .parts = [{label: $i.label, from: (if $i.label != "" and ($text | startswith($i.label)) then $i.label | length else 0 end)}]
+              else . end) | .parts) as $parts
+          | def piece($from; $n): $text[$from:($parts[$n + 1].from // ($text | length))] | if $parts[$n + 1] then before($parts[$n + 1].label) else trimmed end;
+          ($parts[0].label != "" and ($text[:$parts[0].from] | trimmed | endswith($parts[0].label))) as $apart
+          | {lost: (($parts | length) < ($items | length)), $apart, whole: piece(0; 0),
+             head: ($text[:$parts[0].from] | before($parts[0].label) | if core == "" or core == ($parts[0].label | core) or ($apart | not) and test("^\\(?[\\p{L}\\p{M}\\p{N}]{1,3}[.)]$") then "" else . end),
+             parts: [range($parts | length) as $n | {label: $parts[$n].label, text: piece($parts[$n].from; $n)}]};
+        def is_label: test("^(?:(?:[\\p{L}\\p{M}]{1,12}\\s)?\\(?[\\p{L}\\p{M}\\p{N}.]{1,8}[\\p{Po})\\p{Pd}]{0,2})?$");
+        def unread: {code: "labels_unread", step: "list_labels", reason: "the printed list labels could not be read, so the numbers are those of the OCR, check them"};
+        def differ: {code: "list_labels", step: "list_labels", reason: "list labels read from the page differ from the OCR numbering"};
+        .items |= map(if .metadata.blocks != null and .metadata.list_items != null then (.metadata.list_items | map(select(all(.items[]; .label | is_label)) | {key: .id, value: .items}) | from_entries) as $read
+          | [.metadata.list_items[] | select($read[.id] == null) | .id | split(".")[0]] as $unread
+          | .metadata.blocks |= [.[] | if .id | IN($unread[]) then .flags += [unread] else . end | . as $b
+            | if .type == "list" then
+                [range(.items | length) as $n | (.items[$n] | cut($read["\($b.id).\($n)"] // [{label: $b.markers[$n], start: .[:1]}])) as $c
+                  | ($c.head != "" and $c.apart) as $apart
+                  | (select($apart) | {marker: $b.markers[$n], ocr: $b.markers[$n], text: $c.head}),
+                    ($c.parts | to_entries[] | (.key == 0 and ($apart | not)) as $whole
+                      | {marker: .value.label, ocr: (if $whole then $b.markers[$n] else .value.label end), text: (if $whole and $c.head != "" then $c.whole else .value.text end)})
+                  | .depth = $b.depths[$n] | .lost = $c.lost] as $new
+                | .items = ($new | map(.text)) | .markers = ($new | map(.marker)) | .depths = ($new | map(.depth))
+                | if any($new[]; .lost or (.marker | core) != (.ocr | core)) then .flags += [differ] else . end
+              elif ($read[.id] // []) != [] and (.text | cut($read[$b.id]).parts | all((.text | core | ascii_downcase) as $text | $text != "" and $text != (.label | core | ascii_downcase) and (.label == "" or (.label as $label | .text | endswith($label) | not)))) then (.text | cut($read[$b.id])) as $c
+                | (select($c.head != "") | .text = $c.head),
+                  (.type = "list" | .text = "" | (if $c.head != "" then .id += "-list" | .flags = [] else . end)
+                    | .items = ($c.parts | map(.text)) | .markers = ($c.parts | map(if .label == "" then "•" else .label end)) | .depths = ($c.parts | map(0))
+                    | if $c.lost or any($c.parts[]; .label as $label | $label != "" and ($b.text | contains($label) | not)) then .flags += [differ] else . end)
+              else . end] else . end)
+
+  - agent: extract
+    description: "Read the structure of every page: a correction for each word that the OCR misread, and for each block whether to keep it, what it continues and what its colours mean"
+    config:
+      foreach: |
+        .metadata.book as $book | [.items[] | select(.metadata.kind != "image")] as $pages
+        | $pages[] | .metadata.page as $page | .metadata.recovered_figures as $found
+        | . + {book: $book, recovered: [.metadata.blocks[] | select(.type == "figure" and (.image_id | IN($found[]))) | .id],
+            before: [$pages[] | select(.metadata.page == $page - 1) | .metadata.blocks[] | select(.type == "paragraph" and .text != "" and .label_of == "" and (.role | IN("text", "list")))
+              | {id: ("previous_page." + .id), text: .text[-200:]}][-6:]}
+      input: "[.id]"
+      attach: source
+      context: '"Book facts: " + (.book | tojson) + "\n\nRecovered figure blocks: " + (.recovered | tojson) + "\n\nLast texts of the page before: " + (.before | tojson) + "\n\nBlocks: " + (.metadata.blocks | tojson)'
+      path: ".metadata.decisions"
+      on_error: "null"
+      model: ${.config.verify_model}
+      concurrency: ${.config.page_concurrency}
+      retries: 3
+      timeout: 60
+      prompt: |
+        You are given one page of a school textbook as an image, facts about the book, the last texts of the
+        page before, and the blocks that the OCR read on this page, each with an id. Do two tasks. Each has
+        its own field in the answer.
+
+        corrections: compare every block with the print, word by word, also its list items, table cells,
+        numbers and symbols, and give each place where they differ because the OCR misread glyphs. Read the
+        printed word glyph by glyph and never go by meaning, by spelling or by how common a word is: books
+        print errors, and a printed error is right. Do not suggest a change of spaces, joiners, line breaks,
+        punctuation or quotes, a better spelling or wording, or text for a blank. The one exception for
+        spaces is a phrase in a formula whose words the OCR ran together.
+        - block_id: the block that holds the word.
+        - found: the shortest span with the misread word, copied character by character from the block.
+        - replacement: exactly the printed characters. It must differ from found in a glyph that you can
+          point to.
+        - print_reading: the printed word as you see it.
+        - confidence: high only when the print is clear and the difference is certain, otherwise low.
+        Give one correction for each place, also when the same misread repeats. An empty list is a good
+        answer.
+
+        blocks: decide what happens to every block. role is what the OCR took the block for. It can be
+        wrong: a chapter title or a book number can have the role header.
+        - keep: subject matter of the book: headings, paragraphs, lists, tables, figures, exercises,
+          examples and captions. The number of a chapter, a unit or a section and the word for it are
+          subject matter too, also when they are blocks of their own, printed small or turned sideways
+          beside the title.
+        - drop: print that is not subject matter: page numbers, running headers and footers, print-run and
+          file marks, short links and registration marks. A running header is the small line at the edge of
+          a page that names the book or the chapter while the text goes on under it. Drop it also when its
+          text is misread, and do not correct it. The large title that opens a chapter is not one. Drop also
+          a block that the page does not print as words: a sign, a face or a word in brackets that the OCR
+          wrote for a small icon, or labels that count on where the page is empty. Words that are printed
+          beside an icon stay.
+        - flag: subject matter whose text is unreadable, or differs from the page in a way that your
+          corrections do not repair, such as words, numbers or symbols that are missing or too many. A
+          figure block is always keep or flag, never drop, and flag only when it repeats another block.
+        When you are not sure that a block is non-subject print, keep it. Give a short reason for every drop
+        and every flag, and an empty reason for keep.
+        continues: when a paragraph is the rest of a sentence that the layout cut in two, the id of the
+        paragraph with its first part. That can be an earlier paragraph of this page or a text of the page
+        before, whose ids start with previous_page. Otherwise an empty string. colour_use, for every block,
+        judged only by its own words:
+        - pointer: a colour says which thing is meant, such as which line, shape, part, row or cell. Also
+          when the block says that some things printed on the page are coloured or shaded and others are
+          not, asks why, or explains it.
+        - key: the block gives a colour a meaning, as in a legend, or relies on one.
+        - observation: the colour is itself the fact that the reader must learn, use or produce: the colour
+          that a substance turns, a task to colour or shade something, a note that colours were added to a
+          figure, a colour that a thing always has by convention, or the colour of real things that are not
+          printed on this page. A block that holds such a fact is an observation, also when it names other
+          colours.
+        - none: no word of the block names a colour or a shade. A figure block is always none.
+        colour_words: every word of the block that names a colour or a shade, or says that something is
+        coloured or shaded, copied exactly. An empty list only for none.
+        Return every block id exactly once and no other id.
+      schema:
+        type: object
+        properties:
+          corrections:
+            type: array
+            items:
+              type: object
+              properties:
+                block_id: {type: string}
+                found: {type: string}
+                replacement: {type: string}
+                print_reading: {type: string}
+                confidence: {type: string, enum: [high, low]}
+              required: [block_id, found, replacement, print_reading, confidence]
+          blocks:
+            type: array
+            items:
+              type: object
+              properties:
+                id: {type: string}
+                action: {type: string, enum: [keep, drop, flag]}
+                reason: {type: string}
+                continues: {type: string}
+                colour_use: {type: string, enum: [none, pointer, key, observation]}
+                colour_words: {type: array, items: {type: string}}
+              required: [id, action, reason, continues, colour_use, colour_words]
+        required: [corrections, blocks]
       assertions:
         - expr: |
             ([$item.metadata.blocks[] | {key: .id, value: .type}] | from_entries) as $types
-            | (map(.id) | sort) == ($types | keys | sort)
-            and all(.[]; . as $d | ($d.action != "drop" or $types[$d.id] != "figure")
-              and ($d.label_of == "" or ($types | has($d.label_of))))
-          feedback: "Decide every block id exactly once and no other id. Never drop a figure block. label_of must be empty, or the id of a block on the page."
+            | (.blocks | map(.id) | sort) == ($types | keys | sort)
+            and all(.blocks[]; . as $d | ($d.action != "drop" or $types[$d.id] != "figure"))
+          feedback: "Decide every block id exactly once and no other id. Never drop a figure block."
+        - expr: |
+            def norm: " " + (ascii_downcase | [splits("[^\\p{L}\\p{M}\\p{N}\u200c\u200d]+") | select(. != "")] | join(" ")) + " ";
+            def holds($from; $word): ($word | norm) as $w | if ($from | norm | contains($w)) or ($word | test("\\p{Lu}|\\p{Ll}")) then norm | contains($w) else norm | contains($w[1:-1]) end;
+            ($item.metadata.blocks | map({key: .id, value: ([.text] + .items + .header + [.rows[][]] | join("\n"))}) | from_entries) as $text
+            | all(.blocks[]; ($text[.id] // "") as $t | (.colour_use == "none" or .colour_words != []) and all(.colour_words[]; . as $word | ($word | norm) != "  " and ($t | holds($t; $word))))
+          feedback: "Copy every colour word exactly as it is written in its block. A block with no such word has colour_use none."
 
   - agent: transform
-    description: "Flag every block of a page whose decision failed, so a reviewer checks the whole page"
+    description: "Ask for a second reading of a word that the book also has with the same letters in another order"
     config:
       update: [items]
-      value: '.items |= map(if .metadata.blocks != null and .metadata.decisions == null then .metadata.degraded = true | .metadata.decisions = [.metadata.blocks[] | {id: .id, action: "flag", reason: "page decision unavailable", label_of: "", colour_use: "none", colour_hint: ""}] else . end)'
+      value: |
+        def words: [splits("[^\\p{L}\\p{M}\u200c\u200d]+") | select(length >= 6)];
+        def strings: .text, .items[], .header[], .rows[][];
+        ([.items[].metadata.blocks[]? | strings | words[]] | unique | group_by([.[:1], (explode | sort)]) | map(select(length == 2) | {(.[0]): .[1], (.[1]): .[0]}) | add // {}) as $other
+        | .items |= map(if .metadata.decisions != null then (.metadata.decisions.corrections | map([.block_id, .found])) as $known
+          | .metadata.decisions.corrections += [.metadata.blocks[] | .id as $id | strings | words[] | . as $word | select($other[$word] != null and all($known[]; . != [$id, $word]))
+              | {block_id: $id, found: $word, replacement: $other[$word], print_reading: "", confidence: "high"}] else . end)
+
+  - agent: extract
+    description: "Read the page again and say which of two readings of a word it prints, without saying which one is the OCR"
+    config:
+      foreach: |
+        .items[] | select(.metadata.blocks != null)
+        | (.metadata.blocks | map({key: .id, value: .}) | from_entries) as $blocks
+        | . + {doubts: [(.metadata.decisions.corrections // []) | to_entries[] | select(.value.confidence == "high" and .value.found != .value.replacement and $blocks[.value.block_id] != null)
+            | {id: .key, readings: ([.value.found, .value.replacement] | sort), text: ($blocks[.value.block_id] | [.text, .items[], .header[], .rows[][]] | map(select(. != "")) | join(" ")), found: .value.found}
+            | .found as $found | .text |= (split($found) | join("___")) | del(.found)]}
+        | select(.doubts != [])
+      input: "[.id]"
+      attach: source
+      context: '"Doubts: " + (.doubts | tojson)'
+      path: ".metadata.proposals"
+      on_error: "[]"
+      model: ${.config.verify_model}
+      concurrency: ${.config.page_concurrency}
+      retries: 3
+      timeout: 60
+      prompt: |
+        You are given one page of a textbook and doubts about how a word on it is printed. Each doubt has
+        an id, two readings, and the text around the word, where ___ stands for the word.
+        Find the place on the page and read the word glyph by glyph. In spelled, write the letters and signs
+        that you see, one after the other with a space between them, before you look at the readings again. In printed, copy the one of the
+        two readings that the page prints, exactly. Do not choose by meaning, spelling, grammar or how common a
+        word is: books print errors, and a printed error is the right reading. When you cannot tell the two apart in the print, or the
+        page prints neither, printed is an empty string. Return every id once.
+      schema:
+        type: array
+        items:
+          type: object
+          properties:
+            id: {type: integer}
+            spelled: {type: string}
+            printed: {type: string}
+          required: [id, spelled, printed]
+      assertions:
+        - expr: '(map(.id) | sort) == ([$item.doubts[].id] | sort) and (($item.doubts | map({key: (.id | tostring), value: .readings}) | from_entries) as $of | all(.[]; . as $x | $x.printed == "" or ($of[$x.id | tostring] | index($x.printed)) != null))'
+          feedback: "Return every id exactly once. printed is one of its two readings, copied exactly, or an empty string."
 
   - agent: transform
-    description: "Keep one top heading: every heading after the first heading of page 1 is at least level 2"
+    description: "Apply the structure to the blocks: keep all blocks of a page without an answer, label figures and codes from the layout, put a picture after the part label beside or above it, drop a running header on every page, and keep one top heading"
     config:
       update: [items]
-      value: '.items |= map(if .metadata.blocks != null then (.metadata.page == 1) as $first | [.metadata.decisions[] | select(.action == "drop") | .id] as $drop | ([.metadata.blocks[] | select($first and .type == "heading" and (.id | IN($drop[]) | not)) ] | min_by(.level).id) as $top | .metadata.blocks |= map(if .type == "heading" and .id != $top then .level = ([.level, 2] | max) else . end) else . end)'
+      value: |
+        .items |= map(if .metadata.blocks != null then (.metadata.proposals // []) as $again
+          | .metadata.corrections = [.metadata.decisions.corrections // [] | to_entries[] | .key as $n | .value | .replacement as $new
+              | select(.confidence == "high" and .found != "" and .found != $new) | .agreed = ($new != "" and any($again[]; .id == $n and .printed == $new)) | .unsure = all($again[]; .id != $n or .printed == "")]
+          | .metadata.degraded = (.metadata.decisions == null)
+          | .metadata.decisions = (.metadata.decisions.blocks // [.metadata.blocks[] | {id, action: "keep", reason: "", continues: "", colour_use: "none", colour_words: []}])
+          | del(.metadata.proposals) else . end)
+        | ([.items[] | select(.metadata.figure_kind.kind == "code") | .id]) as $codes
+        | .items |= map(if .metadata.blocks != null then .metadata.blocks as $b
+          | ($b | map({key: .id, value: .type}) | from_entries) as $type
+          | ([$b[] | select(.type == "figure" and (.image_id | IN($codes[]))) | . as $f | {key: ([$b[] | select((.type | IN("paragraph", "heading")) and ([.bbox[2], $f.bbox[2]] | min) > ([.bbox[0], $f.bbox[0]] | max) and .bbox[1] >= ($f.bbox[1] + $f.bbox[3]) / 2 and .bbox[1] - $f.bbox[3] <= 2 * (.bbox[3] - .bbox[1]) and .bbox[3] - .bbox[1] <= ($f.bbox[3] - $f.bbox[1]) / 2)] | min_by(.bbox[1]).id // ""), value: $f.id}] | from_entries) as $under
+          | ($b | map({key: .id, value: ($under[.id] // .label_of)}) | from_entries) as $label
+          | .metadata.decisions |= map(.label_of = (if $type[$label[.id]] == "figure" and ($type[.id] | IN("paragraph", "heading")) then $label[.id] else "" end) | if $under[.id] != null and .action == "drop" then .action = "keep" else . end)
+          | .metadata.blocks |= reduce ($b[] | select(.type == "paragraph" and (.text | test("^\\(?[\\p{L}\\p{M}\\p{N}]{1,3}[.)]$")))) as $part (.;
+              (map(.id) | index($part.id)) as $to
+              | ([to_entries[] | select(.value.type == "figure" and .value.table_of == "" and .value.bbox[1] <= $part.bbox[1] and .value.bbox[3] >= $part.bbox[3])
+                  | .gap = ([.value.bbox[0] - $part.bbox[2], $part.bbox[0] - .value.bbox[2]] | max) | select(.gap >= 0 and .gap <= 2 * ($part.bbox[3] - $part.bbox[1]))] | min_by(.gap)) as $figure
+              | ([to_entries[] | select(.key > $to and .value.type == "figure" and .value.table_of == "" and .value.bbox[0] < $part.bbox[2] and .value.bbox[2] > $part.bbox[0])
+                  | .gap = .value.bbox[1] - $part.bbox[3] | select(.gap >= 0 and .gap <= 2 * ($part.bbox[3] - $part.bbox[1]))] | min_by(.gap)) as $below
+              | if $figure != null and $figure.key < $to then .[:$figure.key] + .[$figure.key + 1:$to + 1] + [$figure.value] + .[$to + 1:]
+                elif $below != null and .[$to + 1].type != "figure" then .[:$to + 1] + [$below.value] + .[$to + 1:$below.key] + .[$below.key + 1:] else . end)
+          else . end)
+        | ([.items[] | select(.metadata.blocks != null) | .id as $page | (.metadata.decisions | map({key: .id, value: .action}) | from_entries) as $action
+          | .metadata.blocks[] | select(.type | IN("paragraph", "heading"))
+          | {page: $page, id, top: .bbox[1], half: ((.bbox[3] - .bbox[1]) / 2), dropped: ($action[.id] == "drop"), words: (.text | gsub("[^\\p{L}\\p{M}\\p{N}]"; ""))} | select(.words != "")]
+          | group_by(.words) | map(. as $same | .[] | . as $line
+            | select([$same[] | select((.top - $line.top | fabs) <= $line.half)] | any(.dropped) and (map(.page) | unique | length) >= 3) | [.page, .id])) as $headers
+        | .items |= map(if .metadata.blocks != null then .id as $page | .metadata.decisions |= map(if .action != "drop" and .label_of == "" and ([$page, .id] | IN($headers[]))
+            then .action = "drop" | .reason = "running header or footer: the same text is at the same place on other pages" else . end) else . end)
+        | .items |= map(if .metadata.blocks != null then (.metadata.page == 1) as $first | [.metadata.decisions[] | select(.action == "drop") | .id] as $drop | ([.metadata.blocks[] | select($first and .type == "heading" and (.id | IN($drop[]) | not)) ] | min_by(.level).id) as $top | .metadata.blocks |= map(if .type == "heading" and .id != $top then .level = ([.level, 2] | max) else . end) else . end)
 
   - agent: build_page
     description: "Build each page from its kept and flagged blocks and stop the job on a broken check"
 
   - agent: transform
-    description: "Flag a block that uses a colour as a pointer or a key, with the wording the model suggested"
+    description: "Note the colour words of each block, and use a correction when a second reading of the page agrees with it and its place is certain, also in the alt texts of the page, else flag it unless that reading is the OCR's"
     config:
       update: [items]
-      value: '.items |= map(if .metadata.remediation != null and .metadata.decisions != null then (.metadata.decisions | map({key: .id, value: .}) | from_entries) as $d | .metadata.remediation.blocks |= map(. as $b | ($d[$b.id] // {}) as $x | if $b.type != "figure" and ($x.colour_use == "pointer" or $x.colour_use == "key") then .flags += [{code: "colour_use", step: "colour", reason: ("colour used as a " + $x.colour_use + (if ($x.colour_hint // "") != "" then "; suggested wording: " + $x.colour_hint else "" end))}] else . end) else . end)'
+      value: |
+        def core: gsub("[^\\p{L}\\p{N}\\p{M}]"; "");
+        def bare: gsub("[\\s\\p{P}|\u200c\u200d]"; "");
+        def digits: [scan("\\p{N}")];
+        def parts($word): split($word) as $s | [range($s | length) | . as $i | $s[$i] | {text: ., whole: ($i > 0 and ($s[$i - 1] | test("[\\p{L}\\p{M}\\p{N}\u200c\u200d]$") | not) and (test("^[\\p{L}\\p{M}\\p{N}\u200c\u200d]") | not))}];
+        def change($word; $new): parts($word) | reduce .[1:][] as $p (.[0].text // ""; . + (if $p.whole then $new else $word end) + $p.text);
+        def hits($word): parts($word) | map(select(.whole)) | length;
+        def strings: .text, .items[], .header[], .rows[][];
+        def new_word: ((.replacement | split(" ")) - (.found | split(" "))) | map(gsub("^[\\p{P}\\p{S}]+|[\\p{P}\\p{S}]+$"; "") | select(. != ""))[0] // "";
+        def suggestion: {code: "ocr_suggestion", step: "ocr_suggestions", reason: ("OCR may differ from the print: " + .found + " -> " + .replacement)};
+        ([.items[].metadata.remediation.blocks[]? | strings] | join(" ")) as $book
+        | .items |= map(if .metadata.remediation != null then .metadata.decisions as $d
+          | ($d | map({key: .id, value: (if .action != "drop" and .label_of != "" then .label_of else .id end)}) | from_entries) as $place
+          | (.metadata.corrections | map(.block_id = $place[.block_id])) as $corrections
+          | .metadata.remediation.blocks |= map(.id as $id | [$d[] | select($place[.id] == $id)] as $from
+            | .colour_words = ([$from[] | select(.colour_use | IN("pointer", "key")) | .colour_words[]] | unique)
+            | .colour_observed = any($from[]; .colour_use == "observation")
+            | reduce ([$corrections[] | select(.block_id == $id)] | group_by([.found, .replacement])[]) as $same (.;
+                $same[0] as $c | ([strings | hits($c.found)] | add) as $hits | ($same | map(select(.agreed)) | length) as $agreed
+                | (($c.found | core) != ($c.replacement | core)) as $letters
+                | if $agreed > 0 then
+                    if ($letters or ($c.found | gsub("\\s"; "")) == ($c.replacement | gsub("\\s"; ""))) and $hits > 0 and $hits <= $agreed and (($book | hits($c.replacement)) > 0 or ($book | hits($c.found)) <= 2)
+                    then .text |= change($c.found; $c.replacement) | .items |= map(change($c.found; $c.replacement)) | .header |= map(change($c.found; $c.replacement)) | .rows |= map(map(change($c.found; $c.replacement)))
+                      | .corrected += [$c]
+                      | .flags += [{code: "ocr_corrected", step: "ocr_suggestions", reason: ("the OCR text was corrected from the print, was: " + $c.found + " -> " + $c.replacement)}]
+                    elif $letters or ($c.found | bare) != ($c.replacement | bare) then .flags += [$c | suggestion] else . end
+                  elif $hits > 0 and (($c.found | digits) != ($c.replacement | digits) or ($c.print_reading == $c.replacement and $letters and ($c | new_word | . as $w | $w != "" and ($book | hits($w)) >= 2)) or ($letters and any($same[]; .unsure)))
+                  then .flags += [$c | suggestion] else . end)) else . end)
+        | [.items[] | select(.metadata.remediation != null) | .id as $page | .metadata.remediation.blocks[].corrected[]? | .page = $page] as $corrected
+        | .items |= map(if .metadata.accessibility.alt_text != null then .metadata.parent_id as $page | .metadata.accessibility.alt_text |= reduce ($corrected[] | select(.page == $page)) as $c (.; change($c.found; $c.replacement)) else . end
+          | if .metadata.remediation != null then del(.metadata.remediation.blocks[].corrected) else . end)
 
   - agent: transform
-    description: "Flag a block with the correction the model suggested, for the reviewer to accept"
+    description: "Join a paragraph that the layout or the end of a page cut in two"
     config:
       update: [items]
-      value: '([.items[] | select(.metadata.remediation != null) | .metadata.remediation.blocks[] | (.text, (.items | join(" ")))] | join(" ")) as $book | def inv: gsub("[\u200c\u200d\\s]"; ""); def core: gsub("[^\\p{L}\\p{N}\\p{M}]"; ""); def digs: [match("\\p{N}"; "g").string]; def hits($w): split($w) as $part | [range(1; $part | length) | . as $i | select(($part[$i - 1] | test("[\\p{L}\\p{M}\\p{N}\u200c\u200d]$") | not) and ($part[$i] | test("^[\\p{L}\\p{M}\\p{N}\u200c\u200d]") | not))] | length; def newword($x): (($x.replacement | split(" ")) - ($x.found | split(" "))) | map(gsub("^[\\p{P}\\p{S}]+|[\\p{P}\\p{S}]+$"; "")) | map(select(length > 0)) | (.[0] // ""); .items |= map(if .metadata.proposals != null and .metadata.remediation != null then .metadata.proposals as $p | .metadata.remediation.blocks |= map(. as $b | ($b.text + " " + ($b.items | join(" "))) as $source | [$p[] | . as $x | select(($x.confidence == "high" and $x.print_reading == $x.replacement and $x.print_reading != $x.found) and $x.found != $x.replacement and ($x.block_id == $b.id) and (($source | hits($x.found)) > 0) and (($x.found | inv) != ($x.replacement | inv)) and (($x.found | core) != ($x.replacement | core)) and (($x.found | digs) == ($x.replacement | digs)) and (newword($x) as $w | $w != "" and (($book | hits($w)) >= 2)))] as $s | if ($s | length) > 0 then .flags += [$s[] | {code: "ocr_suggestion", step: "ocr_suggestions", reason: ("OCR may differ from the print: " + .found + " -> " + .replacement)}] else . end) else . end)'
+      value: |
+        def blocks($page): .doc.items[$page].metadata.remediation.blocks;
+        ([.items | to_entries[] | select(.value.metadata.remediation != null) | {key: (.value.metadata.page | tostring), value: .key}] | from_entries) as $at
+        | [.items | to_entries[] | .key as $page | .value.metadata | select(.remediation != null) | .page as $number | (.remediation.blocks | map(.id)) as $ids
+            | .decisions | sort_by(.id as $id | $ids | index($id))[] | select(.continues != "")
+            | {from: [$page, .id], to: (if .continues | startswith("previous_page.") then [$at[$number - 1 | tostring], (.continues | ltrimstr("previous_page."))] else [$page, .continues] end)}] as $links
+        | reduce $links[] as {$from, $to} ({doc: ., into: {}};
+            (.into[$to | tojson] // $to) as $to | blocks($from[0]) as $late | (if $to[0] == null then [] else blocks($to[0]) end) as $early
+            | ($late | map(.id) | index($from[1])) as $i | ($early | map(.id) | index($to[1])) as $j
+            | if $i == null then .
+              elif $j != null and ($from[0] != $to[0] or $j < $i) and $late[$i].type == "paragraph" and $early[$j].type == "paragraph"
+              then .into[$from | tojson] = $to
+                | blocks($to[0])[$j] |= (.text += (if .text + $late[$i].text | test("\\s") then " " else "" end) + $late[$i].text | .flags += $late[$i].flags | .colour_words += $late[$i].colour_words | .colour_observed = (.colour_observed or $late[$i].colour_observed))
+                | (if $from[0] != $to[0] then .doc.items[$from[0]].metadata.continued += [$late[$i].text] else . end) | del(blocks($from[0])[$i])
+              else blocks($from[0])[$i].flags += [{code: "continues_ignored", step: "join", reason: "this may continue an earlier paragraph, check it"}] end)
+        | .doc
+
+  - agent: extract
+    description: "Read the fill, the hand-drawn marks and the pictures of every table cell, and say without a colour what a colour word points at"
+    config:
+      foreach: |
+        def norm: " " + (ascii_downcase | [splits("[^\\p{L}\\p{M}\\p{N}\u200c\u200d]+") | select(. != "")] | join(" ")) + " ";
+        def holds($from; $word): ($word | norm) as $w | if ($from | norm | contains($w)) or ($word | test("\\p{Lu}|\\p{Ll}")) then norm | contains($w) else norm | contains($w[1:-1]) end;
+        .metadata.book.language as $language | .items[] | select(.metadata.remediation != null)
+        | . + {language: $language, words: [.metadata.decisions[].colour_words[]],
+            cells: [.metadata.remediation.blocks[] | select(.type == "table") | .id as $id | .looks as $looks | [.header | select(. != [])] + .rows | to_entries[] | .key as $row
+              | .value | to_entries[] | {id: "\($id).\($row).\(.key)", text: .value, measured: ($looks[$row][.key] // "")}],
+            targets: [.metadata.remediation.blocks[] | .colour_words as $words
+              | {id, strings: [.text, .items[], .header[], .rows[][] | . as $text | select(any($words[]; . as $word | $text | holds($text; $word)))], colour_words} | select(.strings != [])]}
+        | select(.cells != [] or .targets != [])
+      input: "[.id]"
+      attach: source
+      context: '"Book language: " + .language + "\n\nCells: " + (.cells | tojson) + "\n\nBlocks with colour words: " + (.targets | tojson)'
+      path: ".metadata.colour_marks"
+      on_error: "null"
+      model: ${.config.verify_model}
+      concurrency: ${.config.page_concurrency}
+      retries: 3
+      timeout: 60
+      prompt: |
+        You are given one page of a textbook, the cells of its tables, each with an id and the text the
+        OCR read, and the blocks of its text that use a colour to say which thing is meant. A cell id is
+        table.row.column. measured is what the file of the page says about the cell: its background as an RGB
+        value, and ring when a ring is drawn around its text. It is empty when that is not known. When it is
+        there it is right: cells whose values are the same or differ a little have the same fill, and a cell
+        has a ring only when it says so. Do two tasks. Each has its own field in the answer.
+
+        tables: answer once for every table, and with an empty list when there are no cells.
+        new_table_rows: the OCR can read separate tables, printed one under the other with empty
+        space between them, as one table. Compare the page with the ids. When there is a gap between
+        the bottom border of a row and the top border of the next row, the next row starts a new
+        printed table. List the number of every such row. The first row is row 0 and is never listed.
+        An empty list when all rows are joined.
+        Then go through the cells one by one, in order, and return every id once.
+        fill: the background fill of the cell as you see it, one word, and none for a plain cell.
+        Use the same word for the same fill. A header cell is none, and so is a cell that the page
+        does not print. Look at every cell on its own, also at one between or beside filled cells.
+        drawn: what is drawn around or through the number or word of the cell, such as a ring, a cross
+        or a line, one word, and none for most cells. A cell can have both a fill and a ring. A stroke
+        or a sign that is itself the content of the cell, such as strokes that count something, is not
+        drawn on it: then drawn is none.
+        pictures: how many icons or drawings the cell holds. Count them one by one. Count a picture
+        that is cut off by the part of it that is printed: a half picture is 0.5. 0 when the cell
+        holds none. Strokes that count something are not pictures.
+        what: what one whole picture is, in the language of the table, or an empty string. When the
+        pictures are parts of a thing, count the parts as such parts of the whole and name the whole.
+        Then fill marks: one entry for every fill and for everything drawn that sets some cells apart from
+        other cells of the same kind, so that it tells the reader something. A filled header
+        row or header column, one fill for all cells, and fills that only decorate a list of words
+        have no meaning and no entry.
+        In look, copy the word that you gave the cells in fill or in drawn.
+        mark: one short word in the book language. For a ring, a cross or a line it says that
+        the number or word is ringed, crossed or struck out. For a background it says that
+        the cell is marked and nothing more. It never says why the cell is marked or what such a
+        cell is called on the page, and it does not mean coloured or shaded. Two entries never
+        have the same mark.
+
+        changes: the reader has no sight and cannot use colour. Give one change for each place in the
+        blocks where a colour word says which thing is meant, so that the text says the same without it.
+        An empty list when there are no blocks.
+        - id: the id of the block.
+        - found: the colour word with the few words around it that must change with it, copied
+          character by character from one string of the block, at most three words more than the colour words. It never holds a comma, a dash or another
+          sign, and never the name that the sentence gives to the thing: those words stay as printed. When
+          the same colour word means the same thing at more places of the block, give one change that fits
+          all of them.
+        - replacement: what stands there instead, in the same language, never empty and at most three words
+          longer than found. The sentence around it stays as it is, so it must be complete and correct
+          with the replacement in it.
+        Read every sentence before you change it. A sentence that tells or asks in which colour something
+        is made, marked, painted or shown has the colour as its message: without the colour it would be
+        empty or untrue. Give no change for it, so that it stays as printed.
+        A word that says that a part is shaded, filled or marked, and names no colour, stays as printed
+        too: give no change for it, unless it speaks of table cells and you gave their fill a mark.
+        In the other sentences, look at the page to find what the colour shows, and use the first of these rules that fits:
+        1. It is a filled table cell, or the number or word in one, and you gave this fill a mark. Always
+           put that mark in place of the colour word, also when the word only means coloured or shaded.
+        2. The words next to it already name or label the thing, and nothing else in the block or on the page
+           has that name. Leave the colour word out.
+        3. A printed name or label of the thing is on the page. Put it in place of the colour word.
+        4. Otherwise say in as few words as possible which thing it is, by its direction, shape, line pattern,
+           thickness or size, and by its position only when nothing else tells it apart. Then say its position inside the figure: a
+           text can stand before or after its figure, so above and below alone point to a wrong place.
+        A formula or a word of the running text that is only printed in a colour has no shape or place to
+        name: name it by rule 2 or 3, or give no change.
+        Use the same words for the same kind of thing in all blocks of the page.
+        Every other word of found stays in the replacement, such as a count or the words for both or all,
+        and what the sentence says of the thing stays outside of it, word for word.
+        Things that differ only by colour must stay apart: when the same word stands beside two colours,
+        never leave out both. When the block
+        gives a name to the things of one colour, describe them by what the page shows and never by that
+        name, so that a sentence does not say the same thing twice.
+        When you find no short replacement that is surely right, give no change either.
+        Keep every number, formula and printed label of found.
+        - names_colour: true when found names a colour. False when it only says that something is coloured,
+          shaded, filled or marked.
+      schema:
+        type: object
+        properties:
+          tables:
+            type: array
+            items:
+              type: object
+              properties:
+                table: {type: string}
+                new_table_rows: {type: array, items: {type: integer}}
+                cells:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      id: {type: string}
+                      fill: {type: string}
+                      drawn: {type: string}
+                      pictures: {type: number}
+                      what: {type: string}
+                    required: [id, fill, drawn, pictures, what]
+                marks:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      look: {type: string}
+                      mark: {type: string}
+                    required: [look, mark]
+              required: [table, new_table_rows, cells, marks]
+          changes:
+            type: array
+            items:
+              type: object
+              properties:
+                id: {type: string}
+                found: {type: string}
+                replacement: {type: string}
+                names_colour: {type: boolean}
+              required: [id, found, replacement, names_colour]
+        required: [tables, changes]
+      assertions:
+        - expr: '(.tables | map(.cells[].id) | sort) == ([$item.cells[].id] | sort) and all(.tables[]; .table as $table | all(.cells[]; .id | startswith($table + ".")))'
+          feedback: "Return every cell id exactly once, under its own table, and no other id."
+        - expr: 'all(.tables[]; ([.marks[].mark] | length == (unique | length)) and all(.marks[]; (.mark | ascii_downcase) as $mark | $mark != "" and all($item.words[]; ascii_downcase as $word | $mark | contains($word) | not)))'
+          feedback: "mark must say that the cell is marked. It must not be empty or hold a word that means a colour, coloured or shaded, and every look needs a mark of its own."
+
+  - agent: transform
+    description: "Use the changes of colour words that are short and certain, flag every colour that stays, write what a filled cell or the pictures in a cell mean into the table, and split separate tables that the OCR read as one"
+    config:
+      update: [items]
+      value: |
+        def words: [ascii_downcase | splits("[^\\p{L}\\p{M}\\p{N}\u200c\u200d]+") | select(. != "")];
+        def norm: " " + (words | join(" ")) + " ";
+        def holds($from; $word): ($word | norm) as $w | if ($from | norm | contains($w)) or ($word | test("\\p{Lu}|\\p{Ll}")) then norm | contains($w) else norm | contains($w[1:-1]) end;
+        def held($words): . as $text | [$words[] | . as $word | select($text | holds($text; $word))];
+        def strings: .text, .items[], .header[], .rows[][];
+        def tokens: [splits("\\s+") | select(. != "")];
+        def numbers: [scan("\\p{N}+(?:[.,]\\p{N}+)*")] | sort;
+        def marks: [scan("\\p{P}")];
+        def labels($words): [scan("\\([\\p{L}\\p{M}]{1,4}\\)|\\p{Lu}{2,}|\\$[^$]*\\$") | select(held($words) == [])];
+        def hits($found): [strings | select(. != "") | split($found) | length - 1] | add // 0;
+        def repeats: [strings | match("(?<![\\p{L}\\p{M}])([\\p{L}\\p{M}]{4,})[^\\p{L}\\p{M}\\p{N}]+\\1(?![\\p{L}\\p{M}])"; "g")] | length;
+        def all_whole($found): [strings | split($found) | . as $s | range(1; length) | ($s[. - 1] | test("[\\p{L}\\p{M}\\p{N}\u200c\u200d]$") | not) and ($s[.] | test("^[\\p{L}\\p{M}\\p{N}\u200c\u200d]") | not)] | all;
+        def keeps($colours): (.replacement | words) as $new | [.found | words[] | select(length > 3 and held($colours) == [])] | all(.[:4] as $stem | any($new[]; startswith($stem)));
+        def thing($c; $words): [strings | select(contains($c.found)) | split($c.found)[1] | tokens][0] as $next
+          | (($c.found | tokens | last | held($words)) == []) as $named
+          | $c.replacement + (if $named then "" else ($next[0] // "" | norm) end) + ($next[if $named then 0 else 1 end] // "" | labels([]) | tojson);
+        def colours($changes): . as $b | .colour_words as $words | ($changes | group_by(.found) | sort_by(.[0].found | length) | reverse) as $same
+          | [$same[][0] | . as $c | $b | thing($c; $words)] as $things
+          | ((if ($things | length) == ($things | unique | length) and all($same[]; .[0] as $c | ($c.found | held($words)) as $old | ($c.replacement | held($words)) as $new
+                | (map(.replacement) | unique | length) == 1 and $c.found != "" and ($c.replacement | test("\\S"))
+                  and ($new - $old) == [] and ($new | length) < ($old | length) and ($c.found | tokens | length) <= ($old | length) + 3 and ($c | keeps($words)) and ($c.replacement | tokens | length) <= ($c.found | tokens | length) + 4 and ($c.found | marks) - ($c.replacement | marks) == []
+                  and ($c.found | numbers) == ($c.replacement | numbers) and ($c.found | labels($words)) - ($c.replacement | labels($words)) == [])
+             then reduce $same[] as $of (.; if . != null and hits($of[0].found) >= ($of | length) and (hits($of[0].found) == ($of | length) or all_whole($of[0].found)) then strings |= (split($of[0].found) | join($of[0].replacement)) else null end)
+                | if . != null and (repeats > ($b | repeats) or any(strings; held([$same[][0] | (.found | held($words)) - (.replacement | held($words)) | .[]]) != [])) then null else . end
+             else null end) // $b)
+          | ([[$b | strings], [strings]] | transpose | map(select(.[0] != .[1]) | .[0])) as $was
+          | if $was != [] then .flags += [{code: "colour_rewritten", step: "colour", reason: ("was: " + ($was | join(" / ")))}] else . end
+          | if any(strings; held($words) != []) then .flags += [{code: "colour_use", step: "colour", reason: "the text uses a colour to say what is meant and could not be rewritten with the same meaning, so it is kept as printed"}] else . end
+          | if .colour_observed then .flags += [{code: "colour_use", step: "colour", reason: "a colour is the fact to learn here, so it stays in the text"}] else . end
+          | del(.colour_words, .colour_observed);
+        def starts: [0] + (.new_table_rows | unique | map(select(. > 0)));
+        def part($id; $start): if $start == 0 then $id else "\($id).\($start)" end;
+        .items |= map(if .metadata.remediation != null then (.metadata.colour_marks // {tables: [], changes: []}) as $read
+          | ($read.tables | map({key: .table, value: .}) | from_entries) as $marks
+          | any(.metadata.decisions[]; .colour_use | IN("pointer", "key")) as $pointed
+          | .metadata.remediation.blocks |= (map(.id as $id | colours([$read.changes[] | select(.id == $id) | .replacement as $new | select(.names_colour or any($read.tables[].marks[]; .mark as $mark | $new | contains($mark)))])) | . as $blocks | [.[] | . as $b | $marks[.id] as $m
+            | if .type == "table" and $m != null then
+                [.header | select(. != [])] + .rows as $grid
+                | ($m | starts | map(select(. < ($grid | length)))) as $starts
+                | ($m.cells | map({key: .id, value: .}) | from_entries) as $cells
+                | ($m.cells | group_by(.fill) | max_by(length)[0].fill) as $plain
+                | ($m.marks | map({key: .look, value: .mark}) | from_entries) as $means
+                | any($m.cells[]; .pictures > 0 and .pictures != 1) as $counts
+                | [$blocks[] | select(.table_of == $b.id) | "\(.table_of).\(.row).\(.col)"] as $held
+                | [$grid | to_entries[] | .key as $row | [.value | to_entries[] | "\($b.id).\($row).\(.key)" as $id | $cells[$id] as $cell
+                    | {text: .value, unread: (.value == "" and $cell.pictures > 0 and ($held | index($id)) == null), filled: (if $cell.fill != $plain and $cell.fill != "none" then $means[$cell.fill // ""] else null end), drawn: (if $cell.drawn != "none" then $means[$cell.drawn // ""] else null end)}
+                    | .miscounted = (.text != "" and (.text | test("^[\\p{So}\\p{M}\\p{Cf}\\s]+$")) and $cell.pictures > 0 and $cell.what != "" and $cell.pictures != (.text | [scan("\\p{So}")] | length)) | .printed = .text
+                    | if .miscounted or (.unread and $counts) then .text = "\($cell.pictures) × \($cell.what)" else . end
+                    | .written = [(select($pointed) | .filled), .drawn | select(. != null)]
+                    | if .written != [] then .text = (if .text == "" then "" else .text + " " end) + "(" + (.written | join(", ")) + ")" else . end]] as $new
+                | [(select(any($new[][]; .written != [])) | {code: "cell_mark", step: "cell_marks", reason: "cells with a look of their own are marked (\([$new[][].written[]] | unique | join(", "))), check them"}),
+                   (select(any($new[][]; .filled != null and ($pointed | not))) | {code: "cell_fill", step: "cell_marks", reason: "some cells have a fill of their own and no text on the page speaks of it, so it is not written, check it"}),
+                   (select(any($new[][]; .unread)) | {code: "cell_picture_count", step: "cell_marks", reason: (if $counts then "pictures in cells were counted and written as a number, check them" else "cells hold a picture that is not in the table, check them" end)}),
+                   (select(any($new[][]; .miscounted)) | {code: "cell_picture_count", step: "cell_marks", reason: ("the pictures of a cell were counted again and written as a number, was: " + ([$new[][] | select(.miscounted) | .printed] | join(" / ")))}),
+                   (select($starts != [0]) | {code: "table_split", step: "cell_marks", reason: "one table was split into separate tables, check them"})] as $flags
+                | range($starts | length) as $k | $starts[$k] as $start | ($new[$start:$starts[$k + 1]] | map(map(.text))) as $rows
+                | (if $k == 0 and $b.header != [] then 1 else 0 end) as $head
+                | $b | .id = part($b.id; $start) | .header = ($rows[:$head][0] // []) | .rows = $rows[$head:] | .flags = (if $k == 0 then $b.flags + $flags else [] end)
+              elif .table_of != "" and $marks[.table_of] != null then ($marks[.table_of] | starts | map(select(. <= $b.row)) | last) as $start | .table_of = part($b.table_of; $start) | .row -= $start
+              else . end]) | if .metadata.colour_marks != null then del(.metadata.colour_marks) else . end else . end)
+
   - agent: decode_codes
     description: "Replace a figure that holds only QR codes with its links as text, and use other codes as the figure's alt text"
     config:
@@ -343,147 +869,110 @@ steps:
         - {format: EAN13, match: "^97[89]", template: "ISBN: {text}"}
 
   - agent: extract
-    description: "Write alt text for every figure that is not a readable code, for a reader with no sight"
+    description: "Read the text printed at a code again when the caption of its link is missing or not part of the address"
     config:
-      foreach: '.metadata.book.language as $language | ([.items[] | select(.metadata.remediation != null) | .metadata.remediation.blocks[] | select(.type == "figure") | {key: .image_id, value: .text}] | from_entries) as $labels | .items[] | select(.metadata.kind == "image" and .metadata.accessibility == null) | . + {language: $language, label: $labels[.id]}'
+      foreach: '.items[] | select(any(.metadata.remediation.blocks[]?; .text | capture("^\\[(?<caption>[^\\]]*)\\]\\((?<url>.*)\\)$") | .caption == .url or (.caption as $caption | .url | contains($caption) | not)))'
       input: "[.id]"
-      context: '"Book language: " + .language + "\n\nPrinted label of the figure: " + .label'
-      path: ".metadata.accessibility"
-      on_error: '{alt_text: "", review_needed: true, review_reason: ("alt text unavailable: " + .error.error)}'
+      attach: source
+      path: ".metadata.code_text"
+      on_error: '{printed: ""}'
       model: ${.config.verify_model}
       concurrency: ${.config.page_concurrency}
       retries: 3
+      timeout: 60
       prompt: |
-        You are given the image of one figure from a school textbook, the language of the
-        book, and the figure's printed label. Write the alt text for a reader who has no
-        sight and has never seen. That reader cannot use colour, shade, brightness, light,
-        shadow, depth, perspective, texture, or how something looks.
-
-        Say what the figure is. Then describe how it is arranged, its parts with every printed
-        label copied exactly as printed, and how the parts relate. Do not say what it teaches or
-        means. Use:
-        - position and arrangement: above, below, left of, right of, inside, touching,
-          overlapping, in the middle;
-        - size as a number, a unit, or a ratio, only when a number or a scale printed in the
-          figure gives it. Never estimate a size or compare sizes by eye;
-        - orientation, count, order, and the direction of any movement;
-        - shape by its geometry: a circle, a rectangle with one rounded end, a line that
-          rises to the right;
-        - every value, axis label, unit, and heading in a chart, graph, or table;
-        - the order of the steps in a sequence.
-
-        Never write a colour, a shade, brightness, light, shadow, depth, perspective,
-        texture, or words such as looks like, appears, resembles, similar to, approximately,
-        or beautiful. When a colour marks a
-        meaning, such as a line in a key, write the meaning and not the colour. Describe a
-        face or a body by its pose and gesture, never by a feeling. For a logo or a seal, say
-        that it is one and copy any words printed in it. Never guess whom it stands for.
-
-        Write only what the image shows. Never name an object, a place, a substance, or a
-        person that the image does not show. Never say a part is labeled, or quote a label,
-        unless the label is printed in the image and you can read it.
-
-        When you cannot tell what the figure shows, or part of it is unreadable, set review_needed with a short review_reason, and describe
-        only what you can tell. The printed label tells you what the figure is. Do not
-        repeat it in alt_text. Write alt_text in the language of the book.
-        Name an object, person, place or species only when its name is printed in the figure or
-        its label, otherwise describe its parts and shape. Use one sentence for a single object,
-        up to about 300 characters for a labelled diagram, and more only for a chart, graph or
-        table of values.
+        You are given one page of a textbook that prints a QR code. In printed, copy the small text that stands
+        directly under or beside the code, character by character, exactly as printed. It can be a file number
+        of digits and letters that is no word. An empty string when there is none.
       schema:
         type: object
         properties:
-          alt_text: {type: string}
-          review_needed: {type: boolean}
-          review_reason: {type: string}
-        required: [alt_text, review_needed, review_reason]
-      assertions:
-        - expr: '.review_needed or (.alt_text | length) > 0'
-          feedback: "alt_text is empty. Describe the figure, or set review_needed."
+          printed: {type: string}
+        required: [printed]
 
   - agent: transform
-    description: "Turn the alt text check the model made into a review flag"
+    description: "Put the link of a code after the heading above it, and take a misread caption from the second reading or its spelling from the address"
     config:
       update: [items]
-      value: '.items |= map(if .metadata.kind == "image" and .metadata.accessibility != null and .metadata.accessibility.flags == null then .metadata.accessibility |= (.flags = (if .review_needed == true then [{code: "alt_text", step: "alt_text", reason: (.review_reason // "")}] else [] end)) else . end)'
+      value: |
+        .items |= map(if .metadata.remediation != null then ([.metadata.blocks[] | select(.type == "figure") | .id]) as $figures
+          | (.metadata.code_text.printed // "") as $again
+          | .metadata.remediation.blocks |= reduce ([.[] | select(.type == "paragraph" and (.id | rtrimstr("-link") | IN($figures[])))] | reverse[]) as $l (.;
+              map(.id) as $ids | ($ids | index($l.id)) as $i | ([range(0; $i) as $k | select(.[$k].type == "heading") | $k] | (last // -1) + 1) as $to
+              | ($l.text | capture("^\\[(?<caption>[^\\]]*)\\]\\((?<url>.*)\\)$") // null) as $m
+              | (if $m != null and $again != "" and ([$m.url | splits("[/?&=#]")] | index([$again])) != null then $again else null end) as $read
+              | (if $m == null then $l.text else ($read // ([$m.url | splits("[/?&=#]") | select(length == ($m.caption | length) and length > 0) | . as $part | select(([range(0; length) | select($part[.:. + 1] == $m.caption[.:. + 1])] | length) >= 0.75 * length)] | first) // $m.caption) as $c | "[" + $c + "](" + $m.url + ")" end) as $text
+              | del(.[$i]) | .[:$to] + [$l | .text = $text | if $read != null then .flags += [{code: "link_caption", step: "links", reason: ("the text of this link was read again from the page, was: " + $m.caption)}] elif $m != null and ($text | contains("[" + $m.caption + "]")) and ($m.url | contains($m.caption) | not) then .flags += [{code: "link_caption", step: "links", reason: "the text of this link is not part of its address, check it against the page"}] else . end] + .[$to:]) else . end)
 
   - agent: extract
-    description: "List the words of an alt text that name a colour or guess how the figure looks"
+    description: "Find print, pictures and marks of the page that are in none of the output"
     config:
-      foreach: '.items[] | select(.metadata.kind == "image" and .metadata.accessibility.review_needed != null and .metadata.accessibility.alt_text != "")'
-      input: ".metadata.accessibility.alt_text"
-      path: ".metadata.accessibility"
-      on_error: '{unchecked: true}'
-      model: ${.config.verify_model}
-      concurrency: ${.config.page_concurrency}
-      retries: 3
-      prompt: |
-        You are given the alt text of a figure in a school textbook. It may be in any language.
-        Leave out everything inside quotation marks, which is printed in the figure.
-
-        In colour_words, list every word that names a colour or a shade, or says how light,
-        dark or bright something is. In guess_words, list every word or phrase that guesses or
-        interprets instead of describing: it says how something looks or what it resembles,
-        estimates a size by eye, or says what the figure teaches or means.
-
-        Copy each entry exactly as it is written in the alt text. Return an empty list when
-        there is none.
-      schema:
-        type: object
-        properties:
-          colour_words: {type: array, items: {type: string}}
-          guess_words: {type: array, items: {type: string}}
-        required: [colour_words, guess_words]
-      assertions:
-        - expr: 'def norm: " " + (gsub("\"[^\"]*\"|“[^”]*”"; "") | ascii_downcase | [splits("[^\\p{L}\\p{M}\\p{N}\u200c\u200d]+") | select(. != "")] | join(" ")) + " "; ($item.metadata.accessibility.alt_text | norm) as $text | all((.colour_words + .guess_words)[]; norm as $word | $word != "  " and ($text | contains($word)))'
-          feedback: "Copy every entry exactly as it is written in the alt text, outside quotation marks."
-
-  - agent: transform
-    description: "Flag an alt text the judge found a colour or a guess in"
-    config:
-      update: [items]
-      value: '.items |= map(if .metadata.kind == "image" and .metadata.accessibility != null then .metadata.accessibility |= (.flags += [(select(.unchecked == true) | {code: "alt_text_unchecked", step: "alt_text", reason: "alt text was not checked for colour or guess words"}), (select((.colour_words // []) != []) | {code: "alt_text_colour", step: "alt_text", reason: "alt text may name a colour"}), (select((.guess_words // []) != []) | {code: "alt_text_guess", step: "alt_text", reason: "alt text may guess how the figure looks"})]) else . end)'
-
-  - agent: extract
-    description: "Rewrite an alt text that names a colour so that it names none"
-    config:
-      foreach: '.items[] | select(.metadata.kind == "image" and ((.metadata.accessibility.flags // []) | any(.code == "alt_text_colour")))'
+      foreach: |
+        ([.items[] | select(.metadata.kind == "image") | {key: .id, value: (.metadata.accessibility.alt_text // "")}] | from_entries) as $alt
+        | .items[] | select(.metadata.remediation != null)
+        | . + {output: [.metadata.remediation.blocks[] | {type, text: ([.text] + ([.markers, .items] | transpose | map(join(" "))) + .header + [.rows[][]] | map(select(. != "")) | join(" | "))}
+              + (if .type == "figure" then {picture: ($alt[.image_id] // "")} else {} end)],
+            removed: [.metadata.remediation.removed_artifacts[].value, .metadata.continued[]?],
+            places: [.metadata.page_flags[]? | select(.code == "text_missing") | .reason]}
       input: "[.id]"
-      context: '"Alt text:\n" + .metadata.accessibility.alt_text + "\n\nWords to remove: " + (.metadata.accessibility.colour_words | tojson)'
-      path: ".metadata.alt_text_check"
-      on_error: '{alt_text: ""}'
+      attach: source
+      context: '"Output: " + (.output | tojson) + "\n\nLeft out on purpose: " + (.removed | tojson) + "\n\nPlaces to look at first: " + (.places | tojson)'
+      path: ".metadata.missing"
+      on_error: "null"
       model: ${.config.verify_model}
       concurrency: ${.config.page_concurrency}
       retries: 3
+      timeout: 60
       prompt: |
-        You are given a figure from a school textbook, its alt text, and the words to remove
-        from that alt text. The alt text is for a reader who has no sight, and that reader
-        cannot use colour. Work from the alt text. Use the figure only to check a label or a
-        position that you keep. Never add anything the alt text does not already say.
-
-        Rewrite it without those words, and without any other word for a colour or a shade.
-        Keep every other fact, every number and every printed label
-        exactly, and point at things by label, position, shape, pattern, count or order. When
-        a colour is the only thing that tells two parts apart, say that the parts are
-        different and keep their labels. Text inside quotation marks is printed in the figure:
-        keep it exactly. Never say anything about colour itself, not even that no colour is
-        named. Write in the language of the alt text.
+        You are given one page of a textbook and the output that was made from it for a reader with no
+        sight: its text blocks, and for each picture the alt text. Go over the page from top to bottom, box
+        by box and picture by picture, and list what a reader needs and the output does not hold.
+        - text: printed words, numbers or labels that are in no block and in no alt text, also those inside
+          a picture, a table or a box. In printed, copy them exactly, up to about twenty words.
+        - picture: a picture, drawing or table that you see printed on this page and that has no block. In printed, copy its label, or an empty string.
+          Name one also when two printed pictures became one block and one of them is described nowhere.
+          Never name a picture because its alt text could say more. The text can speak of figures that are
+          printed on another page, as the answers to exercises do: those are not missing.
+        - count: a count, a value or a mark that the output gives in another way than the page, such as
+          a row of symbols with one too many. In printed, copy what the page shows.
+        In place, say in a few words where it is on the page and what it is. In seen, say what is printed at
+        that place: the words, or the lines and shapes of the picture. When only blank paper or other
+        text is there, leave the entry out.
+        List only what a reader needs to understand the page or to answer its questions. Never list a colour:
+        colours are left out on purpose. Do not list page numbers, running headers and footers, print marks, icons, borders and other
+        decoration, what was left out on purpose, a picture whose alt text is empty, or text that
+          the output holds in other words, in another order or with another spelling. Never list an empty
+          cell, a blank line or a blank box that waits for an answer, nor its number. An empty list is a good answer.
       schema:
-        type: object
-        properties:
-          alt_text: {type: string}
-        required: [alt_text]
-      assertions:
-        - expr: 'def norm: " " + (gsub("\"[^\"]*\"|“[^”]*”"; "") | ascii_downcase | [splits("[^\\p{L}\\p{M}\\p{N}\u200c\u200d]+") | select(. != "")] | join(" ")) + " "; (.alt_text | norm) as $text | $text != "  " and all($item.metadata.accessibility.colour_words[]; norm as $word | $text | contains($word) | not)'
-          feedback: "alt_text is empty or still holds one of the words to remove. Rewrite it without them."
-        - expr: 'def kept: [scan("\"[^\"]*\"|“[^”]*”|\\p{N}+(?:[.,]\\p{N}+)*")] | sort; (.alt_text | kept) == ($item.metadata.accessibility.alt_text | kept)'
-          feedback: "alt_text must hold the same numbers and the same quoted labels as the original."
+        type: array
+        items:
+          type: object
+          properties:
+            kind: {type: string, enum: [text, picture, count]}
+            printed: {type: string}
+            place: {type: string}
+            seen: {type: string}
+          required: [kind, printed, place, seen]
 
   - agent: transform
-    description: "Use the rewritten alt text"
+    description: "Flag what the output lacks, drop a flag of the PDF comparison that the page reading does not confirm, and flag a page whose OCR, decision or table reading failed"
     config:
       update: [items]
-      value: '.items |= map(if .metadata.alt_text_check != null then .metadata.alt_text_check.alt_text as $new | (if $new != "" then .metadata.accessibility |= (.alt_text = $new | .flags |= map(select(.code != "alt_text_colour"))) else . end) | del(.metadata.alt_text_check) else . end)'
+      value: |
+        def core: ascii_downcase | gsub("\\\\[a-z]+|[^\\p{L}\\p{M}\\p{N}]"; "");
+        ([.items[] | select(.metadata.kind == "image") | {key: .id, value: (.metadata.accessibility.alt_text // "")}] | from_entries) as $alt
+        | .items |= map(if .metadata.remediation != null then
+            if .metadata.missing == null then .metadata.page_flags += [{code: "not_compared", step: "missing", reason: "the output of this page could not be compared with the print, check it for missing text"}]
+            else .metadata.prints_picture as $prints_picture | ([.metadata.remediation.blocks[] | .text, ([.markers, .items] | transpose[][]), .header[], .rows[][], $alt[.image_id]] | map(. // "") | join("") | core) as $output
+              | [.metadata.missing[] | (.printed | core) as $core | select(.kind != "picture" or $prints_picture != false) | select(.kind != "text" or ($core | length) > 0 and (($core | length) < 3 or ($output | contains($core) | not)))] as $missing
+              | .metadata.page_flags = [.metadata.page_flags[]? | select(.code != "text_missing")] + [$missing[]
+                  | {code: ({text: "text_missing", picture: "picture_missing", count: "count_differs"}[.kind]), step: "missing",
+                     reason: (({text: "printed text is not in the output: ", picture: "a printed picture is not in the output: ", count: "the output gives a count, a value or a mark in another way than the page: "}[.kind]) + ([.printed, .place] | map(select(. != "")) | join(" - ")))}]
+            end | del(.metadata.missing) else . end
+          | if .metadata.ocr_error != null then .metadata.page_flags += [{code: "ocr_failed", step: "ocr", reason: "the text of this page could not be read, so its text is missing"}] else . end
+          | if .metadata.degraded then .metadata.page_flags += [{code: "decision_failed", step: "decisions", reason: "page decision unavailable, check the whole page"}] else . end
+          | if (.metadata | has("list_items")) and .metadata.list_items == null then .metadata.page_flags += [{code: "labels_unread", step: "list_labels", reason: "the printed list labels could not be read, so the numbers are those of the OCR, check them"}] else . end
+          | if (.metadata | has("colour_marks")) and .metadata.colour_marks == null then .metadata.page_flags += [{code: "cells_unread", step: "cell_marks", reason: "the fill and the pictures of the table cells and the colours in the text could not be read, check the tables"}] else . end)
 
   - agent: aggregate_review_feedback
     description: "Merge every review flag of a block and of an alt text into the reason the reviewer reads"
@@ -495,8 +984,41 @@ steps:
       value: '.'
     validation:
       - mode: before
-        expr: '((.metadata.step_errors // []) | length) * 4 <= ([.items[] | select(.metadata.blocks != null or .metadata.kind == "image")] | length)'
-        message: "More than a quarter of the pages and figures fell back after a model error"
+        expr: '([(.metadata.step_errors // [])[].item, (.items[] | select(.metadata.ocr_error != null) | .id)] | unique | length) as $failed | $failed <= 1 or $failed * 4 <= ([.items[] | select(.metadata.blocks != null or .metadata.kind == "image")] | length)'
+        message: "More than a quarter of the pages and figures fell back after an OCR or model error"
+
+  - agent: transform
+    description: "Keep every printed list label: only labels that count up stay a Markdown list, across blocks and pages, and the others become text"
+    config:
+      update: [items]
+      value: |
+        def counts_up: . as $labels
+          | ($labels[0] | [capture("^(?<open>\\()?(?<label>[0-9]+|[a-hj-z])(?<close>[.)])$")][0]) as $first
+          | $first != null and ($first.open == null or $first.close == ")")
+            and $labels == [range($labels | length) as $n | ($first.open // "") + ($first.label | if test("[0-9]") then tonumber + $n | tostring else [explode[0] + $n] | implode end) + $first.close];
+        def as_text: sub("^(?<open>\\(?)(?<label>[0-9A-Za-z]+)(?<close>[.)])$"; if .open == "(" then "\\(" + .label + .close else .label + "\\" + .close end);
+        (.items[].metadata.remediation.blocks[]? | select(.type == "paragraph") | .text) |= gsub("^(?<open>\\(?)(?<label>[0-9]+|[A-Za-z]|[ivxlcdmIVXLCDM]+)(?<close>[.)])(?=\\s|$)"; "\(.open)\(.label)\(.close)" | as_text)
+        | [[.items | to_entries[] | select(.value.metadata.remediation != null)] | sort_by(.value.metadata.page)[] | .key as $item
+          | {page: true}, (.value.metadata.remediation.blocks | to_entries[] | .key as $block | .value
+            | if .type == "list" and (.items | length) > 0
+              then (select(.text != "") | {text: true}), (range(.items | length) as $n | {path: [$item, "metadata", "remediation", "blocks", $block], n: $n, depth: .depths[$n], label: .markers[$n]})
+              elif .table_of != "" or ((.type | IN("paragraph", "heading", "list")) and (.text | test("\\S") | not)) then empty
+              else {text: true} end)] as $parts
+        | [foreach ($parts | to_entries[]) as {key: $id, value: $part} ({above: [], runs: []};
+            if $part.page then .above = [] | .out = null
+            elif $part.text then .above = [] | .runs = [] | .out = null
+            else .above = [.above[] | select(. < $part.depth)] + [$part.depth] | (.above | length) as $level
+              | .runs = .runs[:$level] | .runs[$level - 1] = (if $part.label == "" then null else .runs[$level - 1] // $id end)
+              | .out = $part + {level: $level, run: .runs[$level - 1]} end;
+            .out | select(. != null))] as $labels
+        | ([$labels[] | select(.run != null)] | group_by(.run) | map({key: (.[0].run | tostring), value: (map(.label) | counts_up)}) | from_entries) as $lists
+        | reduce $labels[] as $x (. + {above: []};
+            ($x.run == null or $lists[$x.run | tostring]) as $list
+            | .above = .above[:$x.level - 1]
+            | setpath(["items"] + $x.path + ["depths", $x.n]; [.above[] | select(.)] | length)
+            | if $list then . else setpath(["items"] + $x.path + ["markers", $x.n]; $x.label | as_text) end
+            | .above += [$list])
+        | del(.above)
 
   - agent: lineage
     description: "Record the run for audit"

@@ -2,12 +2,17 @@ from __future__ import annotations
 
 import json
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from bson import ObjectId
 from pydantic import ValidationError as PydanticValidationError
 
-from app.consumers.textbook_remediation_consumer import _resolve_models
+from app.consumers.textbook_remediation_consumer import (
+    _process_job,
+    _resolve_language,
+    _resolve_models,
+)
 from app.controllers.textbook_remediation_controller import (
     assign_remediation_job,
     get_remediation_artifact,
@@ -491,13 +496,24 @@ async def test_review_summary_skips_a_null_rule_without_dropping_later_rows(repo
 
 
 @pytest.mark.asyncio
+async def test_removed_text_reaches_the_review_summary(repo, db):
+    job = await repo.record_artifacts((await _create(repo)).job_id, {"unresolved": "https://blob/u.jsonl"}, {})
+    record = {"page": 2, "type": "removed_text", "text": "ISBN 978-93-5292-000-0", "reason": "print information", "needs_check": False}
+    blob = _StubBlob({"https://blob/u.jsonl": json.dumps(record).encode("utf-8")})
+
+    (item,) = (await get_review_summary(job.job_id, user={"tenant_id": "tenant-a"}, service=TextbookRemediationService(db, blob))).flagged_items
+
+    assert (item.type, item.text, item.needs_check) == ("removed_text", "ISBN 978-93-5292-000-0", False)
+
+
+@pytest.mark.asyncio
 async def test_review_summary_reassembles_lines_split_across_chunks(repo, db):
     created = await _create(repo)
     alt = "\n".join([
         json.dumps({"id": "d1", "image_name": "fig1.png", "alt_text": "A chart"}),
         json.dumps({"id": "d2", "image_name": "fig2.png", "alt_text": "A graph"}),
     ])
-    unresolved = json.dumps({"id": "u1", "type": "unresolved_figure", "reason": "blurry"})
+    unresolved = json.dumps({"id": "u1", "type": "unresolved_figure", "reason": "blurry", "needs_check": True})
     remediation = "\n".join([
         json.dumps({"rule": "table_summary", "id": "t1"}),
         json.dumps({"rule": "other"}),
@@ -622,11 +638,22 @@ def test_render_page_jpeg_caps_an_oversized_page():
         assert max(image.size) <= MAX_PAGE_PX
 
 
-def test_resolve_language_returns_none_when_nothing_is_detectable(tmp_path):
-    from app.consumers.textbook_remediation_consumer import _resolve_language
+@pytest.mark.parametrize(
+    ("chosen", "printed", "expected"),
+    [("mr", "hi", ("mr", "Marathi")), ("auto", "hi", ("hi", "Hindi")), ("auto", "", ("en", "English")), ("auto", "xx?", ("en", "English"))],
+)
+def test_the_chosen_language_wins_over_the_detected_one(tmp_path, chosen, printed, expected):
+    raw = tmp_path / "raw.md"
+    raw.write_text("All living organisms require food to grow.", encoding="utf-8")
 
-    job = SimpleNamespace(job_id="j1", language="auto")
-    assert _resolve_language(job, True, None, tmp_path / "missing.md") is None
+    assert _resolve_language(chosen, {"metadata": {"book": {"language_code": printed}}}, raw) == expected
+
+
+def test_resolve_language_returns_none_when_nothing_is_detectable(tmp_path):
+    raw = tmp_path / "raw.md"
+    raw.write_text("12 + 3", encoding="utf-8")
+
+    assert _resolve_language("auto", {"metadata": {"book": {"language_code": ""}}}, raw) is None
 
 
 @pytest.mark.asyncio
@@ -685,7 +712,7 @@ def test_resolve_models_falls_back_to_omni_default_when_block_tree_step_has_no_m
     path = _write_pipeline_yaml(tmp_path, "")
     monkeypatch.setattr("app.consumers.textbook_remediation_consumer.PIPELINE_PATH", path)
     monkeypatch.setattr("app.consumers.textbook_remediation_consumer.omni_settings.default_chat_completion_model", "omni-default")
-    monkeypatch.setattr("app.consumers.textbook_remediation_consumer.get_settings", lambda: SimpleNamespace(mistral_ocr_model=None))
+    monkeypatch.setattr("app.consumers.textbook_remediation_consumer.get_settings", lambda: SimpleNamespace(mistral_ocr_model=None, default_chat_completion_model=""))
     monkeypatch.delenv("MISTRAL_OCR_MODEL", raising=False)
     job = RemediationJob(
         job_id="j", tenant_id="t", source_name="book.pdf", source_url="u", language="kn", status="running", stage="ocr",
@@ -700,12 +727,54 @@ def test_resolve_models_falls_back_to_omni_default_when_block_tree_step_has_no_m
 
 def test_resolve_models_reads_block_tree_model_when_step_declares_it(monkeypatch, tmp_path):
     path = _write_pipeline_yaml(tmp_path, '    model: ${.config.verify_model}\n')
+    monkeypatch.setenv("DEFAULT_CHAT_COMPLETION_MODEL", "")
     monkeypatch.setattr("app.consumers.textbook_remediation_consumer.PIPELINE_PATH", path)
     job = RemediationJob(
         job_id="j", tenant_id="t", source_name="book.pdf", source_url="u", language="kn", status="running", stage="ocr",
     )
     models = _resolve_models(job)
     assert models.block_tree == "azure-responses:gpt-4.1-mini"
+
+
+@pytest.mark.asyncio
+async def test_the_configured_chat_model_runs_the_pipeline_and_is_reported(monkeypatch):
+    monkeypatch.setenv("DEFAULT_CHAT_COMPLETION_MODEL", "azure-responses:configured")
+    run = AsyncMock(side_effect=RuntimeError("stop after the pipeline call"))
+    monkeypatch.setattr("app.consumers.textbook_remediation_consumer.run_pipeline", run)
+    monkeypatch.setattr("app.consumers.textbook_remediation_consumer._upload_source_pages", AsyncMock(return_value=1))
+    service = AsyncMock()
+    job = RemediationJob(
+        job_id="j", tenant_id="t", source_name="book.pdf", source_url="u", language="kn", status="running", stage="ocr",
+    )
+
+    with pytest.raises(RuntimeError, match="stop after"):
+        await _process_job(job, service, AsyncMock())
+
+    assert run.await_args.args[3]["verify_model"] == "azure-responses:configured"
+    models = service.update_models.await_args.args[1]
+    assert {models.verify, models.block_tree, models.alt_text} == {"azure-responses:configured"}
+
+
+@pytest.mark.asyncio
+async def test_translation_uses_the_stored_code(monkeypatch):
+    consumer = "app.consumers.textbook_remediation_consumer."
+    metrics = {"total_pages": 1, "processed_pages": 1, "diagrams_described": 0, "tables_fixed": 0, "flagged_items_count": 0}
+    translate = AsyncMock(return_value={"translated_md": "u"})
+    monkeypatch.setattr(consumer + "run_pipeline", AsyncMock(return_value={"metadata": {"book": {"language_code": "mar"}}}))
+    monkeypatch.setattr(consumer + "_upload_source_pages", AsyncMock(return_value=1))
+    monkeypatch.setattr(consumer + "render_remediation", lambda ctx, out: {"metrics": metrics})
+    monkeypatch.setattr(consumer + "_upload", AsyncMock(return_value={}))
+    monkeypatch.setattr(consumer + "run_translation", translate)
+    service = AsyncMock()
+    job = RemediationJob(
+        job_id="j", tenant_id="t", source_name="book.pdf", source_url="u", language="detecting", target_language="en",
+        status="running", stage="ocr",
+    )
+
+    await _process_job(job, service, AsyncMock())
+
+    service.update_language.assert_awaited_once_with("j", "mr", "Marathi")
+    assert translate.await_args.args[2:4] == ("en", "mr")
 
 
 def test_resolve_models_finds_every_model_step_of_the_shipped_pipeline():

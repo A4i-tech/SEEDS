@@ -269,6 +269,22 @@ describe('ReviewRemediateScreen header', () => {
     expect(await screen.findByText('Incomplete text: cut off')).toBeTruthy()
   })
 
+  it('lists a flag that needs no check in a closed list without counting its page', async () => {
+    vi.mocked(getReviewJob).mockResolvedValue(job)
+    vi.mocked(getReviewSummary).mockResolvedValue({
+      ...summary,
+      flagged_items: [{ id: 'f1', page: 1, type: 'removed_text', text: '12', reason: 'Page number', needs_check: false }],
+    })
+    vi.mocked(getArtifactMarkdown).mockResolvedValue('<!-- page 1 -->\n\nBody')
+    renderWithProviders(<ReviewRemediateScreen />)
+    const removed = await screen.findByRole('button', { name: 'Removed from this page (1)' })
+    expect(screen.queryByText('Page number: 12')).toBeNull()
+    fireEvent.click(removed)
+    expect(await screen.findByText('Page number: 12')).toBeInTheDocument()
+    expect(screen.queryByRole('note')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Next flagged page' })).toBeNull()
+  })
+
   it('reopens on the page the volunteer left', async () => {
     saveResumePage('job-1', 1)
     vi.mocked(getReviewJob).mockResolvedValue(job)

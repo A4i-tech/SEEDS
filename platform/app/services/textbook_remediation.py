@@ -464,7 +464,7 @@ class TextbookRemediationService:
                             type=str(item.get("type") or "unresolved_figure"),
                             text=str(item.get("text") or item.get("alt_text") or ""),
                             reason=str(item.get("reason") or "Needs manual check"),
-                            needs_check=True,
+                            needs_check=item["needs_check"],
                         )
                     )
             except Exception as exc:

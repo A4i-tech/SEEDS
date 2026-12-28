@@ -434,6 +434,7 @@ void i18n.use(initReactI18next).init({
           language: 'Language: {{language}}',
           verifiedSaved: 'Verified and saved to Library',
           pagesNeedCheck: '{{count}} pages need a check',
+          removedFromPage: 'Removed from this page ({{count}})',
           scanTitle: 'Original scan',
           scanAlt: 'Original scan, page {{page}}',
           scanLoading: 'Loading scan…',

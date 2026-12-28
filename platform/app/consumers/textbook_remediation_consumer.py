@@ -31,10 +31,7 @@ from app.models.remediation_job import (
 )
 from app.platform.settings import get_settings
 from app.providers.blob_storage import BlobStorageProvider, get_blob_storage_provider
-from app.remediation.detect_language import (
-    detect_language,
-    normalize_language_name,
-)
+from app.remediation.detect_language import detect_language, resolve_language
 from app.remediation.render import render_remediation
 from app.remediation.run_pipeline import omni_settings, run_pipeline
 from app.remediation.translate import run_translation
@@ -62,7 +59,7 @@ def _resolve_model_ref(model: object, parameters: dict[str, object]) -> str:
     if not match:
         return str(model)
     default = parameters.get("properties", {}).get(match.group(1), {}).get("default")
-    return default or omni_settings.default_chat_completion_model
+    return get_settings().default_chat_completion_model or default or omni_settings.default_chat_completion_model
 
 
 def _step_model(steps: list[dict[str, object]], path: str, parameters: dict[str, object]) -> str | None:
@@ -170,47 +167,16 @@ async def _upload_images(blob_provider: BlobStorageProvider, job_id: str, search
     return count
 
 
-def _metadata_language(ctx_data: dict[str, object]) -> str | None:
-    book_meta = ctx_data.get("metadata", {}).get("book") or {}
-    if isinstance(book_meta, dict) and book_meta.get("language"):
-        return str(book_meta["language"]).strip()
-    for item in ctx_data.get("items", []):
-        if not isinstance(item, dict):
-            continue
-        meta = item.get("metadata") or {}
-        if not isinstance(meta, dict):
-            continue
-        book = meta.get("book")
-        if isinstance(book, dict) and book.get("language"):
-            return str(book["language"]).strip()
-        rem_lang = (meta.get("remediation") or {}).get("language")
-        if rem_lang:
-            return str(rem_lang).strip()
-    return None
-
-
-def _detect_body_language(raw_path: Path) -> str | None:
-    content = raw_path.read_text(encoding="utf-8", errors="ignore")
-    pages = re.split(r"<!--\s*page\s+\d+\s*-->", content)
-    sample = " ".join(s.strip() for s in pages[2:] if len(s.strip()) > 100) or content
-    return detect_language(sample) if sample.strip() else None
-
-
 def _resolve_language(
-    job: RemediationJob, is_auto: bool, ctx_data: dict[str, object] | None, raw_path: Path
-) -> str | None:
-    detected = _metadata_language(ctx_data) if ctx_data else None
-    if not detected and raw_path.exists():
-        try:
-            detected = _detect_body_language(raw_path)
-        except Exception as exc:
-            logger.warning("remediation: body language detection failed: %s", exc)
-    requested = job.language if not is_auto and job.language else None
-    if requested:
-        return normalize_language_name(requested)
-    if not detected or detected.lower() in ("auto", "detecting", "unknown"):
-        return None
-    return normalize_language_name(detected)
+    pipeline_lang: str, ctx_data: dict[str, object], raw_path: Path
+) -> tuple[str, str] | None:
+    if pipeline_lang != "auto":
+        return resolve_language(pipeline_lang)
+    if resolved := resolve_language(ctx_data["metadata"]["book"]["language_code"]):
+        return resolved
+    code = detect_language(re.sub(r"<!--\s*page\s+\d+\s*-->", "", raw_path.read_text(encoding="utf-8")))
+    logger.warning("remediation: the book profile has no language, language detection gave %s", code)
+    return resolve_language(code) if code else None
 
 
 async def _translate_if_requested(
@@ -285,9 +251,12 @@ async def _process_job(
 
         docx_path = out / artifact_filename(ArtifactName.DOCX)
 
+        params = {"language": pipeline_lang}
+        if chat_model := get_settings().default_chat_completion_model:
+            params["verify_model"] = chat_model
         ctx_data = await run_pipeline(
             PIPELINE_PATH, pdf, work,
-            {"language": pipeline_lang},
+            params,
             on_progress=make_progress_handler(JobStage.OCR),
             timeout=JOB_TIMEOUT_SECONDS,
             job_id=str(job.job_id),
@@ -305,11 +274,12 @@ async def _process_job(
         trail = out / artifact_filename(ArtifactName.REMEDIATION)
         unresolved = out / artifact_filename(ArtifactName.UNRESOLVED)
 
-        final_lang = _resolve_language(job, is_auto, ctx_data, raw)
+        final_lang = _resolve_language(pipeline_lang, ctx_data, raw)
         language_warning = None
         if final_lang:
-            await service.update_language(job.job_id, final_lang)
-            logger.info("remediation: updated final language for job_id=%s to %s", job.job_id, final_lang)
+            job.language = final_lang[0]
+            await service.update_language(job.job_id, *final_lang)
+            logger.info("remediation: updated final language for job_id=%s to %s", job.job_id, job.language)
         else:
             language_warning = "Could not detect the document language. Review the output and set the language manually."
             logger.warning("remediation: %s job_id=%s", language_warning, job.job_id)

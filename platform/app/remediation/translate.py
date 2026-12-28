@@ -9,7 +9,7 @@ from pathlib import Path
 from app.models.remediation_job import ARTIFACTS, AUTO_LANGUAGES, ArtifactName, artifact_filename
 from app.platform.settings import get_settings
 from app.providers.blob_storage import BlobStorageProvider
-from app.remediation.detect_language import language_name_to_code
+from app.remediation.detect_language import resolve_language
 from app.remediation.render import compile_docx_tex_pdf
 from app.remediation.run_pipeline import run_pipeline
 
@@ -57,13 +57,13 @@ async def run_translation(
     if source.lower() in (*AUTO_LANGUAGES, "", "unknown"):
         source = "auto"
     else:
-        code = language_name_to_code(source)
-        if code is None:
+        resolved = resolve_language(source)
+        if resolved is None:
             raise ValueError(
                 f"Source language {source_language!r} is not supported for translation. "
                 "Pick a language from GET /v1/languages."
             )
-        source = code
+        source = resolved[0]
 
     with tempfile.TemporaryDirectory() as workspace:
         work = Path(workspace)
