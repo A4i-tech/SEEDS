@@ -5,13 +5,15 @@ on:
     paths:
       - .github/scripts/**
       - .github/workflows/release-notes-test.yml
+      - .github/workflows/promote-pr.yml
+      - .github/workflows/release.yml
 
 permissions:
   contents: read
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
     steps:
       - uses: actions/checkout@v4
         with:

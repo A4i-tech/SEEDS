@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# usage: release-notes.sh version | notes <git-range> <version> [existing-body-file]   (needs GH_TOKEN, GITHUB_REPOSITORY)
+# usage: release-notes.sh version | notes <git-range> <version> [existing-body-file] [--release]   (needs GH_TOKEN, GITHUB_REPOSITORY)
 set -euo pipefail
 repo="${GITHUB_REPOSITORY:?}"
 
@@ -10,7 +10,9 @@ case "${1:?}" in
     printf '%s.%02d\n' "$ym" $((10#${last:-0} + 1))
     ;;
   notes)
-    exec python3 "$(dirname "$0")/release_notes.py" "${2:?}" "${3:?}" ${4:+"$4"}
+    : "${2:?}" "${3:?}"
+    shift
+    exec python3 "$(dirname "$0")/release_notes.py" "$@"
     ;;
   *)
     echo "usage: $0 version | notes <git-range> <version>" >&2

@@ -37,13 +37,13 @@ jobs:
           WEBHOOK_URL: ${{ secrets.RELEASE_WEBHOOK_URL }}
         run: |
           git fetch origin a4i/main
-          number=$(gh pr list --base a4i/main --head a4i/staging --state open --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0].number')
+          number=$(gh pr list --base a4i/main --head a4i/staging --state open --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0].number // empty')
           git fetch --tags origin
           version=$(.github/scripts/release-notes.sh version)
           existing=""
           if [ -n "$number" ]; then
             existing=$(mktemp)
-            gh api "repos/${{ github.repository }}/pulls/$number" --jq .body > "$existing"
+            gh api "repos/${{ github.repository }}/pulls/$number" --jq '.body // ""' > "$existing"
           fi
           body=$(.github/scripts/release-notes.sh notes origin/a4i/main..origin/a4i/staging "$version" $existing)
           created=false

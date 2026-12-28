@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """Build the release description: one bullet per ticket, PRs without a ticket listed by title.
 
-usage: release_notes.py <git-range> <version> [existing-body-file]  (needs gh, GH_TOKEN, GITHUB_REPOSITORY)
+usage: release_notes.py <git-range> <version> [existing-body-file] [--release]  (needs gh, GH_TOKEN, GITHUB_REPOSITORY)
 A ticket's verification comment carries: <!-- release-verify: pass|fail sha=<tested commit> note="<optional>" -->
 """
 import json, os, pathlib, re, subprocess, sys
 
 START, END = "<!-- release-notes:start -->", "<!-- release-notes:end -->"
-MARKER = re.compile(r'<!--\s*release-verify:\s*(pass|fail)\s+sha=(\S+?)(?:\s+note="([^"]*)")?\s*-->')
+MARKER = re.compile(r'<!--\s*release-verify:\s*(pass|fail)\s+sha=([0-9a-f]{40})(?:\s+note="([^"]*)")?\s*-->')
+TRUSTED = {"OWNER", "MEMBER", "COLLABORATOR"}
 REF_LINE = re.compile(r"^\s*(?:[-*]\s*)?refs?\b:?", re.I)
 REF_TOKEN = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/issues/(\d+)|([\w.-]+/[\w.-]+)#(\d+)|(?<![\w/])#(\d+)")
-STAGING = "a4i/staging"
+STAGING, MAIN = "a4i/staging", "a4i/main"
 
 
 def run(*cmd):
@@ -21,10 +22,17 @@ def gh(*args):
     return run("gh", *args)
 
 
-def merged_prs(repo, rng):
+def ticket_repo(repo):
+    return repo.split("/")[0] + "/.github"
+
+
+def merged_prs(repo, rng, release=False):
     owner, name = repo.split("/")
     seen = {}
-    for sha in run("git", "log", "--format=%H", rng).split():
+    shas = run("git", "log", "--format=%H", rng).split()
+    if release:
+        shas.append(run("git", "rev-parse", "HEAD").strip())
+    for sha in shas:
         rows = gh("api", f"repos/{repo}/commits/{sha}/pulls", "--jq",
                   f'.[] | select(.merge_commit_sha == "{sha}") | .number').split()
         for n in rows:
@@ -34,7 +42,8 @@ def merged_prs(repo, rng):
                     number title url body baseRefName mergeCommit { oid }
                     closingIssuesReferences(first: 20) { nodes { number url title repository { nameWithOwner } } }
                   } } }"""))["data"]["repository"]["pullRequest"]
-    return [p for p in seen.values() if p["baseRefName"] == STAGING and not re.match(r"(Release |Sync:)", p["title"])]
+    bases = (STAGING, MAIN) if release else (STAGING,)
+    return [p for p in seen.values() if p["baseRefName"] in bases and not re.match(r"(Release |Sync:)", p["title"])]
 
 
 def refs_in(body):
@@ -68,16 +77,19 @@ def tickets_of(pr, home):
 def verification(repo, num):
     best = None
     for line in gh("api", f"repos/{repo}/issues/{num}/comments", "--paginate", "--jq",
-                   ".[] | {url: .html_url, body, at: .created_at}").splitlines():
+                   ".[] | {url: .html_url, body, at: .created_at, assoc: .author_association}").splitlines():
         c = json.loads(line)
-        m = MARKER.search(c["body"] or "")
+        m = MARKER.search(c["body"] or "") if c.get("assoc") in TRUSTED else None
         if m and (best is None or c["at"] > best[0]):
             best = (c["at"], c["url"], *m.groups())
     return best
 
 
 def tested(oid, sha):
-    return subprocess.run(["git", "merge-base", "--is-ancestor", oid, sha], capture_output=True).returncode == 0
+    r = subprocess.run(["git", "merge-base", "--is-ancestor", oid, sha], capture_output=True, text=True)
+    if r.returncode in (0, 1):
+        return r.returncode == 0
+    raise subprocess.CalledProcessError(r.returncode, r.args, r.stdout, r.stderr)
 
 
 def short(pr):
@@ -85,11 +97,11 @@ def short(pr):
     return f"{pr['url'].rsplit('/pull/', 1)[0]}/commit/{oid[:8]}"
 
 
-def bullets(repo, rng):
-    prs = merged_prs(repo, rng)
+def bullets(repo, rng, release=False):
+    prs = merged_prs(repo, rng, release)
     by_ticket, loose = {}, []
     for pr in prs:
-        ts = tickets_of(pr, repo)
+        ts = tickets_of(pr, ticket_repo(repo))
         for key, val in ts.items():
             by_ticket.setdefault(key, [val, []])[1].append(pr)
         if not ts:
@@ -114,14 +126,14 @@ def bullets(repo, rng):
     return lines, bool(run("git", "log", "--format=%H", "-1", rng).strip())
 
 
-def block(repo, rng, version):
-    lines, has_commits = bullets(repo, rng)
+def block(repo, rng, version, release=False):
+    lines, has_commits = bullets(repo, rng, release)
     body = "\n".join(lines) if lines else ("No linked changes in this release." if has_commits else "No changes since the last release.")
     return f"{START}\n## Release {version}\n\n{body}\n{END}"
 
 
-def main(rng, version, existing=None):
-    new = block(os.environ["GITHUB_REPOSITORY"], rng, version)
+def main(rng, version, existing=None, release=False):
+    new = block(os.environ["GITHUB_REPOSITORY"], rng, version, release)
     old = pathlib.Path(existing).read_text() if existing else ""
     if START in old and END in old:
         head, rest = old.split(START, 1)
@@ -130,4 +142,5 @@ def main(rng, version, existing=None):
 
 
 if __name__ == "__main__":
-    print(main(*sys.argv[1:4]))
+    args = [a for a in sys.argv[1:] if a != "--release"]
+    print(main(*args[:3], release="--release" in sys.argv))
