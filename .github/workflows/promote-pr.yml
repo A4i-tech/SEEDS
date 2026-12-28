@@ -50,6 +50,10 @@ jobs:
         run: |
           git fetch origin a4i/main
           number=$(gh pr list --base a4i/main --head a4i/staging --state open --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0].number // empty')
+          if [ -z "$number" ] && [ "$(git rev-list --count origin/a4i/main..origin/a4i/staging)" = 0 ]; then
+            echo "Nothing to promote, a4i/staging has no commits ahead of a4i/main."
+            exit 0
+          fi
           git fetch --tags origin
           version=$(.github/scripts/release-notes.sh version)
           existing=""
