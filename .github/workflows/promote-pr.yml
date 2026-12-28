@@ -13,8 +13,19 @@ jobs:
   promote:
     runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
     steps:
-      - name: Mint a scoped App token
+      - name: Mint a scoped App token (app-token)
         id: app-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          app-id: ${{ vars.PROMOTIONS_BOT_APP_ID }}
+          private-key: ${{ secrets.PROMOTIONS_BOT_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: |
+            ${{ github.event.repository.name }}
+          permission-contents: read
+          permission-pull-requests: write
+      - name: Mint a scoped App token (read-token)
+        id: read-token
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
           app-id: ${{ vars.PROMOTIONS_BOT_APP_ID }}
@@ -24,8 +35,8 @@ jobs:
             ${{ github.event.repository.name }}
             .github
           permission-contents: read
-          permission-pull-requests: write
           permission-issues: read
+          permission-pull-requests: read
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -34,6 +45,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
+          READ_TOKEN: ${{ steps.read-token.outputs.token }}
           WEBHOOK_URL: ${{ secrets.RELEASE_WEBHOOK_URL }}
         run: |
           git fetch origin a4i/main
@@ -45,7 +57,7 @@ jobs:
             existing=$(mktemp)
             gh api "repos/${{ github.repository }}/pulls/$number" --jq '.body // ""' > "$existing"
           fi
-          body=$(.github/scripts/release-notes.sh notes origin/a4i/main..origin/a4i/staging "$version" $existing)
+          body=$(GH_TOKEN="$READ_TOKEN" .github/scripts/release-notes.sh notes origin/a4i/main..origin/a4i/staging "$version" $existing)
           created=false
           if [ -z "$number" ]; then
             created=true

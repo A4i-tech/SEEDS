@@ -6,7 +6,8 @@ repo="${GITHUB_REPOSITORY:?}"
 case "${1:?}" in
   version)
     ym=$(date +%Y.%m)
-    last=$({ gh pr list -R "$repo" --base a4i/main --state merged --search "Release in:title" --limit 100 --json title --jq '.[].title' | sed -nE "s/^Release ${ym}\.([0-9]+)\$/\1/p"; git tag -l "release-${ym}.*" | sed -nE "s/^release-${ym}\.([0-9]+)\$/\1/p"; } | sort -n | tail -1)
+    titles=$(gh pr list -R "$repo" --base a4i/main --state merged --search "Release in:title" --limit 100 --json title --jq '.[].title')
+    last=$({ printf '%s\n' "$titles" | sed -nE "s/^Release ${ym}\.([0-9]+)\$/\1/p"; git tag -l "release-${ym}.*" | sed -nE "s/^release-${ym}\.([0-9]+)\$/\1/p"; } | sort -n | tail -1)
     printf '%s.%02d\n' "$ym" $((10#${last:-0} + 1))
     ;;
   notes)

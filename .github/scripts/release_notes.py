@@ -43,7 +43,7 @@ def merged_prs(repo, rng, release=False):
                     closingIssuesReferences(first: 20) { nodes { number url title repository { nameWithOwner } } }
                   } } }"""))["data"]["repository"]["pullRequest"]
     bases = (STAGING, MAIN) if release else (STAGING,)
-    return [p for p in seen.values() if p["baseRefName"] in bases and not re.match(r"(Release |Sync:)", p["title"])]
+    return [p for p in seen.values() if p["baseRefName"] in bases and not re.match(r"(Release \d{4}\.|Sync:)", p["title"])]
 
 
 def refs_in(body):
@@ -135,7 +135,9 @@ def block(repo, rng, version, release=False):
 def main(rng, version, existing=None, release=False):
     new = block(os.environ["GITHUB_REPOSITORY"], rng, version, release)
     old = pathlib.Path(existing).read_text() if existing else ""
-    if START in old and END in old:
+    if START in old or END in old:
+        if old.count(START) != 1 or old.count(END) != 1 or old.index(START) > old.index(END):
+            sys.exit("Existing description has a broken release-notes block, fix it by hand.")
         head, rest = old.split(START, 1)
         return head + new + rest.split(END, 1)[1]
     return old.rstrip() + "\n\n" + new if old.strip() else new
