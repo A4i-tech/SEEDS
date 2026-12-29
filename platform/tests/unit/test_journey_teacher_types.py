@@ -33,7 +33,8 @@ async def test_login_and_me_return_the_classes_of_this_school(mock_db):
          "hashed_password": await hash_password(PASSWORD)}
     )
     tid = str(result.inserted_id)
-    await _class(mock_db, tid, grade=8, section="B", subject="Maths")
+    await _class(mock_db, tid, grade=8, section="B", subject="Maths", board="CBSE", medium="english")
+    await _class(mock_db, tid, grade=5, subject="Maths")
     await _class(mock_db, tid, grade=6, subject="Science", board="State", medium="kannada")
     await _class(mock_db, tid, name="free named")
     await _class(mock_db, tid, grade=7)

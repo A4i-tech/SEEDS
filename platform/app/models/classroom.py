@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import hashlib
 from datetime import datetime
+from typing import Annotated
 
 from bson import ObjectId
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+Section = Annotated[str, Field("A", pattern=r"^[A-Z0-9]{1,3}$")]
+ClassText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
 def section_id(
@@ -22,8 +26,12 @@ def section_id(
     if grade is None:
         raw = f"seeds-class|{class_id}"
     else:
-        raw = f"{school_id}|{board or ''}|{medium or ''}|{grade}|{section}|{subject or ''}"
+        raw = f"{school_id}|{board}|{medium}|{grade}|{section}|{subject}"
     return "sec_" + hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
+
+def class_key(grade: int, section: str, subject: str) -> tuple[int, str, str]:
+    return grade, section, subject.strip().casefold()
 
 
 class Classroom(BaseModel):
@@ -39,17 +47,18 @@ class Classroom(BaseModel):
     leaders: list[str] = Field(default_factory=list)  # ObjectId refs stored as str
     content_ids: list[str] = Field(default_factory=list)
     grade: int | None = Field(None, ge=1, le=12)
-    section: str = Field("A", pattern=r"^[A-Z0-9]{1,3}$")
+    section: Section
     subject: str | None = None
     board: str | None = None
     medium: str | None = None
     facilities: list[str] = Field(default_factory=list)
+    section_id: str | None = None  # stored once, so an edit keeps the id
     created_at: datetime | None = None
     updated_at: datetime | None = None
 
     @property
-    def section_id(self) -> str:
-        return section_id(
+    def sectionId(self) -> str:
+        return self.section_id or section_id(
             self.school_id, self.board, self.medium, self.grade, self.section, self.subject, self.id
         )
 

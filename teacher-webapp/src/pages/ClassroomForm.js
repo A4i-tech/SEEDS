@@ -55,7 +55,7 @@ const ClassroomForm = () => {
     leaders: [],
     content_ids: [],
     grade: "",
-    section: "A",
+    section: "",
     subject: "",
     board: "",
     medium: "",
@@ -89,7 +89,7 @@ const ClassroomForm = () => {
         leaders: data.leaders,
         content_ids: data.content_ids,
         grade: data.grade ?? "",
-        section: data.section ?? "",
+        section: data.section,
         subject: data.subject ?? "",
         board: data.board ?? "",
         medium: data.medium ?? "",
@@ -119,6 +119,11 @@ const ClassroomForm = () => {
     const studentSet = new Set(formData.students.map((s) => s.id));
     if (studentSet.size !== formData.students.length) {
       errors.students = "Duplicate students are not allowed";
+    }
+
+    const identity = ["grade", "subject", "board", "medium"].map((f) => String(formData[f]).trim());
+    if (identity.some(Boolean) && !identity.every(Boolean)) {
+      errors.identity = "Fill in grade, subject, board and medium together, or clear all four.";
     }
 
     setValidationErrors(errors);
@@ -242,17 +247,23 @@ const ClassroomForm = () => {
                 ),
               }}
             />
+            {validationErrors.identity && (
+              <Alert severity="error" sx={{ mt: 2 }}>
+                {validationErrors.identity}
+              </Alert>
+            )}
             <Box
               sx={{ mt: 2, display: "grid", gap: 2, gridTemplateColumns: { sm: "1fr 1fr" } }}
             >
               <TextField select label="Grade" value={formData.grade} onChange={handleFieldChange("grade")}>
+                <MenuItem value="">None</MenuItem>
                 {GRADES.map((grade) => (
                   <MenuItem key={grade} value={grade}>
                     {grade}
                   </MenuItem>
                 ))}
               </TextField>
-              <TextField label="Section" value={formData.section} onChange={handleSectionChange} />
+              <TextField label="Section" required={isEditMode} value={formData.section} onChange={handleSectionChange} />
               {TEXT_FIELDS.map(([field, label]) => (
                 <TextField
                   key={field}

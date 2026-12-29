@@ -4,6 +4,12 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.models.user import TimetableSlot
+
+
+class _Envelope(BaseModel):
+    success: bool = True
+
 
 class ClassStrength(BaseModel):
     boys: int | None = None
@@ -34,21 +40,11 @@ class ClassProfile(BaseModel):
     classes: list[ClassProfileItem]
 
 
-class ClassProfileResponse(BaseModel):
-    success: bool = True
+class ClassProfileResponse(_Envelope):
     data: ClassProfile
 
 
-class TimetableSlotItem(BaseModel):
-    model_config = ConfigDict(populate_by_name=True)
-
-    dayOfWeek: int
-    period: int
-    fromTime: str
-    toTime: str
-    grade: int = Field(alias="class")
-    section: str
-    subject: str
+class TimetableSlotItem(TimetableSlot):
     sectionId: str
 
 
@@ -58,8 +54,7 @@ class Timetable(BaseModel):
     timetableUpdatedAt: datetime | None
 
 
-class TimetableResponse(BaseModel):
-    success: bool = True
+class TimetableResponse(_Envelope):
     data: Timetable
 
 
@@ -75,6 +70,5 @@ class ScheduleNow(BaseModel):
     sectionId: str | None = None
 
 
-class ScheduleNowResponse(BaseModel):
-    success: bool = True
+class ScheduleNowResponse(_Envelope):
     data: ScheduleNow

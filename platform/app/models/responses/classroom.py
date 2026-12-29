@@ -36,12 +36,12 @@ class ClassroomDetailResponse(BaseModel):
     students: list[ClassMemberResponse] = []
     leaders: list[ClassMemberResponse] = []
     content_ids: list[str] = []
-    grade: int | None = None
+    grade: int | None
     section: str
-    subject: str | None = None
-    board: str | None = None
-    medium: str | None = None
-    facilities: list[str] = []
+    subject: str | None
+    board: str | None
+    medium: str | None
+    facilities: list[str]
     sectionId: str
     created_at: datetime | None = Field(None)
     updated_at: datetime | None = Field(None)
@@ -60,12 +60,12 @@ class ClassroomResponse(BaseModel):
     students: list[str] = []
     leaders: list[str] = []
     content_ids: list[str] = []
-    grade: int | None = None
+    grade: int | None
     section: str
-    subject: str | None = None
-    board: str | None = None
-    medium: str | None = None
-    facilities: list[str] = []
+    subject: str | None
+    board: str | None
+    medium: str | None
+    facilities: list[str]
     sectionId: str
     created_at: datetime | None = Field(None)
     updated_at: datetime | None = Field(None)
@@ -86,7 +86,7 @@ class ClassroomResponse(BaseModel):
             board=classroom.board,
             medium=classroom.medium,
             facilities=classroom.facilities,
-            sectionId=classroom.section_id,
+            sectionId=classroom.sectionId,
             created_at=classroom.created_at,
             updated_at=classroom.updated_at,
         )

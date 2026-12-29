@@ -8,6 +8,8 @@ from typing import Any, Literal
 from bson import ObjectId
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.models.classroom import ClassText
+
 
 class PyObjectId(str):
     """Custom type that validates MongoDB ObjectIds and stores them as str."""
@@ -61,7 +63,7 @@ class TimetableSlot(BaseModel):
     toTime: str
     grade: int = Field(alias="class")
     section: str
-    subject: str
+    subject: ClassText
 
 
 class User(BaseModel):

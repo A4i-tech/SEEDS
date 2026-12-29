@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 from fastapi import Depends
 from pymongo.asynchronous.database import AsyncDatabase
 
+from app.models.classroom import class_key
 from app.models.requests.user_requests import TimetableSlotRequest
 from app.models.responses.teacher_schedule import (
     ClassProfile,
@@ -41,7 +42,7 @@ class TeacherScheduleService:
             schoolId=school_id,
             classes=[
                 ClassProfileItem(
-                    sectionId=c.section_id,
+                    sectionId=c.sectionId,
                     name=c.name,
                     board=c.board,
                     medium=c.medium,
@@ -82,7 +83,7 @@ class TeacherScheduleService:
                 )
         section_ids = await self._section_ids(teacher_id, school_id)
         for n, s in enumerate(slots, start=1):
-            if (s.grade, s.section, s.subject) not in section_ids:
+            if class_key(s.grade, s.section, s.subject) not in section_ids:
                 raise AppError(
                     "SLOT_CLASS_UNKNOWN",
                     f"Slot {n}: class {s.grade} section {s.section} subject {s.subject} is not in your "
@@ -123,7 +124,7 @@ class TeacherScheduleService:
 
     async def _section_ids(self, teacher_id: str, school_id: str) -> dict[tuple, str]:
         classes = await self._class_repo.find_by_teacher_in_school(teacher_id, school_id)
-        return {(c.grade, c.section, c.subject): c.section_id for c in classes}
+        return {class_key(c.grade, c.section, c.subject): c.sectionId for c in classes if c.grade and c.subject}
 
     @staticmethod
     def _items(
@@ -132,7 +133,7 @@ class TeacherScheduleService:
         return [
             TimetableSlotItem(**s.model_dump(), sectionId=section_ids[key])
             for s in slots
-            if (key := (s.grade, s.section, s.subject)) in section_ids
+            if (key := class_key(s.grade, s.section, s.subject)) in section_ids
         ]
 
     @staticmethod
@@ -149,7 +150,7 @@ class TeacherScheduleService:
             raise AppError(
                 "INVALID_NOW", "now must be an ISO 8601 time, for example 2026-12-02T10:30:00+05:30. Fix the value."
             ) from None
-        return current if current.tzinfo else current.replace(tzinfo=_IST)
+        return current.astimezone(_IST) if current.tzinfo else current.replace(tzinfo=_IST)
 
 
 def get_teacher_schedule_service(db: AsyncDatabase[Any] = Depends(get_db)) -> TeacherScheduleService:

@@ -152,13 +152,16 @@ def require_role(*roles: str):
     return _check
 
 
-_require_teacher_role = require_role("teacher")
+def require_school_role(*roles: str):
+    async def _check(user: dict[str, Any] = Depends(require_role(*roles))) -> dict[str, Any]:
+        if not user.get("school_id"):
+            raise ForbiddenError("school_id claim required")
+        return user
+
+    return _check
 
 
-async def require_teacher(user: dict[str, Any] = Depends(_require_teacher_role)) -> dict[str, Any]:
-    if not user.get("school_id"):
-        raise ForbiddenError("school_id claim required")
-    return user
+require_teacher = require_school_role("teacher")
 
 
 # Convenience aliases kept for backward compatibility with existing Depends() callsites.

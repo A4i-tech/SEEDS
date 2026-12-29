@@ -16,7 +16,7 @@ from typing import Any
 from fastapi import Depends
 from pymongo.asynchronous.database import AsyncDatabase
 
-from app.models.classroom import Classroom
+from app.models.classroom import Classroom, class_key, section_id
 from app.models.requests.school_requests import (
     ClassroomCreate,
     ClassroomUpsertRequest,
@@ -211,12 +211,40 @@ class SchoolService:
         return await self._class_repo.create(data)
 
     async def upsert_classroom(self, body: ClassroomUpsertRequest, teacher_id: str, school_id: str) -> Classroom:
-        fields = body.model_dump(exclude={"id"}, exclude_unset=True, exclude_none=True)
+        fields = body.model_dump(exclude={"id"}, exclude_unset=True)
         if not body.id:
-            return await self.create_classroom(ClassroomCreate(school_id=school_id, teacher=teacher_id, **fields))
-        if (await self.get_classroom(body.id)).teacher != teacher_id:
+            data = ClassroomCreate(school_id=school_id, teacher=teacher_id, **fields)
+            await self._reject_duplicate_section(data, None, teacher_id, school_id)
+            return await self._store_section_id(await self.create_classroom(data))
+        stored = await self.get_classroom(body.id)
+        if stored.teacher != teacher_id:
             raise ForbiddenError("not classroom owner")
-        return await self.update_classroom(body.id, fields)
+        await self._reject_duplicate_section(stored.model_copy(update=fields), body.id, teacher_id, school_id)
+        return await self._store_section_id(await self.update_classroom(body.id, fields))
+
+    async def _store_section_id(self, c: Classroom) -> Classroom:
+        if c.section_id or c.grade is None:
+            return c
+        others = await self._class_repo.find_by_teacher_in_school(c.teacher, c.school_id)
+        sid = c.sectionId
+        # An edited class keeps its first id, so a later class with those values needs its own.
+        if any(o.id != c.id and o.sectionId == sid for o in others):
+            sid = section_id(c.school_id, None, None, None, c.section, None, c.id)
+        return await self.update_classroom(c.id, {"section_id": sid})
+
+    async def _reject_duplicate_section(
+        self, new: Classroom | ClassroomCreate, class_id: str | None, teacher_id: str, school_id: str
+    ) -> None:
+        # ponytail: check then write, no unique index; add one if concurrent saves happen.
+        if new.grade is None:
+            return
+        key = class_key(new.grade, new.section, new.subject)
+        for c in await self._class_repo.find_by_teacher_in_school(teacher_id, school_id):
+            if c.id != class_id and c.grade and c.subject and class_key(c.grade, c.section, c.subject) == key:
+                raise ConflictError(
+                    f"Your class '{c.name}' already has grade {new.grade}, section {new.section}, "
+                    f"{new.subject}. Change the section or edit that class."
+                )
 
     async def get_classroom(self, classroom_id: str) -> Classroom:
         """Fetch a classroom by its _id. Raises NotFoundError when not found."""
@@ -253,7 +281,7 @@ class SchoolService:
             board=classroom.board,
             medium=classroom.medium,
             facilities=classroom.facilities,
-            sectionId=classroom.section_id,
+            sectionId=classroom.sectionId,
             created_at=classroom.created_at,
             updated_at=classroom.updated_at,
         )

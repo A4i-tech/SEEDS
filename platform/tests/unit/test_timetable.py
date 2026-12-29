@@ -165,3 +165,11 @@ async def test_slot_without_a_current_class_is_dropped(mock_db, teacher, monkeyp
 
     assert (await _get(mock_db, teacher))["data"]["timetable"] == []
     assert (await _now(mock_db, teacher, MONDAY_0915))["data"]["inClass"] is False
+
+
+async def test_schedule_now_converts_utc_override_to_ist(mock_db, teacher, monkeypatch):
+    await _put(mock_db, teacher, [_slot()])
+    monkeypatch.setenv("ENV", "development")
+    get_settings.cache_clear()
+
+    assert (await _now(mock_db, teacher, "2026-12-07T03:45:00Z"))["data"]["inClass"] is True

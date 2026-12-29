@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel
+
+from app.models.user import TimetableSlot
 
 
 class StudentCreateRequest(BaseModel):
@@ -21,13 +23,5 @@ class TeacherUpdateRequest(BaseModel):
     password: str | None = None
 
 
-class TimetableSlotRequest(BaseModel):
-    model_config = ConfigDict(populate_by_name=True)
-
-    dayOfWeek: int = Field(ge=1, le=7)
-    period: int = Field(ge=1, le=12)
-    fromTime: str
-    toTime: str
-    grade: int = Field(alias="class")
-    section: str
-    subject: str
+class TimetableSlotRequest(TimetableSlot):
+    pass

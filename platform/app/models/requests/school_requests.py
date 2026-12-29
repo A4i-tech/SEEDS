@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.models.classroom import ClassText, Section
+
 
 class SchoolCreateRequest(BaseModel):
     name: str
@@ -44,10 +46,10 @@ class ClassroomUpsertRequest(BaseModel):
     leaders: list[str] = Field(default_factory=list)
     content_ids: list[str] = Field(default_factory=list)
     grade: int | None = Field(None, ge=1, le=12)
-    section: str | None = Field(None, pattern=r"^[A-Z0-9]{1,3}$")
-    subject: str | None = None
-    board: str | None = None
-    medium: str | None = None
+    section: Section
+    subject: ClassText | None = None
+    board: ClassText | None = None
+    medium: ClassText | None = None
     facilities: list[str] = Field(default_factory=list)
 
     model_config = {"populate_by_name": True}
@@ -62,6 +64,14 @@ class ClassroomUpsertRequest(BaseModel):
             raise ValueError("at least one student is required")
         return self
 
+    @model_validator(mode="after")
+    def _require_class_identity_together(self) -> ClassroomUpsertRequest:
+        group = ("grade", "subject", "board", "medium")
+        sent = self.model_fields_set.intersection(group)
+        if sent and (len(sent) < len(group) or len({getattr(self, f) is None for f in group}) > 1):
+            raise ValueError("enter grade, subject, board and medium together, or clear all four")
+        return self
+
 
 class ClassroomCreate(BaseModel):
     """Snake_case create DTO — model_dump() writes correct DB keys directly."""
@@ -73,7 +83,7 @@ class ClassroomCreate(BaseModel):
     leaders: list[str] = Field(default_factory=list)
     content_ids: list[str] = Field(default_factory=list)
     grade: int | None = Field(None, ge=1, le=12)
-    section: str = Field("A", pattern=r"^[A-Z0-9]{1,3}$")
+    section: Section
     subject: str | None = None
     board: str | None = None
     medium: str | None = None
