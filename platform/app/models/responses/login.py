@@ -6,6 +6,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt
 
+from app.models.classroom import Classroom
 from app.models.user import User
 
 
@@ -29,11 +30,19 @@ class AggregatorTokenResponse(TokenResponse):
     refresh_token: str
 
 
+class JourneyClass(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    board: str
+    grade: int = Field(alias="class")
+    medium: str
+    subject: str
+    section: str
+
+
 class JourneyTeacherProfile(BaseModel):
     language: str | None = None
-    board: str | None = None
-    grades: list[int] = []
-    subjects: list[str] = []
+    classes: list[JourneyClass] = []
 
 
 class JourneyUser(BaseModel):
@@ -57,15 +66,23 @@ class JourneyData(BaseModel):
     token: str | None = None
 
     @classmethod
-    def from_domain(cls, user: User, token: str | None = None) -> JourneyData:
+    def from_domain(cls, user: User, classes: list[Classroom], token: str | None = None) -> JourneyData:
         return cls(
             user=JourneyUser(
                 id=user.id, name=user.name, phone=user.phone or user.email,
                 profile={"teacher": JourneyTeacherProfile(
-                    language=user.language_preference, board=user.board, grades=user.grades, subjects=user.subjects,
+                    language=user.language_preference,
+                    classes=[
+                        JourneyClass(
+                            board=c.board or "CBSE", grade=c.grade, medium=c.medium or "english",
+                            subject=c.subject, section=c.section,
+                        )
+                        for c in classes
+                        if c.grade and c.subject
+                    ],
                 )},
             ),
-            permissions=[JourneyGrant(dep=user.school_id or f"teacher-{user.id}")],
+            permissions=[JourneyGrant(dep=user.school_id)],
             token=token,
         )
 

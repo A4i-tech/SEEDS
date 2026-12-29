@@ -815,6 +815,7 @@ class TestAuthService:
             email="bob@example.com",
             password="pass123",
             tenant_id="t1",
+            school_id="s1",
         )
         user = await register_teacher(tc, db)
         assert user.email == "bob@example.com"
@@ -825,7 +826,7 @@ class TestAuthService:
         from app.platform.error_handling import ConflictError
         from app.services.auth_service import TeacherCreate, register_teacher
 
-        tc = TeacherCreate(name="Bob2", email="bob2@example.com", password="pass123")
+        tc = TeacherCreate(name="Bob2", email="bob2@example.com", password="pass123", school_id="s1")
         await register_teacher(tc, db)
 
         with pytest.raises(ConflictError):

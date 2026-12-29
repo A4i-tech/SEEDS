@@ -88,9 +88,6 @@ class User(BaseModel):
     tenant_name: str | None = None  # Tenant.tenantName
     organisation: str | None = None  # UserInfo.organisation
     language_preference: str | None = None
-    board: str | None = None
-    grades: list[int] = Field(default_factory=list)
-    subjects: list[str] = Field(default_factory=list)
     # Encryption fields (UserInfo)
     encrypted_phone_number: str | None = None
     encryption_iv: str | None = None
@@ -137,9 +134,6 @@ class UserCreate(BaseModel):
     tenant_name: str | None = None
     organisation: str | None = None
     language_preference: str | None = None
-    board: str | None = None
-    grades: list[int] = Field(default_factory=list)
-    subjects: list[str] = Field(default_factory=list)
     is_active: bool = True
 
 

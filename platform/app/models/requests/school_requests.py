@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from app.models.classroom import RoomProfile
-
 
 class SchoolCreateRequest(BaseModel):
     name: str
@@ -50,18 +48,18 @@ class ClassroomUpsertRequest(BaseModel):
     subject: str | None = None
     board: str | None = None
     medium: str | None = None
-    room: RoomProfile | None = None
+    facilities: list[str] = Field(default_factory=list)
 
     model_config = {"populate_by_name": True}
 
     @model_validator(mode="after")
-    def _require_name_and_students_on_create(self) -> ClassroomUpsertRequest:
-        """Only enforced for create (id is None) — update is a partial patch."""
-        if self.id is None:
-            if not (self.name or "").strip():
-                raise ValueError("name is required")
-            if not self.students:
-                raise ValueError("at least one student is required")
+    def _require_name_and_students(self) -> ClassroomUpsertRequest:
+        """Required on create. On update, checked only when sent."""
+        create = not self.id
+        if (create or "name" in self.model_fields_set) and not (self.name or "").strip():
+            raise ValueError("name is required")
+        if (create or "students" in self.model_fields_set) and not self.students:
+            raise ValueError("at least one student is required")
         return self
 
 
@@ -79,7 +77,7 @@ class ClassroomCreate(BaseModel):
     subject: str | None = None
     board: str | None = None
     medium: str | None = None
-    room: RoomProfile | None = None
+    facilities: list[str] = Field(default_factory=list)
 
 
 class SchoolCreate(BaseModel):

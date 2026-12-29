@@ -23,6 +23,11 @@ export class ClassroomDto {
     this.students = raw.students; // list view: plain student ids
     this.leaders = raw.leaders; // list view: plain leader ids
     this.content_ids = raw.content_ids;
+    this.grade = raw.grade;
+    this.section = raw.section;
+    this.subject = raw.subject;
+    this.board = raw.board;
+    this.medium = raw.medium;
     this.created_at = raw.created_at;
     this.updated_at = raw.updated_at;
   }

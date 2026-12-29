@@ -19,7 +19,7 @@ class TestClassroomCreate:
         d = dto.model_dump()
         assert set(d.keys()) == {
             "school_id", "name", "teacher", "students", "leaders", "content_ids",
-            "grade", "section", "subject", "board", "medium", "room",
+            "grade", "section", "subject", "board", "medium", "facilities",
         }
 
     def test_no_camel_case_keys_leak(self):

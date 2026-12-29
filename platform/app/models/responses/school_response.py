@@ -46,9 +46,6 @@ class SchoolTeacherResponse(BaseModel):
     name: str
     phone_number: str | None = None
     role: str
-    board: str | None = None
-    grades: list[int] = []
-    subjects: list[str] = []
 
 
 class SchoolDashboardResponse(BaseModel):

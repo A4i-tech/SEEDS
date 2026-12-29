@@ -17,7 +17,11 @@ from fastapi import Depends
 from pymongo.asynchronous.database import AsyncDatabase
 
 from app.models.classroom import Classroom
-from app.models.requests.school_requests import ClassroomCreate, SchoolUpdateRequest
+from app.models.requests.school_requests import (
+    ClassroomCreate,
+    ClassroomUpsertRequest,
+    SchoolUpdateRequest,
+)
 from app.models.responses.classroom import ClassMemberResponse, ClassroomDetailResponse
 from app.models.responses.school_response import (
     SchoolDashboardResponse,
@@ -27,7 +31,12 @@ from app.models.responses.school_response import (
 from app.models.user import User, UserCreate, UserRole
 from app.platform.auth.dependencies import get_db
 from app.platform.auth.hashing import hash_password
-from app.platform.error_handling import ConflictError, NotFoundError, ValidationError
+from app.platform.error_handling import (
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+    ValidationError,
+)
 from app.repositories.classroom_repository import ClassroomRepository
 from app.repositories.ivr_repository import IVRRepository
 from app.repositories.user_repository import UserRepository
@@ -168,10 +177,7 @@ class SchoolService:
         """Return all teachers and content_creators for a given school."""
         all_users = await self._user_repo.find_all_by_tenant(tenant_id)
         return [
-            SchoolTeacherResponse(
-                id=str(u.id), name=u.name, phone_number=u.phone, role=u.role.value,
-                board=u.board, grades=u.grades, subjects=u.subjects,
-            )
+            SchoolTeacherResponse(id=str(u.id), name=u.name, phone_number=u.phone, role=u.role.value)
             for u in all_users
             if u.school_id == school_id and u.role.value in ("teacher", "content_creator")
         ]
@@ -203,6 +209,14 @@ class SchoolService:
 
     async def create_classroom(self, data: ClassroomCreate) -> Classroom:
         return await self._class_repo.create(data)
+
+    async def upsert_classroom(self, body: ClassroomUpsertRequest, teacher_id: str, school_id: str) -> Classroom:
+        fields = body.model_dump(exclude={"id"}, exclude_unset=True, exclude_none=True)
+        if not body.id:
+            return await self.create_classroom(ClassroomCreate(school_id=school_id, teacher=teacher_id, **fields))
+        if (await self.get_classroom(body.id)).teacher != teacher_id:
+            raise ForbiddenError("not classroom owner")
+        return await self.update_classroom(body.id, fields)
 
     async def get_classroom(self, classroom_id: str) -> Classroom:
         """Fetch a classroom by its _id. Raises NotFoundError when not found."""
@@ -238,7 +252,7 @@ class SchoolService:
             subject=classroom.subject,
             board=classroom.board,
             medium=classroom.medium,
-            room=classroom.room,
+            facilities=classroom.facilities,
             sectionId=classroom.section_id,
             created_at=classroom.created_at,
             updated_at=classroom.updated_at,

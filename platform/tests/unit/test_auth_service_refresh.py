@@ -330,7 +330,7 @@ class TestJourneyIdentity:
             )
             body = response.model_dump(by_alias=True, exclude_none=True)
             assert body["data"]["user"] == {"id": str(teacher.id), "name": "Teach", "phone": "9000000001",
-                "profile": {"teacher": {"grades": [], "subjects": []}},
+                "profile": {"teacher": {"classes": []}},
             }
             assert body["data"]["permissions"] == [
                 {"permission": "agentic.journey.use", "scopeType": "SCHOOL", "dep": "school-1"}
@@ -344,23 +344,20 @@ class TestJourneyIdentity:
             await AuthService(mock_db).login_teacher("9000000001", "wrong-pass")
 
     @pytest.mark.parametrize(
-        ("overrides", "code"),
+        "overrides",
         [
-            ({"is_active": False}, "ACCOUNT_OFF"),
-            ({"role": UserRole.CONTENT_CREATOR}, "NOT_A_TEACHER"),
-            ({"role": UserRole.TEXTBOOK_REMEDIATION_VOLUNTEER}, "NOT_A_TEACHER"),
+            {"is_active": False},
+            {"role": UserRole.CONTENT_CREATOR},
+            {"role": UserRole.TEXTBOOK_REMEDIATION_VOLUNTEER},
+            {"school_id": None},
         ],
     )
-    async def test_login_tells_inactive_and_non_teacher_what_to_do(self, mock_db, overrides, code):
-        await self._teacher(mock_db, **overrides)
-        with pytest.raises(AppError) as exc:
+    async def test_login_and_me_refuse_with_the_same_401(self, mock_db, overrides):
+        teacher = await self._teacher(mock_db, **overrides)
+        with pytest.raises(UnauthorizedError, match="Invalid credentials"):
             await AuthService(mock_db).login_teacher("9000000001", "teacher-pass")
-        assert exc.value.code == code
-
-    async def test_me_refuses_inactive_teacher(self, mock_db):
-        inactive = await self._teacher(mock_db, is_active=False)
-        with pytest.raises(UnauthorizedError):
-            await journey_me({"sub": str(inactive.id)}, AuthService(mock_db))
+        with pytest.raises(UnauthorizedError, match="Invalid credentials"):
+            await journey_me({"sub": str(teacher.id)}, AuthService(mock_db))
 
     async def test_logout_leaves_web_app_sessions_active(self, mock_db):
         teacher = await self._teacher(mock_db)

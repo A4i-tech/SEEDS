@@ -18,6 +18,12 @@ const toUpsertPayload = (classroomData) => ({
   students: classroomData.students.map((s) => s.id),
   leaders: classroomData.leaders.map((l) => l.id),
   content_ids: classroomData.content_ids,
+  // JSON drops undefined, so the backend keeps the stored value
+  grade: Number(classroomData.grade) || undefined,
+  section: classroomData.section || undefined,
+  subject: classroomData.subject.trim() || undefined,
+  board: classroomData.board.trim() || undefined,
+  medium: classroomData.medium.trim() || undefined,
 });
 
 export const createClassroom = async (classroomData) => {

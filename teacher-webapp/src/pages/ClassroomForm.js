@@ -15,6 +15,7 @@ import {
   Paper,
   InputAdornment,
   Autocomplete,
+  MenuItem,
 } from "@mui/material";
 import {
   ArrowBack as ArrowBackIcon,
@@ -33,6 +34,13 @@ import { showToast } from "../utils/toast";
 import { LoadingSpinner } from "../components/common/LoadingSpinner";
 import { PageContainer } from "../components/layout/PageContainer";
 
+const GRADES = Array.from({ length: 12 }, (_, i) => i + 1);
+const TEXT_FIELDS = [
+  ["subject", "Subject"],
+  ["board", "Board"],
+  ["medium", "Medium"],
+];
+
 const ClassroomForm = () => {
   const navigate = useNavigate();
   const { classroomId } = useParams();
@@ -46,6 +54,11 @@ const ClassroomForm = () => {
     students: [],
     leaders: [],
     content_ids: [],
+    grade: "",
+    section: "A",
+    subject: "",
+    board: "",
+    medium: "",
   });
   const [teacherStudentsList, setTeacherStudentsList] = useState([]);
   const [isLoadingStudents, setIsLoadingStudents] = useState(false);
@@ -75,6 +88,11 @@ const ClassroomForm = () => {
         students: data.students,
         leaders: data.leaders,
         content_ids: data.content_ids,
+        grade: data.grade ?? "",
+        section: data.section ?? "",
+        subject: data.subject ?? "",
+        board: data.board ?? "",
+        medium: data.medium ?? "",
       });
     } catch (err) {
       setErrorMsg("Failed to load classroom. Please try again.");
@@ -112,6 +130,15 @@ const ClassroomForm = () => {
     if (validationErrors.name) {
       setValidationErrors({ ...validationErrors, name: "" });
     }
+  };
+
+  const handleFieldChange = (field) => (e) => {
+    setFormData({ ...formData, [field]: e.target.value });
+  };
+
+  const handleSectionChange = (e) => {
+    const section = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 3);
+    setFormData({ ...formData, section });
   };
 
   const handleAddStudent = (event, value) => {
@@ -215,6 +242,26 @@ const ClassroomForm = () => {
                 ),
               }}
             />
+            <Box
+              sx={{ mt: 2, display: "grid", gap: 2, gridTemplateColumns: { sm: "1fr 1fr" } }}
+            >
+              <TextField select label="Grade" value={formData.grade} onChange={handleFieldChange("grade")}>
+                {GRADES.map((grade) => (
+                  <MenuItem key={grade} value={grade}>
+                    {grade}
+                  </MenuItem>
+                ))}
+              </TextField>
+              <TextField label="Section" value={formData.section} onChange={handleSectionChange} />
+              {TEXT_FIELDS.map(([field, label]) => (
+                <TextField
+                  key={field}
+                  label={label}
+                  value={formData[field]}
+                  onChange={handleFieldChange(field)}
+                />
+              ))}
+            </Box>
           </CardContent>
         </Card>
 

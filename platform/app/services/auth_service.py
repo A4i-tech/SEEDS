@@ -18,6 +18,7 @@ from typing import Any
 from fastapi import Depends
 from pymongo.asynchronous.database import AsyncDatabase
 
+from app.models.classroom import Classroom
 from app.models.refresh_token import UserClaims
 from app.models.responses.dashboard import (
     DashboardStatistics,
@@ -32,7 +33,13 @@ from app.platform.auth.dependencies import get_db
 from app.platform.auth.hashing import hash_password, verify_password
 from app.platform.auth.jwt import create_access_token, parse_expires_delta
 from app.platform.auth.refresh_tokens import TokenPair
-from app.platform.error_handling import AppError, ConflictError, NotFoundError, UnauthorizedError
+from app.platform.error_handling import (
+    AppError,
+    ConflictError,
+    NotFoundError,
+    UnauthorizedError,
+    ValidationError,
+)
 from app.platform.settings import Settings, get_settings
 from app.platform.telemetry import get_counter
 from app.repositories.classroom_repository import ClassroomRepository
@@ -96,13 +103,7 @@ class TeacherCreate:
         school_id: str | None = None,
         phone: str | None = None,
         language_preference: str | None = None,
-        board: str | None = None,
-        grades: list[int] | None = None,
-        subjects: list[str] | None = None,
     ) -> None:
-        self.board = board
-        self.grades = grades or []
-        self.subjects = subjects or []
         self.name = name
         self.email = email
         self.password = password
@@ -236,17 +237,23 @@ async def login_teacher(
         if "@" in identifier
         else repo.find_by_phone(identifier)
     )
-    if user is None or not user.hashed_password or not await verify_password(password, user.hashed_password):
+    if (
+        user is None
+        or not user.hashed_password
+        or not await verify_password(password, user.hashed_password)
+        or not _can_use_journey(user)
+    ):
         logger.warning("auth: journey teacher login failed")
         auth_failures.add(1, {"reason": "invalid_credentials"})
         raise UnauthorizedError("Invalid credentials")
-    if user.role != UserRole.TEACHER:
-        raise AppError("NOT_A_TEACHER", "The agentic journey is for teacher accounts. Sign in with your teacher account.", 403)
-    if not user.is_active:
-        raise AppError("ACCOUNT_OFF", "Your account is switched off. Ask your school admin to switch it on, then sign in again.", 403)
 
     access_token, _ = _make_access_token(str(user.id), _user_claims(user), get_settings())
-    return {"access_token": access_token, "user": user}
+    classes = await ClassroomRepository(db).find_by_teacher_in_school(str(user.id), user.school_id)
+    return {"access_token": access_token, "user": user, "classes": classes}
+
+
+def _can_use_journey(user: User) -> bool:
+    return user.role == UserRole.TEACHER and user.is_active and bool(user.school_id)
 
 
 # ---------------------------------------------------------------------------
@@ -269,6 +276,9 @@ async def register_teacher(
     except ValueError:
         raise ConflictError(f"invalid role: {data.role}")
 
+    if not data.school_id:
+        raise ValidationError("A school is required to register a teacher. Sign in with a school admin account.")
+
     repo = UserRepository(db)
 
     existing = await repo.find_by_email(data.email)
@@ -287,15 +297,9 @@ async def register_teacher(
             school_id=data.school_id,
             phone=data.phone,
             language_preference=data.language_preference,
-            board=data.board,
-            grades=data.grades,
-            subjects=data.subjects,
         )
     )
-    await ClassroomRepository(db).assign(str(user.id), data.school_id or "", data.board, data.grades, data.subjects)
     return user
-
-
 
 # ---------------------------------------------------------------------------
 # Register tenant
@@ -485,11 +489,11 @@ class AuthService:
     async def logout_by_refresh_token(self, refresh_token: str) -> None:
         await UserRefreshTokenRepository(self._db).revoke_session(refresh_token)
 
-    async def get_journey_teacher(self, user_id: str) -> User:
+    async def get_journey_teacher(self, user_id: str) -> tuple[User, list[Classroom]]:
         user = await self.get_user_profile(user_id, "Teacher")
-        if not user.is_active:
+        if not _can_use_journey(user):
             raise UnauthorizedError("Invalid credentials")
-        return user
+        return user, await ClassroomRepository(self._db).find_by_teacher_in_school(user_id, user.school_id)
 
     async def get_user_profile(self, user_id: str, entity_label: str) -> User:
         return await get_user_profile(user_id, entity_label, self._db)

@@ -12,7 +12,6 @@ from app.services.auth_service import AuthService, get_auth_service
 router = APIRouter(prefix="/journey", tags=["Journey identity"])
 
 
-
 @router.post(
     "/login",
     summary="Journey login (teacher)",
@@ -24,7 +23,7 @@ async def journey_login(
     service: AuthService = Depends(get_auth_service),
 ) -> JourneyResponse:
     result = await service.login_teacher(body.identifier, body.secret)
-    return JourneyResponse(data=JourneyData.from_domain(result["user"], result["access_token"]))
+    return JourneyResponse(data=JourneyData.from_domain(result["user"], result["classes"], result["access_token"]))
 
 
 @router.get(
@@ -37,8 +36,8 @@ async def journey_me(
     current_user: dict[str, Any] = Depends(require_teacher),
     service: AuthService = Depends(get_auth_service),
 ) -> JourneyResponse:
-    user = await service.get_journey_teacher(current_user["sub"])
-    return JourneyResponse(data=JourneyData.from_domain(user))
+    user, classes = await service.get_journey_teacher(current_user["sub"])
+    return JourneyResponse(data=JourneyData.from_domain(user, classes))
 
 
 @router.post(

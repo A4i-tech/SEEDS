@@ -7,11 +7,11 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, status
 
-from app.models.requests.school_requests import ClassroomCreate, ClassroomUpsertRequest
+from app.models.requests.school_requests import ClassroomUpsertRequest
 from app.models.responses.classroom import ClassroomDetailResponse, ClassroomResponse
 from app.models.responses.login import MessageResponse
 from app.platform.auth.dependencies import require_role
-from app.platform.error_handling import ForbiddenError, NotFoundError
+from app.platform.error_handling import ForbiddenError
 from app.services.school_service import SchoolService, get_school_service
 
 logger = logging.getLogger(__name__)
@@ -53,40 +53,7 @@ async def upsert_class(
 ) -> ClassroomResponse:
     teacher_id = current_user.get("sub", "")
     school_id = current_user.get("school_id", "")
-    repo = service._class_repo
-
-    new_fields = body.model_dump(include={"grade", "section", "subject", "board", "medium", "room"}, exclude_none=True)
-    if body.id:
-        existing = await repo.find_by_id(body.id)
-        if existing is None:
-            raise NotFoundError("Classroom", body.id)
-        if existing.teacher != teacher_id:
-            raise ForbiddenError("not classroom owner")
-        updates: dict[str, Any] = {}
-        if body.name is not None:
-            updates["name"] = body.name
-        if body.students is not None:
-            updates["students"] = body.students
-        if body.leaders is not None:
-            updates["leaders"] = body.leaders
-        if body.content_ids is not None:
-            updates["content_ids"] = body.content_ids
-        updates.update(new_fields)
-        classroom = await repo.update(body.id, updates)
-        if classroom is None:
-            raise NotFoundError("Classroom", body.id)
-    else:
-        classroom = await repo.create(
-            ClassroomCreate(
-                school_id=school_id,
-                name=body.name or "",
-                teacher=teacher_id,
-                students=body.students,
-                leaders=body.leaders,
-                content_ids=body.content_ids,
-                **new_fields,
-            )
-        )
+    classroom = await service.upsert_classroom(body, teacher_id, school_id)
 
     return ClassroomResponse.from_domain(classroom)
 
