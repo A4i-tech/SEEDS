@@ -12,6 +12,7 @@ from app.consumers.textbook_remediation_consumer import (
     _process_job,
     _resolve_language,
     _resolve_models,
+    _upload_images,
 )
 from app.controllers.textbook_remediation_controller import (
     assign_remediation_job,
@@ -25,7 +26,15 @@ from app.controllers.textbook_remediation_controller import (
     save_remediation_draft,
     verify_remediation_job,
 )
-from app.models.remediation_job import STAGES, AssignJobRequest, JobStage, JobStatus, RemediationJob
+from app.models.remediation_job import (
+    STAGES,
+    ArtifactName,
+    AssignJobRequest,
+    JobStage,
+    JobStatus,
+    RemediationJob,
+    artifact_filename,
+)
 from app.models.requests.auth_requests import VolunteerCreateRequest
 from app.models.requests.textbook_requests import (
     CreateJobRequest,
@@ -582,22 +591,21 @@ async def test_consumer_upload_raises_when_a_required_artifact_is_missing(tmp_pa
 
 
 @pytest.mark.asyncio
-async def test_upload_images_marks_an_image_corrupted_after_three_failed_attempts(tmp_path, monkeypatch):
-    from unittest.mock import AsyncMock
-
-    from app.consumers.textbook_remediation_consumer import _upload_images
-    from app.models.remediation_job import ArtifactName, artifact_filename
-
-    (tmp_path / "fig1.png").write_bytes(b"img-bytes")
+async def test_a_failed_image_upload_reaches_the_review_summary(repo, db, tmp_path, monkeypatch):
+    (tmp_path / "0a1b2c3d4e5f_7_img.png").write_bytes(b"img-bytes")
     out = tmp_path / "out"
     out.mkdir()
     monkeypatch.setattr("app.consumers.textbook_remediation_consumer.asyncio.sleep", AsyncMock())
 
-    count = await _upload_images(_FailingBlob(), "job1", tmp_path, out)
+    assert await _upload_images(_FailingBlob(), "job1", tmp_path, out) == 1
 
-    assert count == 0
-    unresolved = (out / artifact_filename(ArtifactName.UNRESOLVED)).read_text(encoding="utf-8")
-    assert "Image upload failed after 3 attempts" in unresolved
+    job = await repo.record_artifacts((await _create(repo)).job_id, {"unresolved": "https://blob/u.jsonl"}, {})
+    blob = _StubBlob({"https://blob/u.jsonl": (out / artifact_filename(ArtifactName.UNRESOLVED)).read_bytes()})
+    summary = await get_review_summary(job.job_id, user={"tenant_id": "tenant-a"}, service=TextbookRemediationService(db, blob))
+
+    (item,) = summary.flagged_items
+    assert (item.type, item.page, item.needs_check, summary.incomplete) == ("image_upload_failed", 7, True, False)
+    assert "Image upload failed after 3 attempts" in item.reason
 
 
 @pytest.mark.asyncio
@@ -775,6 +783,32 @@ async def test_translation_uses_the_stored_code(monkeypatch):
 
     service.update_language.assert_awaited_once_with("j", "mr", "Marathi")
     assert translate.await_args.args[2:4] == ("en", "mr")
+
+
+@pytest.mark.asyncio
+async def test_a_job_without_a_language_finishes_with_a_warning_and_counts_failed_images(monkeypatch):
+    consumer = "app.consumers.textbook_remediation_consumer."
+    metrics = {"total_pages": 1, "processed_pages": 1, "diagrams_described": 0, "tables_fixed": 0, "flagged_items_count": 1}
+
+    def render(ctx, out):
+        (out / artifact_filename(ArtifactName.RAW)).write_text("12 + 3", encoding="utf-8")
+        return {"metrics": metrics}
+
+    monkeypatch.setattr(consumer + "run_pipeline", AsyncMock(return_value={"metadata": {"book": {"language_code": ""}}}))
+    monkeypatch.setattr(consumer + "_upload_source_pages", AsyncMock(return_value=1))
+    monkeypatch.setattr(consumer + "render_remediation", render)
+    monkeypatch.setattr(consumer + "_upload_images", AsyncMock(return_value=2))
+    monkeypatch.setattr(consumer + "_upload", AsyncMock(return_value={}))
+    service = AsyncMock()
+    job = RemediationJob(
+        job_id="j", tenant_id="t", source_name="book.pdf", source_url="u", language="detecting", status="running", stage="ocr",
+    )
+
+    await _process_job(job, service, AsyncMock())
+
+    service.update_language.assert_not_awaited()
+    assert "Could not detect the document language" in service.finish.await_args.kwargs["error"]
+    assert service.update_metrics.await_args.args[1].flagged_items_count == 3
 
 
 def test_resolve_models_finds_every_model_step_of_the_shipped_pipeline():

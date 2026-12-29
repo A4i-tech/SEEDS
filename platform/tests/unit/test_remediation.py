@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import jq
 import pytest
@@ -12,6 +13,9 @@ from docx import Document
 pytest.importorskip("omni_ingest")
 
 from app.remediation.detect_language import detect_language, resolve_language  # noqa: E402
+
+TransformAgent = pytest.importorskip("omni_ingest.agent.enrichment").TransformAgent
+model = pytest.importorskip("omni_ingest.core.model")
 
 
 @pytest.mark.parametrize(
@@ -628,10 +632,10 @@ def test_a_label_the_ocr_repeats_is_written_once_and_flagged(text, kept, codes):
 @pytest.mark.parametrize(
     ("tops", "dropped", "actions"),
     [
-        ([10, 12, 10], [0], ["drop", "drop", "drop"]),
+        ([10, 12, 10], [0, 1], ["drop", "drop", "drop"]),
         ([10, 12, 10], [], ["keep", "keep", "keep"]),
         ([10, 12], [0], ["drop", "keep"]),
-        ([10, 12, 10, 300], [0], ["drop", "drop", "drop", "keep"]),
+        ([10, 12, 10, 300], [0, 1], ["drop", "drop", "drop", "keep"]),
     ],
 )
 def test_a_running_header_is_dropped_on_every_page(tops, dropped, actions):
@@ -644,6 +648,15 @@ def test_a_running_header_is_dropped_on_every_page(tops, dropped, actions):
 
     assert [page["metadata"]["decisions"][0]["action"] for page in out] == actions
     assert all(page["metadata"]["decisions"][0]["reason"] for n, page in enumerate(out) if actions[n] == "drop" and n not in dropped)
+
+
+def test_a_repeated_heading_that_is_dropped_on_one_page_stays_on_the_others():
+    pages = [
+        {"id": f"p{n}", "metadata": {"page": n + 2, "blocks": [_layout_block("b1", "heading", [0, 10, 99, 20], text="Summary")], "decisions": [{"id": "b1", "action": action, "reason": "", "label_of": ""}]}}
+        for n, action in enumerate(["keep", "drop", "keep", "keep"])
+    ]
+
+    assert [page["metadata"]["decisions"][0]["action"] for page in _applied(pages)] == ["keep", "drop", "keep", "keep"]
 
 
 def _text_block(kind, text="", items=(), markers=(), **fields):
@@ -845,6 +858,12 @@ def test_print_that_the_output_lacks_is_flagged_with_its_words():
     ((code, reason),) = _compared("Find the angles.", [{"kind": "text", "printed": "∠U = 35°", "place": "lower left triangle"}])
 
     assert code == "text_missing" and "∠U = 35°" in reason and "lower left triangle" in reason
+
+
+def test_a_short_missing_text_is_flagged_as_not_looked_up():
+    ((code, reason),) = _compared("Page 12 of the lesson", [{"kind": "text", "printed": "12", "place": ""}])
+
+    assert (code, reason) == ("text_missing", "this printed text may be missing, it is too short to look up in the output: 12")
 
 
 def test_print_that_the_output_holds_is_not_flagged_and_an_unconfirmed_pdf_flag_goes():
@@ -1734,10 +1753,10 @@ def test_marks_of_a_table_that_is_not_named_leave_the_page_as_it_is():
     assert _marked(blocks, table="", cells=[_cell("b1.0.0")]) == blocks
 
 
-def test_a_cell_without_a_fill_gets_no_mark_when_most_cells_have_one():
+def test_filled_cells_are_marked_also_when_most_cells_have_a_fill():
     (table,) = _marked([_ROW], marks=[_look("yellow")], cells=[_cell("b1.0.0", "yellow"), _cell("b1.0.1", "yellow"), _cell("b1.0.2")])
 
-    assert table["rows"] == _ROW["rows"]
+    assert table["rows"] == [["43 (marked)", "79 (marked)", ""]]
 
 
 def test_a_fill_that_no_text_speaks_of_is_flagged_and_not_written():
@@ -1846,17 +1865,18 @@ def test_a_suggestion_matches_whole_words_only(source, found, flagged):
     assert bool(block["flags"]) is flagged
 
 
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("grade", "kept"),
     [("", ""), ("कक्षा 6", "कक्षा 6"), ("Class VI", "Class VI"), ("कक्षा 7", ""), ("7", "")],
 )
-def test_a_grade_is_kept_only_when_the_pages_print_it_with_its_class_word(grade, kept):
-    transform = _step("Clear a grade")["config"]["value"]
-    pages = [{"text": "अध्याय 7\nविज्ञान, कक्षा 6", "metadata": {}}, {"text": "Science, CLASS VI", "metadata": {}}]
+async def test_a_grade_is_kept_only_when_the_pages_print_it_with_its_class_word(grade, kept):
+    pages = [model.KnowledgeItem(content=model.ByteContent.from_text(text, "text/markdown")) for text in ("अध्याय 7\nविज्ञान, कक्षा 6", "Science, CLASS VI")]
+    ctx = SimpleNamespace(metadata={"book": {"grade": grade}}, items=pages)
 
-    out = jq.compile(transform).input_value({"metadata": {"book": {"grade": grade}}, "items": pages}).first()
+    await TransformAgent(**_step("Clear a grade")["config"]).run(ctx)
 
-    assert out["metadata"]["book"]["grade"] == kept
+    assert ctx.metadata["book"]["grade"] == kept
 
 
 @pytest.mark.parametrize(("chosen", "code"), [("auto", "hi"), ("or", "or")])

@@ -136,7 +136,7 @@ async def _upload_source_pages(blob_provider: BlobStorageProvider, job_id: str, 
 
 async def _upload_images(blob_provider: BlobStorageProvider, job_id: str, search_dir: Path, out: Path) -> int:
     container = get_settings().blob_container
-    count = 0
+    failed = 0
     for extension, content_type in IMAGE_CONTENT_TYPES.items():
         for img_path in search_dir.rglob(f"*{extension}"):
             if not img_path.is_file():
@@ -150,21 +150,23 @@ async def _upload_images(blob_provider: BlobStorageProvider, job_id: str, search
                             fh,
                             content_type,
                         )
-                    count += 1
                     break
                 except Exception as exc:
                     if attempt == 3:
+                        failed += 1
                         logger.warning("remediation: failed to upload image %s after 3 attempts: %s", img_path.name, exc)
                         with open(out / artifact_filename(ArtifactName.UNRESOLVED), "a", encoding="utf-8") as f:
                             f.write(json.dumps({
                                 "id": f"image_{img_path.name}",
+                                "page": int(img_path.name.split("_")[1]),
                                 "type": "image_upload_failed",
                                 "text": img_path.name,
                                 "reason": f"Image upload failed after 3 attempts: {exc}",
+                                "needs_check": True,
                             }) + "\n")
                     else:
                         await asyncio.sleep(min(2 ** (attempt - 1), 8))
-    return count
+    return failed
 
 
 def _resolve_language(
@@ -284,7 +286,7 @@ async def _process_job(
             language_warning = "Could not detect the document language. Review the output and set the language manually."
             logger.warning("remediation: %s job_id=%s", language_warning, job.job_id)
 
-        await _upload_images(blob_provider, job.job_id, out / "images", out)
+        metrics.flagged_items_count += await _upload_images(blob_provider, job.job_id, out / "images", out)
         await service.record_artifacts(
             job.job_id,
             await _upload(

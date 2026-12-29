@@ -116,7 +116,7 @@ steps:
   - agent: transform
     description: "Clear a grade that the pages do not print with its class word, and use the language that the user chose"
     config:
-      update: [metadata]
+      update: [items, metadata]
       value: '([.items[] | select(.metadata.kind != "image") | .text] | join("\n\n") | ascii_downcase) as $text | (.metadata.book.grade // "") as $grade | if $grade == "" or (($grade | test("\\p{L}")) and ($text | contains($grade | ascii_downcase))) then . else .metadata.book.grade = "" end | "${.config.language}" as $chosen | if $chosen == "auto" then . else .metadata.book.language_code = $chosen | .metadata.book.language = "the language with the ISO 639 code " + $chosen end'
 
   - agent: extract
@@ -585,7 +585,7 @@ steps:
           | .metadata.blocks[] | select(.type | IN("paragraph", "heading"))
           | {page: $page, id, top: .bbox[1], half: ((.bbox[3] - .bbox[1]) / 2), dropped: ($action[.id] == "drop"), words: (.text | gsub("[^\\p{L}\\p{M}\\p{N}]"; ""))} | select(.words != "")]
           | group_by(.words) | map(. as $same | .[] | . as $line
-            | select([$same[] | select((.top - $line.top | fabs) <= $line.half)] | any(.dropped) and (map(.page) | unique | length) >= 3) | [.page, .id])) as $headers
+            | select([$same[] | select((.top - $line.top | fabs) <= $line.half)] | (map(select(.dropped).page) | unique | length) >= 2 and (map(.page) | unique | length) >= 3) | [.page, .id])) as $headers
         | .items |= map(if .metadata.blocks != null then .id as $page | .metadata.decisions |= map(if .action != "drop" and .label_of == "" and ([$page, .id] | IN($headers[]))
             then .action = "drop" | .reason = "running header or footer: the same text is at the same place on other pages" else . end) else . end)
         | .items |= map(if .metadata.blocks != null then (.metadata.page == 1) as $first | [.metadata.decisions[] | select(.action == "drop") | .id] as $drop | ([.metadata.blocks[] | select($first and .type == "heading" and (.id | IN($drop[]) | not)) ] | min_by(.level).id) as $top | .metadata.blocks |= map(if .type == "heading" and .id != $top then .level = ([.level, 2] | max) else . end) else . end)
@@ -841,12 +841,11 @@ steps:
                 [.header | select(. != [])] + .rows as $grid
                 | ($m | starts | map(select(. < ($grid | length)))) as $starts
                 | ($m.cells | map({key: .id, value: .}) | from_entries) as $cells
-                | ($m.cells | group_by(.fill) | max_by(length)[0].fill) as $plain
                 | ($m.marks | map({key: .look, value: .mark}) | from_entries) as $means
                 | any($m.cells[]; .pictures > 0 and .pictures != 1) as $counts
                 | [$blocks[] | select(.table_of == $b.id) | "\(.table_of).\(.row).\(.col)"] as $held
                 | [$grid | to_entries[] | .key as $row | [.value | to_entries[] | "\($b.id).\($row).\(.key)" as $id | $cells[$id] as $cell
-                    | {text: .value, unread: (.value == "" and $cell.pictures > 0 and ($held | index($id)) == null), filled: (if $cell.fill != $plain and $cell.fill != "none" then $means[$cell.fill // ""] else null end), drawn: (if $cell.drawn != "none" then $means[$cell.drawn // ""] else null end)}
+                    | {text: .value, unread: (.value == "" and $cell.pictures > 0 and ($held | index($id)) == null), filled: (if $cell.fill != "none" then $means[$cell.fill // ""] else null end), drawn: (if $cell.drawn != "none" then $means[$cell.drawn // ""] else null end)}
                     | .miscounted = (.text != "" and (.text | test("^[\\p{So}\\p{M}\\p{Cf}\\s]+$")) and $cell.pictures > 0 and $cell.what != "" and $cell.pictures != (.text | [scan("\\p{So}")] | length)) | .printed = .text
                     | if .miscounted or (.unread and $counts) then .text = "\($cell.pictures) × \($cell.what)" else . end
                     | .written = [(select($pointed) | .filled), .drawn | select(. != null)]
@@ -968,7 +967,7 @@ steps:
               | [.metadata.missing[] | (.printed | core) as $core | select(.kind != "picture" or $prints_picture != false) | select(.kind != "text" or ($core | length) > 0 and (($core | length) < 3 or ($output | contains($core) | not)))] as $missing
               | .metadata.page_flags = [.metadata.page_flags[]? | select(.code != "text_missing")] + [$missing[]
                   | {code: ({text: "text_missing", picture: "picture_missing", count: "count_differs"}[.kind]), step: "missing",
-                     reason: (({text: "printed text is not in the output: ", picture: "a printed picture is not in the output: ", count: "the output gives a count, a value or a mark in another way than the page: "}[.kind]) + ([.printed, .place] | map(select(. != "")) | join(" - ")))}]
+                     reason: (({text: (if (.printed | core | length) < 3 then "this printed text may be missing, it is too short to look up in the output: " else "printed text is not in the output: " end), picture: "a printed picture is not in the output: ", count: "the output gives a count, a value or a mark in another way than the page: "}[.kind]) + ([.printed, .place] | map(select(. != "")) | join(" - ")))}]
             end | del(.metadata.missing) else . end
           | if .metadata.degraded then .metadata.page_flags += [{code: "decision_failed", step: "decisions", reason: "page decision unavailable, check the whole page"}] else . end
           | if (.metadata | has("list_items")) and .metadata.list_items == null then .metadata.page_flags += [{code: "labels_unread", step: "list_labels", reason: "the printed list labels could not be read, so the numbers are those of the OCR, check them"}] else . end
