@@ -35,8 +35,10 @@ from app.remediation.detect_language import (
     detect_language,
     normalize_language_name,
 )
+from app.remediation.quality import quality_scores
 from app.remediation.render import render_remediation
 from app.remediation.run_pipeline import omni_settings, run_pipeline
+from app.remediation.tracing import record_scores
 from app.remediation.translate import run_translation
 from app.repositories.textbook_remediation_repository import TextbookRemediationRepository
 
@@ -313,6 +315,17 @@ async def _process_job(
         else:
             language_warning = "Could not detect the document language. Review the output and set the language manually."
             logger.warning("remediation: %s job_id=%s", language_warning, job.job_id)
+
+        alt_texts = [json.loads(line)["alt_text"] for line in (out / artifact_filename(ArtifactName.ALT)).read_text(encoding="utf-8").splitlines() if line.strip()]
+        quality = quality_scores(
+            raw.read_text(encoding="utf-8"),
+            (out / artifact_filename(ArtifactName.REMEDIATED)).read_text(encoding="utf-8"),
+            alt_texts,
+            metrics.flagged_items_count or 0,
+            metrics.total_pages or 1,
+        )
+        record_scores(job.job_id, quality, language=final_lang or "", source=job.source_name)
+        metrics = metrics.model_copy(update={"quality": quality})
 
         await _upload_images(blob_provider, job.job_id, out / "images", out)
         await service.record_artifacts(

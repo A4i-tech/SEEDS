@@ -45,3 +45,13 @@ def setup_tracing() -> None:
         str(settings.langfuse_record_content).lower(),
     )
     _done = True
+
+
+def record_scores(session_id: str, scores: dict[str, float], **metadata: str) -> None:
+    if not _done:
+        return
+    from langfuse import get_client
+
+    client = get_client()
+    for name, value in scores.items():
+        client.create_score(name=name, value=value, session_id=session_id, data_type="NUMERIC", metadata=metadata)

@@ -98,6 +98,7 @@ class JobMetrics(BaseModel):
     diagrams_described: int | None = None
     tables_fixed: int | None = None
     flagged_items_count: int | None = None
+    quality: dict[str, float] = Field(default_factory=dict)
 
 
 class JobModels(BaseModel):
