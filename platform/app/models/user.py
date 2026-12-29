@@ -7,6 +7,7 @@ from typing import Any, Literal
 
 from bson import ObjectId
 from pydantic import BaseModel, ConfigDict, Field
+from pydantic.alias_generators import to_camel
 
 from app.models.classroom import ClassText
 
@@ -55,12 +56,12 @@ class UserRole(StrEnum):
 
 
 class TimetableSlot(BaseModel):
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
 
-    dayOfWeek: int = Field(ge=1, le=7)
+    day_of_week: int = Field(ge=1, le=7)
     period: int = Field(ge=1, le=12)
-    fromTime: str
-    toTime: str
+    from_time: str
+    to_time: str
     grade: int = Field(alias="class")
     section: str
     subject: ClassText
@@ -97,8 +98,8 @@ class User(BaseModel):
     # Flags
     is_active: bool = True
     timetable: list[TimetableSlot] = Field(default_factory=list)
-    timetableSource: Literal["teacher", "photo", "seed"] | None = None
-    timetableUpdatedAt: datetime | None = None
+    timetable_source: Literal["teacher", "photo", "seed"] | None = None
+    timetable_updated_at: datetime | None = None
     # Timestamps
     created_at: datetime | None = None
     updated_at: datetime | None = None

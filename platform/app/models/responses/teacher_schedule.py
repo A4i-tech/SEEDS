@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+from pydantic.alias_generators import to_camel
 
 from app.models.user import TimetableSlot
+
+_CAMEL = ConfigDict(alias_generator=to_camel, populate_by_name=True)
 
 
 class _Envelope(BaseModel):
@@ -12,31 +16,28 @@ class _Envelope(BaseModel):
 
 
 class ClassStrength(BaseModel):
-    boys: int | None = None
-    girls: int | None = None
     total: int
 
 
 class ClassProfileItem(BaseModel):
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = _CAMEL
 
-    sectionId: str
+    section_id: str
     name: str
-    board: str | None
-    medium: str | None
-    grade: int | None = Field(alias="class")
+    board: str
+    medium: str
+    grade: int = Field(alias="class")
     section: str
-    subject: str | None
+    subject: str
     strength: ClassStrength
-    abilitySpread: None = None
-    # The journey app reads this key.
-    room: None = None
     facilities: list[str]
 
 
 class ClassProfile(BaseModel):
-    teacherId: str
-    schoolId: str
+    model_config = _CAMEL
+
+    teacher_id: str
+    school_id: str
     classes: list[ClassProfileItem]
 
 
@@ -45,30 +46,39 @@ class ClassProfileResponse(_Envelope):
 
 
 class TimetableSlotItem(TimetableSlot):
-    sectionId: str
+    section_id: str
 
 
 class Timetable(BaseModel):
+    model_config = _CAMEL
+
     timetable: list[TimetableSlotItem]
-    timetableSource: str | None
-    timetableUpdatedAt: datetime | None
+    timetable_source: str | None
+    timetable_updated_at: datetime | None
 
 
 class TimetableResponse(_Envelope):
     data: Timetable
 
 
-class ScheduleNow(BaseModel):
-    model_config = ConfigDict(populate_by_name=True)
+class NotInClass(BaseModel):
+    model_config = _CAMEL
 
-    inClass: bool
+    in_class: Literal[False] = False
     source: str | None
-    until: str | None = None
-    grade: int | None = Field(None, alias="class")
-    section: str | None = None
-    subject: str | None = None
-    sectionId: str | None = None
+
+
+class InClass(BaseModel):
+    model_config = _CAMEL
+
+    in_class: Literal[True] = True
+    source: str | None
+    until: str
+    grade: int = Field(alias="class")
+    section: str
+    subject: str
+    section_id: str
 
 
 class ScheduleNowResponse(_Envelope):
-    data: ScheduleNow
+    data: InClass | NotInClass

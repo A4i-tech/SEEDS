@@ -73,12 +73,9 @@ class JourneyData(BaseModel):
                 profile={"teacher": JourneyTeacherProfile(
                     language=user.language_preference,
                     classes=[
-                        JourneyClass(
-                            board=c.board, grade=c.grade, medium=c.medium,
-                            subject=c.subject, section=c.section,
-                        )
+                        JourneyClass(**c.identity.model_dump(), section=c.section)
                         for c in classes
-                        if c.grade and c.subject and c.board and c.medium
+                        if c.identity
                     ],
                 )},
             ),

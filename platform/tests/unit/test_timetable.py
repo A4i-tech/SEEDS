@@ -1,10 +1,20 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 import pytest
 from bson import ObjectId
+from fastapi import Depends, FastAPI
+from fastapi.testclient import TestClient
+from starlette.requests import Request
 
-from app.controllers.teacher_controller import get_schedule_now, get_timetable, put_timetable
-from app.models.classroom import section_id
+from app.controllers.teacher_controller import (
+    current_time,
+    get_schedule_now,
+    get_timetable,
+    put_timetable,
+)
+from app.models.classroom import ClassIdentity, section_id
 from app.models.requests.user_requests import TimetableSlotRequest
 from app.platform.error_handling import AppError
 from app.platform.settings import get_settings
@@ -13,7 +23,8 @@ from tests.support.mongomock_async import AsyncMongoMockClient
 
 MONDAY_0915 = "2026-12-07T09:15:00+05:30"
 MONDAY_0950 = "2026-12-07T09:50:00+05:30"
-SECTION_ID = section_id("school-1", None, None, 5, "A", "Maths", "c1")
+IDENTITY = {"grade": 5, "subject": "Maths", "board": "CBSE", "medium": "english"}
+SECTION_ID = section_id("school-1", ClassIdentity(**IDENTITY), "A")
 
 
 @pytest.fixture
@@ -33,9 +44,8 @@ async def teacher(mock_db):
             "school_id": "school-1",
             "name": "5A Maths",
             "teacher": str(teacher_id),
-            "grade": 5,
+            "identity": IDENTITY,
             "section": "A",
-            "subject": "Maths",
             "students": [],
         }
     )
@@ -59,8 +69,14 @@ async def _get(db, user):
     return response.model_dump(by_alias=True)
 
 
+def _current(now):
+    query = f"now={now}".encode() if now else b""
+    request = Request({"type": "http", "query_string": query, "headers": []})
+    return current_time(request, datetime.fromisoformat(now) if now else datetime.now(UTC))
+
+
 async def _now(db, user, now=None):
-    response = await get_schedule_now(now=now, current_user=user, service=TeacherScheduleService(db))
+    response = await get_schedule_now(current=_current(now), current_user=user, service=TeacherScheduleService(db))
     return response.model_dump(by_alias=True)
 
 
@@ -86,6 +102,7 @@ async def test_stored_grade_is_returned_as_class(mock_db, teacher):
     slot = (await _get(mock_db, teacher))["data"]["timetable"][0]
 
     assert stored["grade"] == 5 and "class" not in stored
+    assert stored["from_time"] == "09:00" and "fromTime" not in stored
     assert slot["class"] == 5 and "grade" not in slot
 
 
@@ -132,7 +149,15 @@ async def test_schedule_now_uses_real_clock(mock_db, teacher):
     body = await _now(mock_db, teacher)
 
     assert body["success"] is True
-    assert body["data"]["inClass"] is False
+    assert body["data"] == {"inClass": False, "source": None}
+
+
+@pytest.mark.parametrize("now", ["junk", "2026-12-07T09:15:00"])
+def test_schedule_now_rejects_junk_and_offsetless_override(now):
+    app = FastAPI()
+    app.get("/t")(lambda current=Depends(current_time): current)
+
+    assert TestClient(app).get("/t", params={"now": now}).status_code == 422
 
 
 async def test_schedule_now_outside_slot(mock_db, teacher, monkeypatch):

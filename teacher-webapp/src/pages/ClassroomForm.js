@@ -40,6 +40,7 @@ const TEXT_FIELDS = [
   ["board", "Board"],
   ["medium", "Medium"],
 ];
+const NO_IDENTITY = { grade: "", subject: "", board: "", medium: "" };
 
 const ClassroomForm = () => {
   const navigate = useNavigate();
@@ -88,11 +89,8 @@ const ClassroomForm = () => {
         students: data.students,
         leaders: data.leaders,
         content_ids: data.content_ids,
-        grade: data.grade ?? "",
         section: data.section,
-        subject: data.subject ?? "",
-        board: data.board ?? "",
-        medium: data.medium ?? "",
+        ...(data.identity ?? NO_IDENTITY),
       });
     } catch (err) {
       setErrorMsg("Failed to load classroom. Please try again.");
@@ -192,8 +190,12 @@ const ClassroomForm = () => {
 
       navigate("/classrooms");
     } catch (err) {
-      setErrorMsg(err.message || "Failed to save classroom");
-      showToast.error(err.message || "Failed to save classroom");
+      const message =
+        err.response?.data.code === "DUPLICATE_SECTION"
+          ? err.response.data.message
+          : err.message || "Failed to save classroom";
+      setErrorMsg(message);
+      showToast.error(message);
     } finally {
       setSaving(false);
     }
@@ -263,7 +265,13 @@ const ClassroomForm = () => {
                   </MenuItem>
                 ))}
               </TextField>
-              <TextField label="Section" required={isEditMode} value={formData.section} onChange={handleSectionChange} />
+              <TextField
+                label="Section"
+                required={isEditMode}
+                value={formData.section}
+                onChange={handleSectionChange}
+                helperText={isEditMode ? undefined : "Left empty, saved as A"}
+              />
               {TEXT_FIELDS.map(([field, label]) => (
                 <TextField
                   key={field}

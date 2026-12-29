@@ -33,12 +33,12 @@ async def test_login_and_me_return_the_classes_of_this_school(mock_db):
          "hashed_password": await hash_password(PASSWORD)}
     )
     tid = str(result.inserted_id)
-    await _class(mock_db, tid, grade=8, section="B", subject="Maths", board="CBSE", medium="english")
+    await _class(mock_db, tid, section="B", identity={"grade": 8, "subject": "Maths", "board": "CBSE", "medium": "english"})
     await _class(mock_db, tid, grade=5, subject="Maths")
-    await _class(mock_db, tid, grade=6, subject="Science", board="State", medium="kannada")
+    await _class(mock_db, tid, identity={"grade": 6, "subject": "Science", "board": "State", "medium": "kannada"})
     await _class(mock_db, tid, name="free named")
     await _class(mock_db, tid, grade=7)
-    await _class(mock_db, tid, school_id="s2", grade=9, subject="Maths")
+    await _class(mock_db, tid, school_id="s2", identity={"grade": 9, "subject": "Maths", "board": "CBSE", "medium": "english"})
 
     service = AuthService(mock_db)
     login = await journey_login(JourneyLoginRequest(identifier="1111111111", secret=PASSWORD), service)
