@@ -45,6 +45,7 @@ steps:
       image_min_size: 40
       render_dpi: 200
       layout: true
+      keep_failed: true
       deduplicate: true
 
   - agent: transform
@@ -969,7 +970,6 @@ steps:
                   | {code: ({text: "text_missing", picture: "picture_missing", count: "count_differs"}[.kind]), step: "missing",
                      reason: (({text: "printed text is not in the output: ", picture: "a printed picture is not in the output: ", count: "the output gives a count, a value or a mark in another way than the page: "}[.kind]) + ([.printed, .place] | map(select(. != "")) | join(" - ")))}]
             end | del(.metadata.missing) else . end
-          | if .metadata.ocr_error != null then .metadata.page_flags += [{code: "ocr_failed", step: "ocr", reason: "the text of this page could not be read, so its text is missing"}] else . end
           | if .metadata.degraded then .metadata.page_flags += [{code: "decision_failed", step: "decisions", reason: "page decision unavailable, check the whole page"}] else . end
           | if (.metadata | has("list_items")) and .metadata.list_items == null then .metadata.page_flags += [{code: "labels_unread", step: "list_labels", reason: "the printed list labels could not be read, so the numbers are those of the OCR, check them"}] else . end
           | if (.metadata | has("colour_marks")) and .metadata.colour_marks == null then .metadata.page_flags += [{code: "cells_unread", step: "cell_marks", reason: "the fill and the pictures of the table cells and the colours in the text could not be read, check the tables"}] else . end)

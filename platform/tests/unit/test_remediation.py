@@ -1083,13 +1083,14 @@ def test_the_model_sees_the_last_texts_of_the_page_before():
     assert (first["before"], second["before"]) == ([], [{"id": "previous_page.b1", "text": "x"}, {"id": "previous_page.b2", "text": "x"}, {"id": "previous_page.b3", "text": "y" * 200}])
 
 
-def test_a_page_whose_ocr_failed_gets_a_page_flag():
-    pages = [{"id": "p1", "metadata": {"page_flags": [{"code": "text_missing"}], "ocr_error": "ReadTimeout: "}}, {"id": "p2", "metadata": {}}]
+def test_a_page_the_ocr_cannot_read_does_not_stop_the_job():
+    assert _step("Read page text")["config"]["keep_failed"] is True
 
-    out = _transform("Flag what the output lacks", {"items": pages})["items"]
 
-    assert [flag["code"] for flag in out[0]["metadata"]["page_flags"]] == ["text_missing", "ocr_failed"]
-    assert out[1] == pages[1]
+def test_a_page_whose_ocr_failed_is_not_flagged_twice():
+    pages = [{"id": "p1", "metadata": {"page_flags": [{"code": "ocr_failed"}], "ocr_error": "ReadTimeout: "}}]
+
+    assert _transform("Flag what the output lacks", {"items": pages})["items"] == pages
 
 
 @pytest.mark.parametrize(
