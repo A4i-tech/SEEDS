@@ -16,7 +16,7 @@ platform/
 │   ├── services/                # Business logic
 │   │   └── fsm/                 # IVR finite state machine engine
 │   ├── controllers/             # HTTP handlers grouped by function (not origin service)
-│   ├── consumers/               # Async background consumers (audio, IVR queues, content jobs)
+│   ├── consumers/               # Async background consumers (IVR queues, content jobs)
 │   └── providers/               # External clients (Vonage, Azure Service Bus, Blob, WebSocket)
 │       └── vonage_actions/      # NCCO action builders
 ├── migrations/                  # MongoDB migration scripts (with verify + rollback pairs)
@@ -213,8 +213,6 @@ Six background consumers start when `APP_MODE` is `consumer` or `all`:
 
 | Consumer | Source | What it does |
 |----------|--------|--------------|
-| `AudioRecordingConsumer` | WebSocket audio frames | Buffers and writes WAV segments to Azure Blob |
-| `AudioAnalysisConsumer` | WAV segments from above | VAD, hold detection, transcription → updates ConferenceState |
 | `CallEventConsumer` | Azure SB `call_event_*` queue | Processes IVR call status updates via FSM |
 | `DtmfConsumer` | Azure SB `dtmf_input_*` queue | Processes DTMF keypad input via FSM |
 | `CallWebhookConsumer` | Azure SB `call_webhook_*` queue | Creates/updates call records from missed-call notifications |
