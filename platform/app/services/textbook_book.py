@@ -159,7 +159,7 @@ class TextbookBookService:
                 parts = [await self._remediation.fetch_images(c, await self._chapter_markdown(c), Path(tmp)) for c in children]
 
                 out_docx, out_tex, out_pdf = await asyncio.to_thread(self._remediation.compile_verified, "\n\n".join(parts), Path(tmp))
-                container = get_settings().azure_storage_container
+                container = get_settings().blob_container
 
                 for artifact, path in ((ArtifactName.DOCX, out_docx), (ArtifactName.TEX, out_tex), (ArtifactName.PDF, out_pdf)):
                     if path:

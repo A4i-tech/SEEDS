@@ -107,45 +107,6 @@ class TestServiceBusProvider:
 
 
 # ---------------------------------------------------------------------------
-# blob_storage — pure helpers
-# ---------------------------------------------------------------------------
-
-
-class TestBlobStorageParsers:
-    def test_parse_blob_url_standard(self) -> None:
-        from app.providers.blob_storage import _parse_blob_url
-
-        container, blob = _parse_blob_url(
-            "https://myaccount.blob.core.windows.net/mycontainer/folder/file.mp3"
-        )
-        assert container == "mycontainer"
-        assert blob == "folder/file.mp3"
-
-    def test_parse_blob_url_no_subdir(self) -> None:
-        from app.providers.blob_storage import _parse_blob_url
-
-        container, blob = _parse_blob_url(
-            "https://myaccount.blob.core.windows.net/container/file.mp3"
-        )
-        assert container == "container"
-        assert blob == "file.mp3"
-
-    def test_parse_blob_url_encoded(self) -> None:
-        from app.providers.blob_storage import _parse_blob_url
-
-        url = "https://myaccount.blob.core.windows.net/container/my%20file.mp3"
-        container, blob = _parse_blob_url(url)
-        assert container == "container"
-        assert "file" in blob
-
-    def test_parse_blob_url_invalid_raises(self) -> None:
-        from app.providers.blob_storage import _parse_blob_url
-
-        with pytest.raises(ValueError):
-            _parse_blob_url("https://example.com/")  # no container + blob
-
-
-# ---------------------------------------------------------------------------
 # teacher_disconnect_timer_event — creation and auto_end disabled path
 # ---------------------------------------------------------------------------
 

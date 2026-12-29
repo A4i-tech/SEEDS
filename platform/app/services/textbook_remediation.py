@@ -8,7 +8,6 @@ import tempfile
 from collections.abc import AsyncIterator
 from pathlib import Path
 
-from azure.core.exceptions import ResourceNotFoundError
 from bson import ObjectId
 from fastapi import Depends, UploadFile
 from fastapi.responses import StreamingResponse
@@ -138,11 +137,11 @@ class TextbookRemediationService:
     async def _stream_blob(
         self, blob_path: str, media_type: str, not_found_kind: str, not_found_id: str
     ) -> StreamingResponse:
-        container = get_settings().azure_storage_container
+        container = get_settings().blob_container
         try:
             size = await self._blob.blob_size(container, blob_path)
             chunks = await self._blob.download_chunks(container, blob_path)
-        except ResourceNotFoundError as exc:
+        except FileNotFoundError as exc:
             raise NotFoundError(not_found_kind, not_found_id) from exc
 
         return StreamingResponse(
@@ -206,7 +205,7 @@ class TextbookRemediationService:
 
         job_id = ObjectId()
         url = await self._blob.upload_file(
-            get_settings().azure_storage_container, f"textbook-remediation/{job_id}/source.pdf", file.file, "application/pdf"
+            get_settings().blob_container, f"textbook-remediation/{job_id}/source.pdf", file.file, "application/pdf"
         )
 
         return await self._repo.create(
@@ -306,7 +305,7 @@ class TextbookRemediationService:
     async def save(self, user: dict[str, object], job_id: str, draft_md: str) -> RemediationJobResponse:
         job = await self.require_job(user, job_id)
         url = await self._blob.upload_file(
-            get_settings().azure_storage_container,
+            get_settings().blob_container,
             f"textbook-remediation/{job.job_id}/{artifact_filename(ArtifactName.DRAFT)}",
             draft_md.encode("utf-8"),
             "text/markdown",
@@ -320,14 +319,14 @@ class TextbookRemediationService:
         return self.serialize_job(updated)
 
     async def fetch_images(self, job: RemediationJob, markdown: str, out_dir: Path) -> str:
-        container = get_settings().azure_storage_container
+        container = get_settings().blob_container
         target = out_dir / "images" / job.job_id
         target.mkdir(parents=True)
 
         for name in {Path(n).name for n in _IMAGE_REF.findall(markdown)}:
             try:
                 data = await self._blob.download_file(container, f"textbook-remediation/{job.job_id}/images/{name}")
-            except ResourceNotFoundError:
+            except FileNotFoundError:
                 logger.warning("Figure %s of job %s is missing; the document shows its description", name, job.job_id)
                 continue
 
@@ -358,7 +357,7 @@ class TextbookRemediationService:
                     logger.error("Could not compile verified artifacts for job %s: %s", job.job_id, exc)
                     raise ValidationError(f"Could not build the verified document: {exc}") from exc
 
-                container = get_settings().azure_storage_container
+                container = get_settings().blob_container
                 verified: dict[str, str] = {}
 
                 for name, out_path in (

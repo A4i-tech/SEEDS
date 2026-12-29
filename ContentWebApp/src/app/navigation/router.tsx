@@ -3,6 +3,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   redirect,
 } from '@tanstack/react-router';
 import type { FunctionComponent } from 'react';
@@ -26,7 +27,6 @@ import { ReviewQueueScreen } from '@features/review/screens/ReviewQueueScreen';
 import { ReviewAudioScreen } from '@features/review/screens/ReviewAudioScreen';
 import { ReviewAudioEditScreen } from '@features/review/screens/ReviewAudioEditScreen';
 import { ReviewQuizScreen } from '@features/review/screens/ReviewQuizScreen';
-import { ReviewRemediateScreen } from '@features/review/screens/ReviewRemediateScreen';
 import { ReviewApprovedScreen } from '@features/review/screens/ReviewApprovedScreen';
 import { RegistrationScreen } from '@features/registration/screens/RegistrationScreen';
 import { AnalyticsScreen } from '@features/analytics/screens/AnalyticsScreen';
@@ -41,6 +41,8 @@ import { redirectSearchSchema } from './redirectSearch';
 import { reviewScopeSchema } from '@features/localize/types/localize.types';
 import { canAccess } from './roleAccess';
 import { Shell } from './Shell';
+
+const ReviewRemediateScreen = lazyRouteComponent(() => import('@features/review/screens/ReviewRemediateScreen'), 'ReviewRemediateScreen');
 
 function requireAuth({ location }: { location: { href: string } }) {
   if (useAuthStore.getState().status !== 'authenticated') {

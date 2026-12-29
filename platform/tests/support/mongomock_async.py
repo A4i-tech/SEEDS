@@ -67,6 +67,9 @@ class _AsyncMongoMockCollection:
     async def aggregate(self, *args: Any, **kwargs: Any) -> _AsyncMongoMockCursor:
         return _AsyncMongoMockCursor(self._collection.aggregate(*args, **kwargs))
 
+    async def distinct(self, key: str, filter: dict[str, Any] | None = None, **kwargs: Any) -> list[Any]:
+        return self._collection.distinct(key, filter)
+
     def __getattr__(self, name: str) -> Any:
         attr = getattr(self._collection, name)
 

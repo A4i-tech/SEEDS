@@ -20,7 +20,7 @@ from app.aggregators.subodha_adapter import SubodhaAdapter
 from app.aggregators.sync_job_models import SyncItemResult, SyncStats
 from app.platform.auth.dependencies import get_db
 from app.platform.settings import get_settings
-from app.providers.blob_storage import BlobStorageProvider
+from app.providers.blob_storage import BlobStorageProvider, blob_url
 from app.providers.subodha_client import SubodhaClient, SubodhaCourse, get_subodha_client
 from app.repositories.content_aggregator_item_override_repository import (
     ContentAggregatorItemOverrideRepository,
@@ -74,7 +74,7 @@ async def fetch_and_store_assets(
             blob_name = f"courses/{safe_course_id}/assets/{file_name}"
             try:
                 if await blob_provider.exists(container, blob_name):
-                    url_map[relative_url] = blob_provider.get_container_client(container).get_blob_client(blob_name).url
+                    url_map[relative_url] = blob_url(container, blob_name)
                 else:
                     handle = await client.fetch_asset(relative_url, session_cookie)
                     try:

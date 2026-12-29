@@ -33,6 +33,7 @@ router = APIRouter(prefix="/textbook-remediation", tags=["Textbook Remediation"]
 class CreateJobForm(CreateJobRequest):
     file: UploadFile
 
+
 require_remediation_access = require_role(
     UserRole.TENANT.value,
     UserRole.CO_ADMIN.value,

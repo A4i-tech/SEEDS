@@ -41,8 +41,9 @@ def _flag(page: int, kind: str, text: str, reason: str) -> dict:
     return {"page": page, "type": kind, "text": text[:200], "reason": reason, "needs_check": True}
 
 
-def compare_pages(raw_md: str, blocks: list[dict], page: int) -> list[dict]:
+def compare_pages(raw_md: str, blocks: list[dict], page: int, removed: list[dict] | None = None) -> list[dict]:
     units = _block_units(blocks)
+    removed_bodies = [_split_label(line)[1] for artifact in removed or [] for line in _lines(str(artifact.get("value") or ""))]
     bodies = [_split_label(u)[1] for _, u in units]
     labelled_blocks = {n for n, u in units if _split_label(u)[0]}
     flags: list[dict] = []
@@ -59,6 +60,8 @@ def compare_pages(raw_md: str, blocks: list[dict], page: int) -> list[dict]:
             hit = process.extractOne(body, bodies, scorer=fuzz.partial_ratio, score_cutoff=_MATCH_SCORE)
             index = hit[2] if hit else None
         if hit is None:
+            if removed_bodies and process.extractOne(body, removed_bodies, scorer=fuzz.partial_ratio, score_cutoff=_MATCH_SCORE):
+                continue
             flags.append(_flag(page, "missing_content", line, "This text from the original page is not in the remediated page. Check the page image."))
             continue
         block, unit = units[index]

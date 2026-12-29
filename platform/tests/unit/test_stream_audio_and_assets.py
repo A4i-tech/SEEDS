@@ -6,38 +6,8 @@ import pytest
 
 from app.consumers import content_job_consumer as consumer
 from app.providers import subodha_client as sc_target
-from app.providers.blob_storage import BlobStorageProvider
 from app.providers.subodha_client import SubodhaClient
 from app.services import subodha_service
-
-
-class _Download:
-    def __init__(self, parts):
-        self._parts = parts
-
-    async def readinto(self, fh):
-        return sum(fh.write(part) for part in self._parts)
-
-    async def readall(self):
-        raise AssertionError("readall must not be called")
-
-
-def _provider(parts):
-    provider = BlobStorageProvider.__new__(BlobStorageProvider)
-    blob_client = MagicMock()
-    blob_client.download_blob = AsyncMock(return_value=_Download(parts))
-    container_client = MagicMock()
-    container_client.get_blob_client.return_value = blob_client
-    provider._client = MagicMock()
-    provider._client.get_container_client.return_value = container_client
-    return provider
-
-
-@pytest.mark.asyncio
-async def test_download_from_url_to_file_writes_chunks(tmp_path):
-    path = tmp_path / "out.bin"
-    await _provider([b"ab", b"cd"]).download_from_url_to_file("https://acct.blob.core.windows.net/c/x/y.mp3", path)
-    assert path.read_bytes() == b"abcd"
 
 
 @pytest.mark.asyncio

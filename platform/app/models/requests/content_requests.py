@@ -58,7 +58,7 @@ class WebsiteTranslationRequest(BaseModel):
     target_language: str
     target_language_code: str | None = None
     site_id: str | None = None
-    route: str = "/"
+    route: str = Field(default="/", max_length=2048)
 
 
 class QuizCreateRequest(BaseModel):

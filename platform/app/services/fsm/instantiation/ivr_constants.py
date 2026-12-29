@@ -6,29 +6,15 @@ Storage account URLs are computed lazily from settings.
 
 from __future__ import annotations
 
-from functools import lru_cache
-
-from app.platform.settings import get_settings
-
-
-@lru_cache(maxsize=1)
-def _get_base_urls() -> tuple[str, str]:
-    """Return (storage_account_base_url, pullMenuMainUrl) from settings."""
-
-    settings = get_settings()
-    storage_account_name = settings.azure_storage_account_name
-    base = f"https://{storage_account_name}.blob.core.windows.net/"
-    pull_menu = f"{base}pull-model-menus/"
-    return base, pull_menu
+from app.providers.blob_storage import OUTPUT_CONTAINER, blob_url
 
 
 def get_pull_menu_main_url() -> str:
-    return _get_base_urls()[1]
+    return blob_url("pull-model-menus", "")
 
 
 def get_content_url() -> str:
-    base, _ = _get_base_urls()
-    return f"{base}output-container/"
+    return blob_url(OUTPUT_CONTAINER, "")
 
 
 # ---------------------------------------------------------------------------

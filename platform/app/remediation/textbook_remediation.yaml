@@ -1,7 +1,7 @@
 pipeline_id: textbook_remediation
 domain_profile: accessibility
 input_modality: document
-description: "Remediate a scanned textbook into an accessible block tree with alt text, MathML, and review flags"
+description: "Remediate a scanned textbook into clean page text. The text is copied from the OCR, never written by a model."
 
 parameters:
   properties:
@@ -15,13 +15,18 @@ parameters:
       default: "azure_mistral"
     verify_model:
       type: string
-      description: "Chat model used for OCR verification and remediation"
+      description: "Chat model used for the book profile and the page decisions"
       default: "azure-responses:gpt-4.1-mini"
     page_concurrency:
       type: integer
       minimum: 1
-      description: "Pages remediated at the same time"
+      description: "Pages processed at the same time"
       default: 4
+    profile_pages:
+      type: integer
+      minimum: 1
+      description: "Pages sampled, evenly spaced across the book, to build the book profile"
+      default: 8
 
 steps:
   - agent: page_chunking
@@ -35,6 +40,7 @@ steps:
       engine: ${.config.ocr_engine}
       src_lang: ${.config.language}
       foreach: '.items[] | select(.metadata.kind != "image")'
+      keep_source: true
       extract_images: true
       image_min_size: 40
       extract_header_footer: true
@@ -46,509 +52,451 @@ steps:
       update: [items]
       value: "."
 
-  - agent: transform
-    description: "Remove print-artifact lines from OCR text"
-    config:
-      update: [items]
-      value: |
-        .items |= map(
-          if (.text | type) == "string" then
-            .text |= (
-              split("\n")
-              | map(select(((test("\\b\\d{4}CH\\d{2}\\b") and length <= 40) or test("^\\s*Reprint\\s+\\d{4}-\\d{2}\\s*$") or (test("\\.indd") and length <= 80)) | not))
-              | join("\n")
-            )
-          else . end
-        )
-
-  - agent: safe_extract
-    description: "Verify OCR text against the page image"
-    config:
-      foreach: '.items[] | select(.metadata.kind != "image")'
-      input: "[.id]"
-      context: ".text"
-      path: ".metadata.verified"
-      model: ${.config.verify_model}
-      concurrency: ${.config.page_concurrency}
-      retries: 3
-      prompt: |
-        You are given a textbook page as an image, and the Markdown that an OCR
-        engine produced from that same page. Return corrected Markdown.
-
-        The image is the truth. Change the text only where the image disagrees
-        with it. Do not rewrite, summarise, translate, or reorder anything.
-        Keep the reading order the image shows.
-
-        When the page image is not attached, the OCR Markdown is your only source:
-        fix only character and word errors inside it, and never add a sentence it
-        does not contain. A cover page, title page, or a page that is mostly a
-        picture is valid input. When the Markdown holds only <image .../> markers
-        and no text, return it unchanged. Never invent a subject, chapter, or
-        passage.
-
-        Verify the text against the image by checking for these general classes of faults:
-
-        Script and orthography:
-        - Wrong or visually confused consonants, ligatures, or compound characters.
-        - Dropped, substituted, or hallucinated vowel signs (matras), modifiers (such as anusvara, nukta, reph, virama/halant), or half-consonants.
-        - Text in a script or alphabet the page does not use. Discard hallucinated foreign script and flag the page.
-        - Compound words incorrectly split or fragmented across character boundaries.
-
-        Numbers, quantities, and units:
-        - Digits confused with visually similar letters (e.g., numeral 0 vs letter O).
-        - Fractions or exponents flattened, distorted, or erroneously converted into native numerals.
-        - Digits written in a different digit script than the image prints. Copy each digit in
-          the script the image shows. A Bengali page that prints "অধ্যায় 1" keeps the Western
-          digit 1.
-        - Corrupted physical units or invalid word spacing between numbers and units (e.g., unintended merging that alters the physical quantity).
-        - Non-standard numeral grouping or misplaced delimiters within numbers.
-
-        Scientific and chemical notation:
-        - Dropped brackets, parentheses, polyatomic groups, or stoichiometric coefficients.
-        - Chemical formulas missing sub/superscripts or collapsed into flat text.
-        - Unintended merging of adjacent formulas, reactants, or products into a single string.
-        - Preserving exact qualifiers (such as physical states, concentrations, or reaction conditions) without guessing.
-
-        Markup and formatting:
-        - Raw LaTeX commands that lost leading backslashes or contain malformed command names.
-        - Extraneous Markdown tokens (e.g., stray hashes, orphaned bold/italic asterisks) leaked into body text.
-        - MathML or raw XML tags improperly injected into running prose.
-
-        Layout and text flow:
-        - Words inappropriately hyphenated or broken across line wraps; join them cleanly.
-        - Distinct headings merged into paragraph text, or separated paragraphs unintentionally glued together.
-        - Table structures that lost cell contents or misaligned headers and columns.
-
-        Record every change you make in corrections. Set certain to false when
-        the print is too faint to settle the reading, and set review_needed on
-        the page when anything remains uncertain. Never guess a chemical name.
-      schema:
-        type: object
-        properties:
-          markdown:
-            type: string
-            description: "The corrected Markdown for this page, in reading order"
-          corrections:
-            type: array
-            items:
-              type: object
-              properties:
-                found: {type: string}
-                corrected: {type: string}
-                fault:
-                  type: string
-                  enum: [consonant, vowel_sign, anusvara, reph, half_consonant,
-                         compound_word, wrong_script, digit_letter, fraction, unit,
-                         number_format, chemical_group, subscript, merged_formula,
-                         latex_escape, markdown_artifact, mathml_in_prose,
-                         split_word, merged_heading, other]
-                certain: {type: boolean}
-              required: [found, corrected, fault, certain]
-          confidence: {type: number, minimum: 0, maximum: 1}
-          review_needed: {type: boolean}
-          review_reason: {type: string}
-        required: [markdown, corrections, confidence, review_needed, review_reason]
-      assertions:
-        - expr: '(.markdown | length) > 0'
-          feedback: "markdown is empty. Return the page text, corrected where the image disagrees with the OCR."
-        - expr: '[.corrections[] | select(.found == .corrected)] | length == 0'
-          feedback: "A correction has found equal to corrected. Remove it, it is not a change."
-
-  - agent: transform
-    description: "Restore Western digits the OCR verification turned into Bengali digits"
-    config:
-      update: [items]
-      value: |
-        .items |= map(
-          if .metadata.kind != "image"
-            and (.text | type) == "string"
-            and (.metadata.verified.markdown | type) == "string"
-            # OCR read Western digits and has no Bengali digit, so Bengali digits in the model text are a misread.
-            and (.text | test("[0-9]"))
-            and (.text | test("[\u09e6-\u09ef]") | not)
-            and (.metadata.verified.markdown | test("[\u09e6-\u09ef]"))
-          then
-            .metadata.verified.markdown |= (explode | map(if . >= 2534 and . <= 2543 then . - 2486 else . end) | implode)
-          else . end
-        )
+  - agent: recover_figures
+    description: "Add figures that are in the PDF and that the OCR did not return, with a marker at the end of the page"
 
   - agent: extract
-    description: "Confirm grade, subject, language, and board from the book itself"
+    description: "Decide for every figure whether it holds only printed words, a QR code or barcode, or a picture that teaches something"
     config:
-      foreach: '[.items[] | select(.metadata.kind != "image" and .metadata.page <= 6) | .metadata.verified.markdown // empty] | {text: join("\n\n")}'
-      input: ".text"
-      path: ".metadata.book"
-      retries: 3
-      prompt: |
-        You read the front matter of a school textbook.
-        Report the grade, subject, medium of instruction, issuing board, and title
-        exactly as printed.
-        Use the printed text only. Never infer a value from a syllabus you recognise.
-        Set a field to null when the front matter does not print it.
-      schema:
-        type: object
-        properties:
-          grade: {type: ["string", "null"]}
-          subject: {type: ["string", "null"]}
-          language: {type: ["string", "null"]}
-          board: {type: ["string", "null"]}
-          title: {type: ["string", "null"]}
-          evidence: {type: string, description: "The printed line each value came from"}
-        required: [grade, subject, language, board, title, evidence]
-
-  - agent: safe_extract
-    description: "Write alt text and a long description for every figure"
-    config:
-      foreach: '(.metadata.book.language // "") as $lang | .items[] | select(.metadata.kind == "image") | . + {book_language: $lang}'
+      foreach: '.items[] | select(.metadata.kind == "image")'
       input: "[.id]"
-      context: '"Book language: " + (if .book_language == "" then "unknown" else .book_language end)'
-      path: ".metadata.accessibility"
+      path: ".metadata.figure_kind"
+      on_error: '{kind: "picture", reason: "classification unavailable"}'
       model: ${.config.verify_model}
       concurrency: ${.config.page_concurrency}
       retries: 3
       prompt: |
-        You produce alt text and structured descriptions for a school textbook figure, for a blind student.
+        You are given one image cut from a page of a school textbook. Say whether it is text_only,
+        code or picture.
 
-        Rules:
-        1. Base labels and captions directly on the visible image. Never name an object, chemical,
-           apparatus, or scene that the image does not show. If the image is plain shapes, empty
-           outlines, or a caption label, describe exactly that. A guess is worse than a plain
-           description, because a blind student will trust it as fact.
-        2. Report the observable result, not only the apparatus. Name every colour change, flame, precipitate, bubble, deposit, glow, and relative volume.
-        3. Keep every scientific qualifier exact. Dilute is not concentrated. A solid is not a solution.
-        4. Mark a figure decorative only when it carries no teaching content, such as a border, rule, QR code, barcode, or a small pictogram beside a heading (a notebook, pencil, or bulb icon). Set kind to decorative with empty alt_text.
-        5. When the crop holds only printed caption text and no drawing, set kind to decorative
-           with empty alt_text and set review_needed, with review_reason "caption-only crop".
-        6. Describe only this one image. Never describe what is not visible in it.
-        7. A government seal, state emblem, publisher logo, or motto is not decorative. Set kind to
-           logo. Write the organization name, then the words printed in the image, copied exactly.
-           Never write a placeholder such as "[LOGO]".
-           When the print is too faint to read, write only the organization name and set review_needed.
+        text_only: the image holds printed words, and everything else in it is decoration, such
+        as a background, a frame, a torn-paper edge, a bullet, or an icon or small drawing placed
+        beside the words. A heading, title, or label on a decorative banner or ribbon is
+        text_only, with or without an icon beside it.
+        code: the image is a QR code or a barcode, with or without a short printed code beside it.
+        picture: the image holds a drawing, photograph, diagram, chart, graph, map, table,
+        scale, or illustrated scene that shows something the words do not say, even when words
+        are printed in it or beside it.
 
-        8. Never identify a series, region, or part by colour alone. Pair every colour with its
-           label, pattern, or place, for example "red bars: sales in 2020". Copy the figure's own
-           key into long_description. For a chart or graph, write every value, axis label, and
-           unit that the figure shows into long_description, so the data does not depend on the
-           colours. Keep a colour that is itself the observed result.
-        9. Copy any words printed inside the figure exactly into long_description.
-
-        Write alt_text and long_description in the book language given with this request. When it is
-        unknown, use the language of the text printed in the figure.
-        alt_text is one sentence under 150 characters.
-        long_description holds the full reading, including the result.
+        When you are not sure, answer picture. Give a short reason.
       schema:
         type: object
         properties:
           kind:
             type: string
-            enum: [figure, diagram, chart, table_image, logo, decorative]
-          alt_text: {type: string}
-          long_description: {type: string}
-          visible_labels:
-            type: array
-            items:
-              type: object
-              properties:
-                label: {type: string}
-                gloss: {type: string}
-                points_at: {type: string}
-              required: [label, gloss, points_at]
-          observed_result:
-            type: string
-            description: "The visual outcome the figure teaches. Empty for a decorative image"
-          confidence: {type: number, minimum: 0, maximum: 1}
-          review_needed: {type: boolean}
-          review_reason: {type: string}
-        required: [kind, alt_text, long_description, visible_labels, observed_result, confidence, review_needed, review_reason]
-      assertions:
-        - expr: '.kind == "decorative" or (.alt_text | length) > 0'
-          feedback: "alt_text is empty. Write one sentence, or set kind to decorative."
-        - expr: '[.alt_text, .long_description, .observed_result] + [.visible_labels[]? | .label, .gloss, .points_at] | join("") | test("[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]") | not'
-          feedback: "You wrote control characters instead of readable symbols. Write any math and symbols as Unicode, such as 90° or △ABC, never as control bytes."
+            enum: [text_only, code, picture]
+          reason: {type: string}
+        required: [kind, reason]
 
-  - agent: safe_extract
-    description: "Rebuild the page as an accessible block tree"
+  - agent: clean_figures
+    description: "Drop a figure that holds a smaller figure or only words the page text already has, and write a figure of words on a decorative background as text"
     config:
-      foreach: '.items[] | select(.metadata.kind != "image")'
+      engine: ${.config.ocr_engine}
+      drop_kinds: [text_only]
+
+  - agent: parse_page
+    description: "Cut each OCR page into ordered blocks with ids, copying the OCR text"
+    config:
+      label_blocklist: ["Q."]
+
+  - agent: place_by_layout
+    description: "Put each figure into the table cell or after the text block that the layout of the source PDF puts it in"
+
+  - agent: extract
+    description: "Read the page image and suggest a correction for a block whose OCR text differs from the print, for the reviewer to accept"
+    config:
+      foreach: '.items[] | select(.metadata.blocks != null)'
       input: "[.id]"
-      context: '.metadata.verified.markdown // ""'
-      path: ".metadata.remediation"
+      attach: source
+      context: '"Blocks: " + (.metadata.blocks | map(select(.type != "figure") | {id, text, items}) | tojson)'
+      path: ".metadata.proposals"
+      on_error: "[]"
       model: ${.config.verify_model}
       concurrency: ${.config.page_concurrency}
       retries: 3
       prompt: |
-        You are given one page of a scanned textbook as an image, and the raw OCR
-        Markdown for that same page as reference text. Return an ordered block
-        tree for the page.
+        You are given a page image and the OCR text of that page as blocks (id + text). Find places where the OCR text differs from what the page prints because the OCR misread glyphs. Your suggestions go to a human reviewer, so each one must be something you can verify by looking at the print.
 
-        The image is the truth. When the OCR text disagrees with the image,
-        follow the image and record the fix in ocr_corrections.
+        For each suggestion:
+        - Locate the exact word in the printed page and read it glyph by glyph. Do not rely on meaning, frequency, or what the word "should" be. A word that is a valid, common word is still wrong if the print shows a different one.
+        - Quote in print_reading the printed word as you see it, and say in misread_kind what the OCR got wrong: letter_or_sign (a letter, vowel sign, or conjunct differs), digit_letter (a digit and a letter swapped), dropped_or_added_char (a character missing or extra), or other.
+        - The OCR word and the printed word must visibly differ in at least one character. If you cannot point to the glyph that differs, do not suggest.
+        - found: an exact copy of the shortest OCR span from the block, usually one word.
+        - replacement: exactly the printed characters.
+        - confidence: high only if the print is clear and the difference is unambiguous; otherwise low.
 
-        When the page image is not attached, the reference Markdown is your only
-        source: never add a sentence it does not contain. When it holds only
-        <image .../> markers and no text, return only figure blocks for those
-        markers and no text blocks.
+        Never suggest:
+        - changes to spaces, joiners, or line breaks
+        - punctuation or quote style changes
+        - number, unit, or digit changes unless the print clearly shows a different digit
+        - spelling, grammar, or wording fixes of what the page itself prints
+        - filling blanks, or adding or removing sentences
+        - a change because the OCR word looks unusual, or because your replacement is more common
 
-        Transcribe only what the image actually shows. Never invent a subject,
-        chapter, or passage the image does not contain. A cover page, title
-        page, or a page that is mostly a logo or a picture is valid input:
-        return its real, short content (title, class, publisher, seal text) as
-        heading and paragraph blocks. A short or nearly blank result is
-        correct for such a page. Inventing a longer, unrelated page is worse
-        than a short true one, and is the one failure this rule exists to stop.
+        If the same misread repeats, give one suggestion per occurrence, each with its own block_id and quote. If unsure, return nothing. An empty list is a good answer.
+      schema:
+        type: array
+        items:
+          type: object
+          properties:
+            block_id: {type: string}
+            found: {type: string}
+            replacement: {type: string}
+            reason: {type: string}
+            print_reading: {type: string}
+            misread_kind: {type: string, enum: [letter_or_sign, digit_letter, dropped_or_added_char, other]}
+            confidence: {type: string, enum: [high, low]}
+          required: [block_id, found, replacement, reason, print_reading, misread_kind, confidence]
+  - agent: extract
+    description: "Build the book profile from pages sampled across the whole book"
+    config:
+      foreach: '[.items[] | select(.metadata.kind != "image")] | sort_by(.metadata.page) | length as $n | ([${.config.profile_pages}, $n] | min) as $k | [range(0; $k) as $i | .[($i * $n / $k | floor)] | .text] | {text: join("\n\n")}'
+      input: ".text"
+      path: ".metadata.book"
+      model: ${.config.verify_model}
+      retries: 3
+      prompt: |
+        You read sample pages of a school textbook, taken evenly from the whole book.
+        Report what the pages print: the grade, the subject, the medium of instruction,
+        the issuing board, and the title. Use the printed text only. Never infer a value
+        from a syllabus you recognise. Set a field to an empty string when the pages do
+        not print it.
 
-        Remove, and record in removed_artifacts:
-        - printed page numbers, including Roman numeral page numbers
-          (never read a Roman numeral such as "ii" as the digits "11")
-        - a page number joined to a book or subject name, such as "2 विज्ञान"
-          or "4 गणित मंजरी | कक्षा 9 | भाग 1"
-        - running headers and running footers
-        - chapter codes such as "0920CH01" or "1065CH01", print-run lines such as
-          "Reprint 2026-27", and print-file markers that end in ".indd" with a page
-          number and a print timestamp, even when OCR corrupted them
-        - file slugs such as "Vigyan X/1"
-        - QR codes, QR captions, and short-link text
-        - hyperlinks and bare URLs, keeping the visible words
-        - print registration marks and stray single characters
+        The grade is the class the book is written for. Give it only when the pages print it
+        with the word the book uses for class or grade, in any language. Copy it exactly as
+        printed, with that word. A chapter, unit,
+        section, page or file code number is never the grade. A single chapter often prints
+        no grade: then set grade to an empty string.
+        The subject is the school subject, not the chapter title or its topic.
 
-        Keep, and never merge away:
-        - the chapter and section hierarchy, as heading blocks with a level
-        - a bilingual heading exactly as printed, in one heading block, with both
-          scripts in the order the book prints them
-        - paragraph and list boundaries
-        - each list entry the page prints on its own line, as its own entry
-        - the full printed words of every list entry and every question, word for word.
-          Never summarise, shorten, or describe an entry. "Statement about X" is wrong.
-        - a question stem that comes before answer options. Write the stem in the list
-          block's text field and each option in items. A list block's text field holds
-          only printed words. Never write a title, label, or description of the list
-          there. Leave text empty when no printed lead-in line exists.
-        - a footnote, as a note block
-        - a printed figure reference, as a figure_ref block
-
-        Fix these OCR faults:
-        - Markdown syntax that leaked into running text. Never leave #, ##, **,
-          _, ^, $, $$, or a backslash command inside a text field. Heading depth
-          belongs in the level field, not in a # character. A short inline symbol
-          inside a sentence, such as a triangle, angle, or degree mark, stays in
-          the text field as a plain Unicode character, for example △ABC ≅ △PQR,
-          ∠ACP + ∠BCP = 180°, or x². Never write it as LaTeX, and never use _, ^,
-          or $ to build it. A display equation on its own line still goes in a
-          math block, not in text.
-        - A digit read as a letter, and a letter read as a digit. 0 K is a
-          temperature. OK is not.
-        - A wrong or missing vowel sign, anusvara, nukta, or reph. Read the
-          image again before you correct one. Flag the block when the print is
-          too faint to settle it.
-        - A fraction turned into a digit or into a native numeral. 1/2 is a
-          fraction.
-        - A word split at a line break. Join it.
-        - Two formulas or two equations merged into one string. Split them.
-        - Text in a script the book does not use. That is an OCR hallucination.
-          Read it off the image or drop it and flag the block.
-
-        Convert every equation, unit, and chemical formula into a math block:
-        - Put MathML 3 in the mathml field and a plain reading in the spoken
-          field. A screen reader gets the spoken field.
-        - Never emit LaTeX, a raw underscore, or a raw caret in any text field.
-          A short inline symbol as plain Unicode, as described above, is not LaTeX.
-        - Restore a subscript, superscript, charge, or group that the OCR dropped
-          only when the image shows it, for example lead nitrate is Pb(NO3)2.
-        - Write a unit as a proper unit. kg m/s is momentum. kg km/s is not.
-
-        MathML rules. Break one of these and a screen reader reads the formula
-        wrong, which is the whole failure this pipeline exists to stop.
-        - Every subscript goes inside <msub> and every superscript inside <msup>.
-          A digit that belongs to a formula must never sit as a bare <mn> after
-          an element symbol.
-          Right: <mi>Zn</mi><mi>S</mi><msub><mi>O</mi><mn>4</mn></msub>
-          Wrong: <mi>ZnSO</mi><mn>4</mn>
-          Wrong: <msub><mi>H</mi><mn>2</mn></msub><mi>SO</mi><mn>4</mn>
-          The second wrong form subscripts the 2 and then leaves the 4 on the
-          baseline, so the reader says "Z n S O four".
-        - An ionic charge is <msup>, for example
-          <msub><mi>SO</mi><mn>4</mn></msub><msup><mrow/><mrow><mn>2</mn><mo>-</mo></mrow></msup>.
-        - A word is <mtext>, never <mi>. <mi> is only for a single-letter
-          variable or a chemical element symbol.
-          Right: <mtext>मैग्नीशियम</mtext>
-          Wrong: <mi>मैग्नीशियम</mi>
-        - An equation number is not part of the mathematics. Put it in the
-          block's text field, not inside the mathml. Never wrap it in <mo>,
-          which marks an operator.
-        - Write spoken wholly in the language named in the language field. Do
-          not mix English operator words into a Hindi or Tamil reading.
-          Wrong: "जिंक plus सल्फ्यूरिक अम्ल yields जिंक सल्फेट"
-          Right: "जिंक धन सल्फ्यूरिक अम्ल से बनता है जिंक सल्फेट"
-
-        Write for a student who cannot see the page. The print uses colour,
-        position, and pointing words that a blind reader cannot follow. Keep every
-        fact, and add what the eye would have told the reader:
-        - A colour that only points at something, such as "the red line", "the
-          green region", or "shaded in blue", gets the thing it points at, taken
-          from the image or from the page's own key. Keep the colour word in
-          brackets. Right: "the curve labelled B (drawn in red)". Wrong: "the red curve".
-        - A colour that is itself the fact stays as written, for example blue
-          litmus turns red, a flag colour, or red blood cells. Never delete a
-          colour word.
-        - A colour key or legend stays as text, with each colour next to its
-          meaning in the same entry.
-        - A position word that points at a picture, such as "above", "below", "on
-          the right", "alongside", or "here", becomes the printed figure, table,
-          or step name, for example "Figure 10.2". When the page prints no such name,
-          keep the position word and set review_needed with review_reason "colour or
-          position reference".
-        - A fill-in-the-blank line, a run of underscores or dots where the student
-          writes an answer, is read as nothing or as "underscore". Write the word for
-          "blank" in the book's language in its place, once for each blank, for
-          example "3 + 4 = blank". Never leave a raw underscore.
-        - Never invent what a colour or position stands for. When the image and the
-          page text do not settle it, keep the printed words and set review_needed
-          with review_reason "colour or position reference".
-
-        Convert every table into a table block with a header row and body rows.
-        A table whose cells came back empty is data loss. Set review_needed on
-        that block and say the cells were unreadable. Never return an empty table
-        as if it were complete.
-
-        Replace every <image id="..."/> marker with a figure block that carries
-        the same id, in the reading position the marker sat in. Every marker in
-        the reference text gets exactly one figure block.
-
-        Set the page confidence. Set review_needed on any block you are unsure
-        of. The VE team reads those flags first.
+        In style_notes, describe how this book writes, as the pages show it: the script
+        its digits use, the language of its units and symbols, how it numbers headings and
+        lists, and any mixing of languages on one page. Describe only what you see. These
+        notes help a later reader copy the book as it is printed. They never change the text.
       schema:
         type: object
         properties:
-          blocks:
-            type: array
-            items:
-              type: object
-              properties:
-                type:
-                  type: string
-                  enum: [heading, paragraph, list, table, math, figure, figure_ref, caption, note, activity]
-                level: {type: ["integer", "null"], minimum: 1, maximum: 6}
-                text: {type: string}
-                items: {type: array, items: {type: string}}
-                header: {type: array, items: {type: string}}
-                rows: {type: array, items: {type: array, items: {type: string}}}
-                mathml: {type: string}
-                spoken: {type: string}
-                image_id: {type: string}
-                review_needed: {type: boolean}
-                review_reason: {type: string}
-              required: [type, text, review_needed, review_reason]
-          removed_artifacts:
-            type: array
-            items:
-              type: object
-              properties:
-                kind:
-                  type: string
-                  enum: [page_number, roman_numeral, header, footer, qr_code, hyperlink, mark, other]
-                value: {type: string}
-              required: [kind, value]
-          ocr_corrections:
-            type: array
-            items:
-              type: object
-              properties:
-                found: {type: string}
-                corrected: {type: string}
-                reason: {type: string}
-                certain: {type: boolean}
-              required: [found, corrected, reason, certain]
+          grade: {type: string}
+          subject: {type: string}
           language: {type: string}
-          confidence: {type: number, minimum: 0, maximum: 1}
-          review_needed: {type: boolean}
-        required: [blocks, removed_artifacts, ocr_corrections, language, confidence, review_needed]
-      assertions:
-        - expr: '[.blocks[].text] | join(" ") | test("##|\\*\\*|\\\\begin\\{|\\$\\$") | not'
-          feedback: "A text field still holds Markdown syntax, raw LaTeX, or a $$ math delimiter. Move any equation into a math block's mathml/spoken fields instead, and strip the markup from text."
-        - expr: '[.blocks[] | select(.type == "math") | select((.mathml // "" | length) == 0 or (.spoken // "" | length) == 0)] | length == 0'
-          feedback: "Every math block needs both mathml and spoken."
-        - expr: '[.blocks[] | select(.type == "table") | select((.rows // [] | length) == 0 and (.review_needed | not))] | length == 0'
-          feedback: "A table came back with no rows and no review flag. Extract the cells, or flag the table as unreadable."
-        - expr: '[.blocks[] | select(.type == "figure") | select((.image_id // "" | length) == 0)] | length == 0'
-          feedback: "A figure block lost its image id. Copy the id from the <image id=\"...\"/> marker."
-        - expr: '[.blocks[].text] | join("") | test("[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]") | not'
-          feedback: "A text field holds control characters, not readable symbols. Remove them, and write any inline math as plain Unicode, such as △ABC or 180°, never as control bytes."
+          board: {type: string}
+          title: {type: string}
+          style_notes: {type: string}
+          evidence: {type: string, description: "The printed line each value came from"}
+        required: [grade, subject, language, board, title, style_notes, evidence]
 
   - agent: transform
-    description: "Fix known markdown faults in the rebuilt block tree"
+    description: "Clear a grade that the pages do not print with its class word"
+    config:
+      update: [metadata]
+      value: '([.items[] | select(.metadata.kind != "image") | .text] | join("\n\n") | ascii_downcase) as $text | (.metadata.book.grade // "") as $grade | if $grade == "" or (($grade | test("\\p{L}")) and ($text | contains($grade | ascii_downcase))) then . else .metadata.book.grade = "" end'
+
+  - agent: extract
+    description: "Read the printed label of every list item from the page image"
+    config:
+      foreach: '.items[] | select(.metadata.blocks != null and any(.metadata.blocks[]; .type == "list")) | . + {entries: [.metadata.blocks[] | select(.type == "list") | . as $b | .items | to_entries[] | {id: ($b.id + "." + (.key | tostring)), text: .value[0:40]}]}'
+      input: "[.id]"
+      attach: source
+      context: '"List items: " + (.entries | tojson)'
+      path: ".metadata.list_labels"
+      on_error: '[.metadata.blocks[] | select(.type == "list") | . as $b | .markers | to_entries[] | {id: ($b.id + "." + (.key | tostring)), label: (.value | if IN("-", "*", "+", "•") then "" else . end)}]'
+      model: ${.config.verify_model}
+      concurrency: ${.config.page_concurrency}
+      retries: 3
+      prompt: |
+        You are given the image of one page of a school textbook and the list items of that
+        page. Each list item has an id and the start of its text, in reading order.
+
+        For every list item return its id and label: the label that item prints on the page
+        image, copied exactly as printed, with its dot or bracket. The OCR often
+        renumbers a list or turns a letter into a digit, so read the page and not the OCR
+        numbering. Use an empty string for an item that is marked by a bullet, a dash, a tick
+        or a symbol, or by nothing. A label is only a number, a letter or a numeral of any script
+        followed by a dot or a closing bracket. Return every item id once.
+        Never write or copy any item text.
+      schema:
+        type: array
+        items:
+          type: object
+          properties:
+            id: {type: string}
+            label: {type: string}
+          required: [id, label]
+      assertions:
+        - expr: '(map(.id) | sort) == ([$item.metadata.blocks[] | select(.type == "list") | . as $b | .items | to_entries[] | $b.id + "." + (.key | tostring)] | sort)'
+          feedback: "Return every list item id exactly once and no other id."
+
+  - agent: extract
+    description: "Decide for every block of a page whether to keep it, drop it as non-subject print, or flag it for review"
+    config:
+      foreach: '.metadata.book as $book | .items[] | select(.metadata.kind != "image") | . + {book: $book, recovered: (.metadata.recovered_figures as $found | [.metadata.blocks[] | select(.type == "figure" and (.image_id | IN($found[]))) | .id])}'
+      input: "[.id]"
+      attach: source
+      context: '"Book facts: " + (.book | tojson) + "\n\nRecovered figure blocks: " + (.recovered | tojson) + "\n\nBlocks: " + (.metadata.blocks | tojson)'
+      path: ".metadata.decisions"
+      on_error: 'null'
+      model: ${.config.verify_model}
+      concurrency: ${.config.page_concurrency}
+      retries: 3
+      prompt: |
+        You are given one page of a school textbook as an image, facts about the book, and
+        the blocks the OCR text of that page was cut into. Each block has an id. Decide what
+        happens to every block.
+
+        - keep: the block is subject matter of the book. Headings, paragraphs, lists,
+          tables, figures, exercises, examples, and captions are subject matter.
+        - drop: the block is print that is not subject matter: page numbers, running
+          headers and footers, print-run and file marks, short links, and
+          registration marks. Never drop a figure block. Keep every figure, even one that looks
+          like a picture of a table or a fragment of another figure, and flag it with that
+          reason when you cannot tell whether it is needed.
+        A number, and the word for it, that numbers a chapter, a unit or a section and is printed
+        with its title is subject matter. Keep it, even when the word and the number are
+        separate blocks, and even when the word is printed small or turned sideways beside the
+        number. Only a number that numbers the page is a page number.
+
+        - flag: the block is subject matter, but its text looks wrong or unreadable when
+          you compare it with the page image. Never correct it.
+
+        A block that is only a figure's printed label or caption gets label_of set to the id
+        of that figure's block, and is kept. For every other block, label_of is an empty
+        string. The label may sit above or below its figure. With several figures on the
+        page, pick the figure the label belongs to by its position on the page image, and
+        flag the label when you are not sure. When the figure that a caption belongs to is not
+        one of the blocks, leave label_of empty and flag the caption.
+
+        Some blocks use a colour to tell the reader something. Set colour_use for every block:
+        - pointer: the block uses a colour to say which thing is meant, such as which line,
+          shape, part, row or cell the text is about.
+        - key: the block gives a colour a meaning, as in a key or legend, or relies on one.
+        - observation: the colour is itself the fact the reader must learn, such as the colour
+          a substance turns.
+        - none: the block does not mention a colour.
+        A figure block is always none. So is any block whose own text holds no word that names
+        a colour or a shade, even when the page shows colours.
+        For a pointer or a key, write colour_hint: a short wording, in the language of the
+        block, that says the same by a label, position, shape, pattern, count or step and names
+        no colour. For every other block, colour_hint is an empty string. The hint is a
+        suggestion for a reviewer. It never replaces the block text.
+
+        Decide every block id exactly once, and no other id. When you are not sure a block
+        is non-subject print, keep it. Give a short reason for every drop and every flag.
+        Return ids, actions, reasons, and colour hints only. Never write or copy any block text.
+
+        The book facts and the page image help you judge what is subject matter. They never
+        change the text.
+      schema:
+        type: array
+        items:
+          type: object
+          properties:
+            id: {type: string}
+            action:
+              type: string
+              enum: [keep, drop, flag]
+            reason: {type: string}
+            label_of: {type: string}
+            colour_use:
+              type: string
+              enum: [none, pointer, key, observation]
+            colour_hint: {type: string}
+          required: [id, action, reason, label_of, colour_use, colour_hint]
+      assertions:
+        - expr: |
+            ([$item.metadata.blocks[] | {key: .id, value: .type}] | from_entries) as $types
+            | (map(.id) | sort) == ($types | keys | sort)
+            and all(.[]; . as $d | ($d.action != "drop" or $types[$d.id] != "figure")
+              and ($d.label_of == "" or ($types | has($d.label_of))))
+          feedback: "Decide every block id exactly once and no other id. Never drop a figure block. label_of must be empty, or the id of a block on the page."
+
+  - agent: transform
+    description: "Flag every block of a page whose decision failed, so a reviewer checks the whole page"
     config:
       update: [items]
-      value: |
-        def digits_to_sub: explode | map(if . >= 48 and . <= 57 then . + 8272 elif . == 43 then 8330 elif . == 45 then 8331 else . end) | implode;
-        def clean: gsub("(?<m>^[ \\t]*(?:[0-9\u09e6-\u09ef]+[.)]|[-*]))[ \\t]*\u2022[ \\t]*"; "\(.m) ") | gsub("_\\{(?<d>[0-9+-]+)\\}"; .d | digits_to_sub);
-        # Drop a leading list number when a second one follows, so "1. 6." becomes "6.".
-        def dedupe: sub("\\A[0-9০-৯]{1,3}[.)][ \\t]+(?<n>[0-9০-৯]{1,3}[.)])(?<r>[ \\t]|$)"; "\(.n)\(.r)");
-        def fix_block:
-          .text |= clean
-          | (if (.items | type) == "array" then .items |= map(clean | dedupe) else . end)
-          | (if .type == "paragraph" or .type == "activity" then .text |= dedupe else . end);
-        .items |= map(
-          if (.metadata.remediation.blocks | type) == "array" then
-            .metadata.remediation.blocks |= (
-              map(select(((.type == "paragraph") and (.text | test("^\\s*([0-9\u09e6-\u09ef]|\\?)\\s*$"))) | not))
-              | map(select(((.type == "list") and all((.items // [])[]; . == "")) | not))
-              | map(fix_block)
-            )
-          else . end
-        )
+      value: '.items |= map(if .metadata.blocks != null and .metadata.decisions == null then .metadata.degraded = true | .metadata.decisions = [.metadata.blocks[] | {id: .id, action: "flag", reason: "page decision unavailable", label_of: "", colour_use: "none", colour_hint: ""}] else . end)'
 
   - agent: transform
-    description: "Build the VE review report"
+    description: "Keep one top heading: every heading after the first heading of page 1 is at least level 2"
     config:
-      value: |
-        .metadata.remediation_report = {
-          detected_book: .metadata.book,
-          pages: ([.items[] | select(.metadata.remediation != null)] | length),
-          ocr_verification: {
-            pages_verified: ([.items[] | select(.metadata.verified != null)] | length),
-            pages_flagged: ([.items[] | select(.metadata.verified.review_needed == true)] | length),
-            mean_confidence: (
-              [.items[] | .metadata.verified.confidence // empty]
-              | if length == 0 then null else (add / length) end
-            ),
-            corrections: ([.items[] | (.metadata.verified.corrections // [])[]] | length),
-            corrections_by_fault: (
-              [.items[] | (.metadata.verified.corrections // [])[] | .fault]
-              | group_by(.) | map({key: .[0], value: length}) | from_entries
-            ),
-            uncertain: [
-              .items[]
-              | (.metadata.verified.corrections // [])[]
-              | select(.certain == false)
-            ]
-          },
-          pages_flagged: ([.items[] | select(.metadata.remediation.review_needed == true)] | length),
-          mean_page_confidence: (
-            [.items[] | .metadata.remediation.confidence // empty]
-            | if length == 0 then null else (add / length) end
-          ),
-          figures: ([.items[] | select(.metadata.kind == "image")] | length),
-          figures_flagged: ([.items[] | select(.metadata.accessibility.review_needed == true)] | length),
-          figures_decorative: ([.items[] | select(.metadata.accessibility.kind == "decorative")] | length),
-          artifacts_removed: (
-            [.items[] | (.metadata.remediation.removed_artifacts // [])[] | .kind]
-            | group_by(.) | map({key: .[0], value: length}) | from_entries
-          ),
-          uncertain_corrections: [
-            .items[]
-            | (.metadata.remediation.ocr_corrections // [])[]
-            | select(.certain == false)
-          ],
-          review_queue: [
-            .items[]
-            | select(.metadata.remediation != null)
-            | {
-                page: .metadata.page,
-                reasons: [.metadata.remediation.blocks[] | select(.review_needed) | .review_reason]
-              }
-            | select((.reasons | length) > 0)
-          ]
-        }
+      update: [items]
+      value: '.items |= map(if .metadata.blocks != null then (.metadata.page == 1) as $first | [.metadata.decisions[] | select(.action == "drop") | .id] as $drop | ([.metadata.blocks[] | select($first and .type == "heading" and (.id | IN($drop[]) | not)) ] | min_by(.level).id) as $top | .metadata.blocks |= map(if .type == "heading" and .id != $top then .level = ([.level, 2] | max) else . end) else . end)'
+
+  - agent: build_page
+    description: "Build each page from its kept and flagged blocks and stop the job on a broken check"
+
+  - agent: transform
+    description: "Flag a block that uses a colour as a pointer or a key, with the wording the model suggested"
+    config:
+      update: [items]
+      value: '.items |= map(if .metadata.remediation != null and .metadata.decisions != null then (.metadata.decisions | map({key: .id, value: .}) | from_entries) as $d | .metadata.remediation.blocks |= map(. as $b | ($d[$b.id] // {}) as $x | if $b.type != "figure" and ($x.colour_use == "pointer" or $x.colour_use == "key") then .flags += [{code: "colour_use", step: "colour", reason: ("colour used as a " + $x.colour_use + (if ($x.colour_hint // "") != "" then "; suggested wording: " + $x.colour_hint else "" end))}] else . end) else . end)'
+
+  - agent: transform
+    description: "Flag a block with the correction the model suggested, for the reviewer to accept"
+    config:
+      update: [items]
+      value: '([.items[] | select(.metadata.remediation != null) | .metadata.remediation.blocks[] | (.text, (.items | join(" ")))] | join(" ")) as $book | def inv: gsub("[\u200c\u200d\\s]"; ""); def core: gsub("[^\\p{L}\\p{N}\\p{M}]"; ""); def digs: [match("\\p{N}"; "g").string]; def hits($w): split($w) as $part | [range(1; $part | length) | . as $i | select(($part[$i - 1] | test("[\\p{L}\\p{M}\\p{N}\u200c\u200d]$") | not) and ($part[$i] | test("^[\\p{L}\\p{M}\\p{N}\u200c\u200d]") | not))] | length; def newword($x): (($x.replacement | split(" ")) - ($x.found | split(" "))) | map(gsub("^[\\p{P}\\p{S}]+|[\\p{P}\\p{S}]+$"; "")) | map(select(length > 0)) | (.[0] // ""); .items |= map(if .metadata.proposals != null and .metadata.remediation != null then .metadata.proposals as $p | .metadata.remediation.blocks |= map(. as $b | ($b.text + " " + ($b.items | join(" "))) as $source | [$p[] | . as $x | select(($x.confidence == "high" and $x.print_reading == $x.replacement and $x.print_reading != $x.found) and $x.found != $x.replacement and ($x.block_id == $b.id) and (($source | hits($x.found)) > 0) and (($x.found | inv) != ($x.replacement | inv)) and (($x.found | core) != ($x.replacement | core)) and (($x.found | digs) == ($x.replacement | digs)) and (newword($x) as $w | $w != "" and (($book | hits($w)) >= 2)))] as $s | if ($s | length) > 0 then .flags += [$s[] | {code: "ocr_suggestion", step: "ocr_suggestions", reason: ("OCR may differ from the print: " + .found + " -> " + .replacement)}] else . end) else . end)'
+  - agent: decode_codes
+    description: "Replace a figure that holds only QR codes with its links as text, and use other codes as the figure's alt text"
+    config:
+      code_kind: code
+      code_templates:
+        - {format: EAN13, match: "^97[89]", template: "ISBN: {text}"}
+
+  - agent: extract
+    description: "Write alt text for every figure that is not a readable code, for a reader with no sight"
+    config:
+      foreach: '.metadata.book.language as $language | ([.items[] | select(.metadata.remediation != null) | .metadata.remediation.blocks[] | select(.type == "figure") | {key: .image_id, value: .text}] | from_entries) as $labels | .items[] | select(.metadata.kind == "image" and .metadata.accessibility == null) | . + {language: $language, label: $labels[.id]}'
+      input: "[.id]"
+      context: '"Book language: " + .language + "\n\nPrinted label of the figure: " + .label'
+      path: ".metadata.accessibility"
+      on_error: '{alt_text: "", review_needed: true, review_reason: ("alt text unavailable: " + .error.error)}'
+      model: ${.config.verify_model}
+      concurrency: ${.config.page_concurrency}
+      retries: 3
+      prompt: |
+        You are given the image of one figure from a school textbook, the language of the
+        book, and the figure's printed label. Write the alt text for a reader who has no
+        sight and has never seen. That reader cannot use colour, shade, brightness, light,
+        shadow, depth, perspective, texture, or how something looks.
+
+        Say what the figure is. Then describe how it is arranged, its parts with every printed
+        label copied exactly as printed, and how the parts relate. Do not say what it teaches or
+        means. Use:
+        - position and arrangement: above, below, left of, right of, inside, touching,
+          overlapping, in the middle;
+        - size as a number, a unit, or a ratio, only when a number or a scale printed in the
+          figure gives it. Never estimate a size or compare sizes by eye;
+        - orientation, count, order, and the direction of any movement;
+        - shape by its geometry: a circle, a rectangle with one rounded end, a line that
+          rises to the right;
+        - every value, axis label, unit, and heading in a chart, graph, or table;
+        - the order of the steps in a sequence.
+
+        Never write a colour, a shade, brightness, light, shadow, depth, perspective,
+        texture, or words such as looks like, appears, resembles, similar to, approximately,
+        or beautiful. When a colour marks a
+        meaning, such as a line in a key, write the meaning and not the colour. Describe a
+        face or a body by its pose and gesture, never by a feeling. For a logo or a seal, say
+        that it is one and copy any words printed in it. Never guess whom it stands for.
+
+        Write only what the image shows. Never name an object, a place, a substance, or a
+        person that the image does not show. Never say a part is labeled, or quote a label,
+        unless the label is printed in the image and you can read it.
+
+        When you cannot tell what the figure shows, or part of it is unreadable, set review_needed with a short review_reason, and describe
+        only what you can tell. The printed label tells you what the figure is. Do not
+        repeat it in alt_text. Write alt_text in the language of the book.
+        Name an object, person, place or species only when its name is printed in the figure or
+        its label, otherwise describe its parts and shape. Use one sentence for a single object,
+        up to about 300 characters for a labelled diagram, and more only for a chart, graph or
+        table of values.
+      schema:
+        type: object
+        properties:
+          alt_text: {type: string}
+          review_needed: {type: boolean}
+          review_reason: {type: string}
+        required: [alt_text, review_needed, review_reason]
+      assertions:
+        - expr: '.review_needed or (.alt_text | length) > 0'
+          feedback: "alt_text is empty. Describe the figure, or set review_needed."
+
+  - agent: transform
+    description: "Turn the alt text check the model made into a review flag"
+    config:
+      update: [items]
+      value: '.items |= map(if .metadata.kind == "image" and .metadata.accessibility != null and .metadata.accessibility.flags == null then .metadata.accessibility |= (.flags = (if .review_needed == true then [{code: "alt_text", step: "alt_text", reason: (.review_reason // "")}] else [] end)) else . end)'
+
+  - agent: extract
+    description: "List the words of an alt text that name a colour or guess how the figure looks"
+    config:
+      foreach: '.items[] | select(.metadata.kind == "image" and .metadata.accessibility.review_needed != null and .metadata.accessibility.alt_text != "")'
+      input: ".metadata.accessibility.alt_text"
+      path: ".metadata.accessibility"
+      on_error: '{unchecked: true}'
+      model: ${.config.verify_model}
+      concurrency: ${.config.page_concurrency}
+      retries: 3
+      prompt: |
+        You are given the alt text of a figure in a school textbook. It may be in any language.
+        Leave out everything inside quotation marks, which is printed in the figure.
+
+        In colour_words, list every word that names a colour or a shade, or says how light,
+        dark or bright something is. In guess_words, list every word or phrase that guesses or
+        interprets instead of describing: it says how something looks or what it resembles,
+        estimates a size by eye, or says what the figure teaches or means.
+
+        Copy each entry exactly as it is written in the alt text. Return an empty list when
+        there is none.
+      schema:
+        type: object
+        properties:
+          colour_words: {type: array, items: {type: string}}
+          guess_words: {type: array, items: {type: string}}
+        required: [colour_words, guess_words]
+      assertions:
+        - expr: 'def norm: " " + (gsub("\"[^\"]*\"|“[^”]*”"; "") | ascii_downcase | [splits("[^\\p{L}\\p{M}\\p{N}\u200c\u200d]+") | select(. != "")] | join(" ")) + " "; ($item.metadata.accessibility.alt_text | norm) as $text | all((.colour_words + .guess_words)[]; norm as $word | $word != "  " and ($text | contains($word)))'
+          feedback: "Copy every entry exactly as it is written in the alt text, outside quotation marks."
+
+  - agent: transform
+    description: "Flag an alt text the judge found a colour or a guess in"
+    config:
+      update: [items]
+      value: '.items |= map(if .metadata.kind == "image" and .metadata.accessibility != null then .metadata.accessibility |= (.flags += [(select(.unchecked == true) | {code: "alt_text_unchecked", step: "alt_text", reason: "alt text was not checked for colour or guess words"}), (select((.colour_words // []) != []) | {code: "alt_text_colour", step: "alt_text", reason: "alt text may name a colour"}), (select((.guess_words // []) != []) | {code: "alt_text_guess", step: "alt_text", reason: "alt text may guess how the figure looks"})]) else . end)'
+
+  - agent: extract
+    description: "Rewrite an alt text that names a colour so that it names none"
+    config:
+      foreach: '.items[] | select(.metadata.kind == "image" and ((.metadata.accessibility.flags // []) | any(.code == "alt_text_colour")))'
+      input: "[.id]"
+      context: '"Alt text:\n" + .metadata.accessibility.alt_text + "\n\nWords to remove: " + (.metadata.accessibility.colour_words | tojson)'
+      path: ".metadata.alt_text_check"
+      on_error: '{alt_text: ""}'
+      model: ${.config.verify_model}
+      concurrency: ${.config.page_concurrency}
+      retries: 3
+      prompt: |
+        You are given a figure from a school textbook, its alt text, and the words to remove
+        from that alt text. The alt text is for a reader who has no sight, and that reader
+        cannot use colour. Work from the alt text. Use the figure only to check a label or a
+        position that you keep. Never add anything the alt text does not already say.
+
+        Rewrite it without those words, and without any other word for a colour or a shade.
+        Keep every other fact, every number and every printed label
+        exactly, and point at things by label, position, shape, pattern, count or order. When
+        a colour is the only thing that tells two parts apart, say that the parts are
+        different and keep their labels. Text inside quotation marks is printed in the figure:
+        keep it exactly. Never say anything about colour itself, not even that no colour is
+        named. Write in the language of the alt text.
+      schema:
+        type: object
+        properties:
+          alt_text: {type: string}
+        required: [alt_text]
+      assertions:
+        - expr: 'def norm: " " + (gsub("\"[^\"]*\"|“[^”]*”"; "") | ascii_downcase | [splits("[^\\p{L}\\p{M}\\p{N}\u200c\u200d]+") | select(. != "")] | join(" ")) + " "; (.alt_text | norm) as $text | $text != "  " and all($item.metadata.accessibility.colour_words[]; norm as $word | $text | contains($word) | not)'
+          feedback: "alt_text is empty or still holds one of the words to remove. Rewrite it without them."
+        - expr: 'def kept: [scan("\"[^\"]*\"|“[^”]*”|\\p{N}+(?:[.,]\\p{N}+)*")] | sort; (.alt_text | kept) == ($item.metadata.accessibility.alt_text | kept)'
+          feedback: "alt_text must hold the same numbers and the same quoted labels as the original."
+
+  - agent: transform
+    description: "Use the rewritten alt text"
+    config:
+      update: [items]
+      value: '.items |= map(if .metadata.alt_text_check != null then .metadata.alt_text_check.alt_text as $new | (if $new != "" then .metadata.accessibility |= (.alt_text = $new | .flags |= map(select(.code != "alt_text_colour"))) else . end) | del(.metadata.alt_text_check) else . end)'
+
+  - agent: aggregate_review_feedback
+    description: "Merge every review flag of a block and of an alt text into the reason the reviewer reads"
+
+  - agent: transform
+    description: "Stop the job when too many pages or figures fell back"
+    config:
+      update: [metadata]
+      value: '.'
+    validation:
+      - mode: before
+        expr: '((.metadata.step_errors // []) | length) * 4 <= ([.items[] | select(.metadata.blocks != null or .metadata.kind == "image")] | length)'
+        message: "More than a quarter of the pages and figures fell back after a model error"
 
   - agent: lineage
     description: "Record the run for audit"

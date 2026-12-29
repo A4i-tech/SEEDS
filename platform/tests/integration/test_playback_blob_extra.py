@@ -165,45 +165,6 @@ class TestPlaybackControllerNoConf:
 
 
 class TestBlobStoragePure:
-    def test_parse_blob_url_standard(self) -> None:
-        from app.providers.blob_storage import _parse_blob_url
-
-        container, blob = _parse_blob_url(
-            "https://myaccount.blob.core.windows.net/mycontainer/path/to/blob.mp3"
-        )
-        assert container == "mycontainer"
-        assert blob == "path/to/blob.mp3"
-
-    def test_parse_blob_url_simple(self) -> None:
-        from app.providers.blob_storage import _parse_blob_url
-
-        container, blob = _parse_blob_url(
-            "https://myaccount.blob.core.windows.net/audio/test.wav"
-        )
-        assert container == "audio"
-        assert blob == "test.wav"
-
-    def test_extract_blob_path_without_extension(self) -> None:
-        """BlobStorageProvider.extract_blob_path_without_extension strips extension."""
-        mock_settings = MagicMock()
-        mock_settings.azure_blob_sas_enabled = False
-        mock_settings.azure_storage_account_name = "testaccount"
-        mock_settings.azure_storage_account_key = ""
-        mock_settings.azure_storage_connection_string = ""
-
-        with patch("app.providers.blob_storage.get_settings", return_value=mock_settings):
-            from app.providers.blob_storage import BlobStorageProvider
-            provider = BlobStorageProvider.__new__(BlobStorageProvider)
-            provider._account_name = "testaccount"
-            provider._account_key = ""
-            provider._connection_string = ""
-
-            result = provider.extract_blob_path_without_extension(
-                "https://testaccount.blob.core.windows.net/audio/test.mp3"
-            )
-            assert ".mp3" not in result
-            assert "test" in result
-
     def test_sas_generator_disabled_returns_original(self) -> None:
         from app.providers.blob_storage import SASGenerator
 

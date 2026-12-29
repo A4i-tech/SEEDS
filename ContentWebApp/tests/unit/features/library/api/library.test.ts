@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { apiClient } from '@shared/services/apiClient';
-import { deleteContent, getContentById, getContentPage, getCourses, updateContent } from '../../../../../src/features/library/api/library';
+import { deleteContent, getContentById, getContentPage, getCourses, syncCourse, updateContent } from '../../../../../src/features/library/api/library';
 
 vi.mock('@shared/services/apiClient', () => ({
-  apiClient: { get: vi.fn(), delete: vi.fn(), patch: vi.fn() },
+  apiClient: { get: vi.fn(), delete: vi.fn(), patch: vi.fn(), post: vi.fn() },
   ApiError: class ApiError extends Error {
     status: number;
     constructor(status: number, message: string) {
@@ -31,6 +31,11 @@ describe('library api (contentService port)', () => {
     expect(mockedDelete).toHaveBeenCalledWith('/content/quiz-123');
     await deleteContent('story-123');
     expect(mockedDelete).toHaveBeenCalledWith('/content/story-123');
+  });
+
+  it('syncCourse reads the job_id the platform returns', async () => {
+    vi.mocked(apiClient.post).mockResolvedValue({ data: { job_id: 'sync-1' } });
+    await expect(syncCourse('c1')).resolves.toEqual({ job_id: 'sync-1' });
   });
 
   it('getContentPage fetches with default limit 20 and parses items/pagination', async () => {

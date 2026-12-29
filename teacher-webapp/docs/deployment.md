@@ -14,7 +14,6 @@
 The image holds no environment values. Set these as container environment variables when the container starts:
 ```
 REACT_APP_API_BASE_URL=<value>
-REACT_APP_STORAGE_ACCOUNT_NAME=<value>
 ```
 
 nginx fills `default.conf.template` from these variables at start. It serves them to the app as `/env.js`.
@@ -30,7 +29,6 @@ Set each value in every environment before the first deploy of this image. Take 
 | Variable | Old GitHub variable or secret (value source) |
 |---|---|
 | `REACT_APP_API_BASE_URL` | TEACHER_WEBAPP_API_BASE_URL (prod), TEACHER_WEBAPP_API_BASE_URL_STAGING (staging) |
-| `REACT_APP_STORAGE_ACCOUNT_NAME` | TEACHER_WEBAPP_STORAGE_ACCOUNT_NAME |
 
 > **Note:** Only include variables relevant to your service. Do not commit secrets to version control.
 

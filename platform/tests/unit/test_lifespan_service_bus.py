@@ -32,10 +32,12 @@ async def _run_lifespan(init_mock: AsyncMock, app_mode: str = "api") -> None:
     with ExitStack() as stack:
         stack.enter_context(patch("app.platform.lifespan.get_settings", return_value=settings))
         stack.enter_context(patch("app.platform.lifespan.init_database", new=AsyncMock()))
+        stack.enter_context(patch("app.platform.lifespan.init_redis", new=AsyncMock()))
         stack.enter_context(
             patch("app.platform.lifespan.get_database", return_value=MagicMock())
         )
         stack.enter_context(patch("app.platform.lifespan.close_database", new=AsyncMock()))
+        stack.enter_context(patch("app.platform.lifespan.close_redis", new=AsyncMock()))
         stack.enter_context(patch("app.platform.lifespan.close_subodha_client", new=AsyncMock()))
         stack.enter_context(patch("app.platform.lifespan._init_conference_manager", return_value=None))
         stack.enter_context(patch("app.platform.lifespan._make_consumer_tasks", return_value=[]))

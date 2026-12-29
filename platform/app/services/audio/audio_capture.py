@@ -18,6 +18,9 @@ import tempfile
 import threading
 import wave
 from datetime import datetime
+from pathlib import Path
+
+from app.providers.blob_storage import get_blob_storage_provider
 
 logger = logging.getLogger("audio-capture")
 
@@ -38,20 +41,17 @@ class AudioCaptureService:
             self.upload_to_azure = getattr(settings, "audio_capture_upload_to_azure", False)
             self.container_name = getattr(settings, "audio_capture_container", "audio-recording")
             self.delete_local = getattr(settings, "audio_capture_delete_local_after_upload", True)
-            connection_string = getattr(settings, "azure_storage_connection_string", "")
             capture_dir = getattr(settings, "audio_capture_dir", tempfile.gettempdir())
         else:
             self.enabled = os.getenv("AUDIO_CAPTURE_ENABLED", "false").lower() == "true"
             self.upload_to_azure = os.getenv("AUDIO_CAPTURE_UPLOAD_TO_AZURE", "false").lower() == "true"
             self.container_name = os.getenv("AUDIO_CAPTURE_CONTAINER", "audio-recording")
             self.delete_local = os.getenv("AUDIO_CAPTURE_DELETE_LOCAL_AFTER_UPLOAD", "true").lower() == "true"
-            connection_string = os.getenv("AZURE_STORAGE_CONNECTION_STRING", "")
             capture_dir = os.getenv("AUDIO_CAPTURE_DIR", tempfile.gettempdir())
 
         self.upload_timeout = float(os.getenv("AUDIO_BLOB_UPLOAD_TIMEOUT_SECONDS", "30.0"))
         self.upload_max_retries = int(os.getenv("AUDIO_BLOB_UPLOAD_MAX_RETRIES", "3"))
         self.start_time = datetime.utcnow()
-        self.blob_service_client = None
         self._wav_writer: wave.Wave_write | None = None
         self._file = None
         self._write_lock = threading.Lock()
@@ -68,15 +68,6 @@ class AudioCaptureService:
         self._wav_writer.setnchannels(self.CHANNELS)
         self._wav_writer.setsampwidth(self.SAMPLE_WIDTH)
         self._wav_writer.setframerate(self.INPUT_RATE)
-
-        if self.upload_to_azure:
-            if connection_string:
-                from azure.storage.blob import BlobServiceClient  # noqa: PLC0415
-
-                self.blob_service_client = BlobServiceClient.from_connection_string(connection_string)
-            else:
-                logger.error("audio_capture: AZURE_STORAGE_CONNECTION_STRING not set, disabling upload")
-                self.upload_to_azure = False
 
     def write_chunk(self, audio_data: bytes) -> None:
         """Write audio bytes to the WAV file.  SECURITY: bytes are NEVER logged."""
@@ -107,7 +98,7 @@ class AudioCaptureService:
             self._cleanup_local()
             return None
         blob_url = None
-        if self.upload_to_azure and self.blob_service_client:
+        if self.upload_to_azure:
             blob_url = await self._upload_to_azure()
         if self.delete_local and blob_url:
             self._cleanup_local()
@@ -116,32 +107,15 @@ class AudioCaptureService:
     async def flush_and_upload(self) -> str | None:
         return await self.finalize()
 
-    def _do_upload(self, blob_name: str) -> str:
-        from azure.storage.blob import ContentSettings  # noqa: PLC0415
-
-        container_client = self.blob_service_client.get_container_client(self.container_name)
-        try:
-            container_client.get_container_properties()
-        except Exception:
-            container_client.create_container()
-        blob_client = container_client.get_blob_client(blob_name)
-        with open(self.file_path, "rb") as fh:
-            blob_client.upload_blob(
-                fh,
-                overwrite=True,
-                content_settings=ContentSettings(content_type="audio/wav"),
-            )
-        return blob_client.url
+    async def _do_upload(self, blob_name: str) -> str:
+        return await get_blob_storage_provider().upload_file(self.container_name, blob_name, Path(self.file_path), "audio/wav")
 
     async def _upload_to_azure(self) -> str | None:
         blob_name = self._build_blob_name()
         last_error = None
         for attempt in range(1, self.upload_max_retries + 1):
             try:
-                url = await asyncio.wait_for(
-                    asyncio.to_thread(self._do_upload, blob_name),
-                    timeout=self.upload_timeout,
-                )
+                url = await asyncio.wait_for(self._do_upload(blob_name), timeout=self.upload_timeout)
                 return url
             except TimeoutError:
                 last_error = "timeout"

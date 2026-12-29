@@ -26,13 +26,6 @@ vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: React.ReactNode }) => <a href="/localize">{children}</a>,
 }))
 
-if (typeof document !== 'undefined' && !document.fonts) {
-  Object.defineProperty(document, 'fonts', {
-    configurable: true,
-    value: { addEventListener: () => {}, removeEventListener: () => {} },
-  })
-}
-
 vi.mock('@features/localize/api/sites', () => ({
   listSites: vi.fn(),
   createSite: vi.fn(),

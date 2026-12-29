@@ -4,7 +4,6 @@ import json
 from types import SimpleNamespace
 
 import pytest
-from azure.core.exceptions import ResourceNotFoundError
 from bson import ObjectId
 from pydantic import ValidationError as PydanticValidationError
 
@@ -206,12 +205,12 @@ class _StubBlob:
 
     async def download_file(self, container, blob_path):
         if blob_path not in self._downloads:
-            raise ResourceNotFoundError(blob_path)
+            raise FileNotFoundError(blob_path)
         return self._downloads[blob_path]
 
     async def download_chunks(self, container, blob_path):
         if blob_path not in self._downloads:
-            raise ResourceNotFoundError(blob_path)
+            raise FileNotFoundError(blob_path)
         return _chunked(self._downloads[blob_path])
 
     async def download_chunks_from_url(self, url):
@@ -219,7 +218,7 @@ class _StubBlob:
 
     async def blob_size(self, container, blob_path):
         if blob_path not in self._downloads:
-            raise ResourceNotFoundError(blob_path)
+            raise FileNotFoundError(blob_path)
         return len(self._downloads[blob_path])
 
 
@@ -300,8 +299,7 @@ async def test_artifact_bytes_serves_the_recorded_url(repo, db):
 async def test_artifact_bytes_resolves_source_to_the_job_source_url(repo, db):
     created = await _create(repo)
     data, content_type = await TextbookRemediationService(
-        db, _StubBlob({"https://blob/source.pdf": b"%PDF-1.7 source bytes"})
-    ).artifact_bytes(created, "source")
+        db, _StubBlob({"https://blob/source.pdf": b"%PDF-1.7 source bytes"})).artifact_bytes(created, "source")
     assert (data, content_type) == (b"%PDF-1.7 source bytes", "application/pdf")
 
 
@@ -309,8 +307,7 @@ async def test_artifact_bytes_resolves_source_to_the_job_source_url(repo, db):
 async def test_get_remediation_artifact_serves_the_source_pdf_to_the_owning_tenant(repo, db):
     created = await _create(repo)
     service = TextbookRemediationService(
-        db, _StubBlob({"https://blob/source.pdf": b"%PDF-1.7 source bytes"})
-    )
+        db, _StubBlob({"https://blob/source.pdf": b"%PDF-1.7 source bytes"}))
     response = await get_remediation_artifact(
         created.job_id, "source",
         user={"tenant_id": "tenant-a"}, service=service,
@@ -661,17 +658,17 @@ async def test_verify_job_uploads_go_under_the_verified_path(repo, monkeypatch, 
 
 
 _YAML_STEPS = """
-- agent: safe_extract
+- agent: extract
   config:
-    path: ".metadata.verified"
+    path: ".metadata.proposals"
     model: ${{.config.verify_model}}
-- agent: safe_extract
+- agent: extract
   config:
     path: ".metadata.accessibility"
     model: ${{.config.verify_model}}
-- agent: safe_extract
+- agent: extract
   config:
-    path: ".metadata.remediation"
+    path: ".metadata.decisions"
 {block_tree_config}
 """
 
@@ -709,6 +706,14 @@ def test_resolve_models_reads_block_tree_model_when_step_declares_it(monkeypatch
     )
     models = _resolve_models(job)
     assert models.block_tree == "azure-responses:gpt-4.1-mini"
+
+
+def test_resolve_models_finds_every_model_step_of_the_shipped_pipeline():
+    job = RemediationJob(
+        job_id="j", tenant_id="t", source_name="book.pdf", source_url="u", language="kn", status="running", stage="ocr",
+    )
+    models = _resolve_models(job)
+    assert models.verify and models.block_tree and models.alt_text
 
 
 def test_resolve_models_sets_translation_when_target_language_requested(monkeypatch, tmp_path):

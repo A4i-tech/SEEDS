@@ -257,7 +257,6 @@ async def test_content_job_consumer_process_audio(mock_db):
 
     mock_blob.download_from_url_to_file = AsyncMock(side_effect=_fake_download)
     mock_blob.upload_file = AsyncMock(return_value="https://myaccount.blob.core.windows.net/output-container/test.wav")
-    mock_blob.get_container_client = MagicMock()
 
     with patch("tempfile.mkstemp", side_effect=_tracking_mkstemp), \
          patch(

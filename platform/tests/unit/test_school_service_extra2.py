@@ -12,7 +12,6 @@ import pytest
 class TestSchoolServiceExtra:
     @pytest.mark.asyncio
     async def test_create_school_with_password(self) -> None:
-        from app.models.user import UserRole
         from app.services.school_service import SchoolService
 
         mock_db = MagicMock()
@@ -23,7 +22,7 @@ class TestSchoolServiceExtra:
 
         with patch("app.services.school_service.UserRepository") as MockUserRepo:
             mock_user_repo = AsyncMock()
-            mock_user_repo.find_by_email_and_role = AsyncMock(return_value=None)
+            mock_user_repo.find_by_email = AsyncMock(return_value=None)
             mock_user_repo.create = AsyncMock(return_value=mock_school)
             mock_user_repo.update = AsyncMock(return_value=mock_updated)
             MockUserRepo.return_value = mock_user_repo
@@ -36,9 +35,7 @@ class TestSchoolServiceExtra:
                 plain_password="password123",
             )
             assert result is mock_updated
-            mock_user_repo.find_by_email_and_role.assert_called_once_with(
-                "school@test.com", UserRole.SCHOOL_ADMIN.value
-            )
+            mock_user_repo.find_by_email.assert_called_once_with("school@test.com")
             mock_user_repo.update.assert_called_once_with("school123", {"school_id": "school123"})
 
     @pytest.mark.asyncio
@@ -51,7 +48,7 @@ class TestSchoolServiceExtra:
 
         with patch("app.services.school_service.UserRepository") as MockUserRepo:
             mock_user_repo = AsyncMock()
-            mock_user_repo.find_by_email_and_role = AsyncMock(return_value=existing_school)
+            mock_user_repo.find_by_email = AsyncMock(return_value=existing_school)
             MockUserRepo.return_value = mock_user_repo
 
             svc = SchoolService(mock_db)

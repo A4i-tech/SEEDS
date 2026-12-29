@@ -1,23 +1,18 @@
-import { Alert, Button, Group, Image, Stack, Text } from '@mantine/core';
+import { Alert, Box, Button, Group, Image, Stack, Text } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toApiState } from '@shared/utils/apiState';
-import { getArtifactMarkdown, getSourcePage, getSourcePdf, reviewKeys } from '../api/review';
-import { pageContent, splitIntoPages, toPlainText } from '../utils/remediationPages';
+import { useObjectUrl } from '../hooks/useObjectUrl';
+import { getArtifactMarkdown, getSourcePage, getSourcePdf, reviewKeys, type Diagram } from '../api/review';
+import { diagramMarkdown, parseFigure } from '../utils/remediationFigures';
+import { splitBlocks, splitIntoPages } from '../utils/remediationPages';
 import type { FrameSync } from '../hooks/useSyncedScroll';
+import { FigureImage } from './FigureBlock';
 import { ReviewFrame } from './ReviewFrame';
+import type { InsertMarkdown } from './MarkdownEditor';
 
-function useObjectUrl(blob: Blob | undefined) {
-  const [url, setUrl] = useState('');
-  useEffect(() => {
-    if (!blob) return undefined;
-    const next = URL.createObjectURL(blob);
-    setUrl(next);
-    return () => URL.revokeObjectURL(next);
-  }, [blob]);
-  return url;
-}
+const IMAGE_MARKER = /<image\s+id\s*=\s*["']?([^"'\s/>]+)["']?\s*\/?>(?:\s*<\/image>)?/g;
 
 function ScanImage({ jobId, pageNum }: { jobId: string; pageNum: number }) {
   const { t } = useTranslation();
@@ -46,28 +41,74 @@ function ScanPdf({ jobId, pageNum }: { jobId: string; pageNum: number }) {
   );
 }
 
-function OcrText({ jobId, pageIndex }: { jobId: string; pageIndex: number }) {
+function OcrText({
+  jobId,
+  pageNum,
+  figures,
+  onInsert,
+}: {
+  jobId: string;
+  pageNum: number;
+  figures: Diagram[];
+  onInsert?: InsertMarkdown;
+}) {
   const { t } = useTranslation();
+  const id = useId();
   const raw = useQuery({ queryKey: reviewKeys.raw(jobId), queryFn: () => getArtifactMarkdown(jobId, 'raw') });
   const pages = useMemo(() => splitIntoPages(raw.data ?? ''), [raw.data]);
   const state = toApiState(raw);
   if (state.status === 'error') return <Alert>{state.error.message}</Alert>;
   if (state.status === 'loading') return <Text c="dimmed">{t('common.loading')}</Text>;
-  return <Text style={{ whiteSpace: 'pre-wrap' }}>{toPlainText(pageContent(pages, pageIndex))}</Text>;
+  const blocks = splitBlocks(pages.find((page) => page.pageNum === pageNum)?.content ?? '')
+    .map((block) =>
+      block
+        .replace(IMAGE_MARKER, (_, figureId) => {
+          const figure = figures.find((diagram) => diagram.id === figureId && diagram.image_name);
+          return figure ? diagramMarkdown(figure) : '';
+        })
+        .trim(),
+    )
+    .filter(Boolean);
+  if (blocks.length === 0) return <Text c="dimmed">{t('review.blocks.noOcrText')}</Text>;
+  return (
+    <Stack gap="xs" pr="sm">
+      {blocks.map((markdown, index) => {
+        const figure = parseFigure(markdown);
+        return (
+          <Group key={index} gap="xs" align="flex-start" wrap="nowrap">
+            <Box id={`${id}${index}`} flex={1} style={{ whiteSpace: 'pre-wrap' }}>
+              {figure ? <FigureImage jobId={jobId} imageName={figure.imageName} alt={figure.alt} /> : markdown}
+            </Box>
+            <Button
+              variant="subtle"
+              size="compact-sm"
+              disabled={!onInsert}
+              aria-describedby={`${id}${index}`}
+              onClick={() => onInsert?.(markdown)}
+            >
+              {t('review.blocks.insertBelow')}
+            </Button>
+          </Group>
+        );
+      })}
+    </Stack>
+  );
 }
 
 export function OriginalScan({
   jobId,
-  pageIndex,
   pageNum,
+  figures,
   hasPageImages,
   sync,
+  onInsert,
 }: {
   jobId: string;
-  pageIndex: number;
   pageNum: number;
+  figures: Diagram[];
   hasPageImages: boolean;
   sync: FrameSync;
+  onInsert?: InsertMarkdown;
 }) {
   const { t } = useTranslation();
   const [showOcr, setShowOcr] = useState(false);
@@ -80,9 +121,13 @@ export function OriginalScan({
         </Button>
       </Group>
       <ReviewFrame label={t('review.scanTitle')} sync={sync}>
-        {showOcr && <OcrText jobId={jobId} pageIndex={pageIndex} />}
-        {!showOcr && hasPageImages && <ScanImage jobId={jobId} pageNum={pageNum} />}
-        {!showOcr && !hasPageImages && <ScanPdf jobId={jobId} pageNum={pageNum} />}
+        {showOcr ? (
+          <OcrText jobId={jobId} pageNum={pageNum} figures={figures} onInsert={onInsert} />
+        ) : hasPageImages ? (
+          <ScanImage jobId={jobId} pageNum={pageNum} />
+        ) : (
+          <ScanPdf jobId={jobId} pageNum={pageNum} />
+        )}
       </ReviewFrame>
     </Stack>
   );
