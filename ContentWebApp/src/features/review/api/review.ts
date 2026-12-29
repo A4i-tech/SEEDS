@@ -12,7 +12,7 @@ export async function getArtifactMarkdown(jobId: string, name: 'raw' | 'correcte
 }
 
 export async function saveReviewDraft(jobId: string, draftMd: string): Promise<void> {
-  await apiClient.put(`/textbook-remediation/jobs/${encodeURIComponent(jobId)}/draft`, { draft_md: draftMd });
+  await apiClient.put(`/textbook-remediation/jobs/${encodeURIComponent(jobId)}/draft`, { draft_md: draftMd }, { timeoutMs: LONG_TIMEOUT_MS });
 }
 
 export async function approveReview(jobId: string, title = ''): Promise<void> {

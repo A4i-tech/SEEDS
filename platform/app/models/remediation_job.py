@@ -125,6 +125,7 @@ class RemediationJob(BaseModel):
     models: JobModels = Field(default_factory=JobModels)
     progress: JobProgress = Field(default_factory=JobProgress)
     draft_remediated_md: str | None = None
+    documents_current: bool = False
     verified_at: str | None = None
     verified_by: str | None = None
     title: str | None = None

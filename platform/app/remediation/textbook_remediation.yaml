@@ -50,7 +50,7 @@ steps:
     description: "Rebuild page items so OCR figure payloads leave the content metadata"
     config:
       update: [items]
-      value: "."
+      value: '.items |= map(if .metadata.kind != "image" then .text |= gsub("!\\[[^\\]]*\\]\\(\\)[ \\t]*"; "") else . end)'
 
   - agent: recover_figures
     description: "Add figures that are in the PDF and that the OCR did not return, with a marker at the end of the page"
