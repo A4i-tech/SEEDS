@@ -9,13 +9,6 @@ import * as apiService from "./services/apiService";
 jest.mock("./services/apiService");
 const mockedCreateConference = apiService.createConference;
 
-// Mock EventSource
-global.EventSource = jest.fn(() => ({
-  onmessage: null,
-  onerror: null,
-  close: jest.fn(),
-}));
-
 describe("App Component", () => {
   const renderApp = () =>
     render(

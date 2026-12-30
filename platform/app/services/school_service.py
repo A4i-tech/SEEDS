@@ -16,8 +16,12 @@ from typing import Any
 from fastapi import Depends
 from pymongo.asynchronous.database import AsyncDatabase
 
-from app.models.classroom import Classroom
-from app.models.requests.school_requests import ClassroomCreate, SchoolUpdateRequest
+from app.models.classroom import Classroom, class_key, fallback_section_id
+from app.models.requests.school_requests import (
+    ClassroomCreate,
+    ClassroomUpsertRequest,
+    SchoolUpdateRequest,
+)
 from app.models.responses.classroom import ClassMemberResponse, ClassroomDetailResponse
 from app.models.responses.school_response import (
     SchoolDashboardResponse,
@@ -27,7 +31,13 @@ from app.models.responses.school_response import (
 from app.models.user import User, UserCreate, UserRole
 from app.platform.auth.dependencies import get_db
 from app.platform.auth.hashing import hash_password
-from app.platform.error_handling import ConflictError, NotFoundError, ValidationError
+from app.platform.error_handling import (
+    AppError,
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+    ValidationError,
+)
 from app.repositories.classroom_repository import ClassroomRepository
 from app.repositories.ivr_repository import IVRRepository
 from app.repositories.user_repository import UserRepository
@@ -201,6 +211,44 @@ class SchoolService:
     async def create_classroom(self, data: ClassroomCreate) -> Classroom:
         return await self._class_repo.create(data)
 
+    async def upsert_classroom(self, body: ClassroomUpsertRequest, teacher_id: str, school_id: str) -> Classroom:
+        fields = body.model_dump(exclude={"id"}, exclude_unset=True)
+        if not body.id:
+            data = ClassroomCreate(school_id=school_id, teacher=teacher_id, **fields)
+            await self._reject_duplicate_section(data, teacher_id, school_id)
+            return await self._store_section_id(await self.create_classroom(data))
+        stored = await self.get_classroom(body.id)
+        if stored.teacher != teacher_id:
+            raise ForbiddenError("not classroom owner")
+        merged = Classroom.model_validate(stored.model_dump() | fields)
+        await self._reject_duplicate_section(merged, teacher_id, school_id, body.id)
+        return await self._store_section_id(await self.update_classroom(body.id, fields))
+
+    async def _store_section_id(self, c: Classroom) -> Classroom:
+        if "section_id" in c.model_fields_set or not c.identity:
+            return c
+        others = await self._class_repo.find_by_teacher_in_school(c.teacher, c.school_id)
+        sid = c.section_id
+        # An edited class keeps its first id, so a later class with those values needs its own.
+        if any(o.id != c.id and o.section_id == sid for o in others):
+            sid = fallback_section_id(c.id)
+        return await self.update_classroom(c.id, {"section_id": sid})
+
+    async def _reject_duplicate_section(
+        self, new: Classroom | ClassroomCreate, teacher_id: str, school_id: str, class_id: str = ""
+    ) -> None:
+        if not new.identity:
+            return
+        key = class_key(new.identity.grade, new.section, new.identity.subject)
+        for c in await self._class_repo.find_by_teacher_in_school(teacher_id, school_id):
+            if c.id != class_id and c.identity and class_key(c.identity.grade, c.section, c.identity.subject) == key:
+                raise AppError(
+                    "DUPLICATE_SECTION",
+                    f"Your class '{c.name}' already has grade {new.identity.grade}, section {new.section}, "
+                    f"{new.identity.subject}. Change the section or edit that class.",
+                    409,
+                )
+
     async def get_classroom(self, classroom_id: str) -> Classroom:
         """Fetch a classroom by its _id. Raises NotFoundError when not found."""
         classroom = await self._class_repo.find_by_id(classroom_id)
@@ -230,6 +278,10 @@ class SchoolService:
             students=[m for uid in classroom.students if (m := _member(uid))],
             leaders=[m for uid in classroom.leaders if (m := _member(uid))],
             content_ids=classroom.content_ids,
+            identity=classroom.identity,
+            section=classroom.section,
+            facilities=classroom.facilities,
+            section_id=classroom.section_id,
             created_at=classroom.created_at,
             updated_at=classroom.updated_at,
         )

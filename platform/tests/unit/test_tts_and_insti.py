@@ -750,7 +750,7 @@ class TestUserServiceAdditional:
         from app.services.auth_service import TeacherCreate, register_teacher
         from app.services.user_service import get_user
 
-        tc = TeacherCreate(name="Alice", email="alice@u.com", password="pass", tenant_id="t1")
+        tc = TeacherCreate(name="Alice", email="alice@u.com", password="pass", tenant_id="t1", school_id="s1")
         user = await register_teacher(tc, db)
 
         current = {"sub": str(user.id), "role": "teacher", "tenant_id": "t1"}
@@ -772,7 +772,7 @@ class TestUserServiceAdditional:
         from app.services.auth_service import TeacherCreate, register_teacher
         from app.services.user_service import update_user
 
-        tc = TeacherCreate(name="Carol", email="carol@u.com", password="oldpass", tenant_id="t1")
+        tc = TeacherCreate(name="Carol", email="carol@u.com", password="oldpass", tenant_id="t1", school_id="s1")
         user = await register_teacher(tc, db)
 
         current = {"sub": str(user.id), "role": "teacher", "tenant_id": "t1"}
@@ -787,7 +787,7 @@ class TestUserServiceAdditional:
         from app.services.auth_service import TeacherCreate, register_teacher
         from app.services.user_service import delete_user
 
-        tc = TeacherCreate(name="Dave", email="dave@u.com", password="pass", tenant_id="t1")
+        tc = TeacherCreate(name="Dave", email="dave@u.com", password="pass", tenant_id="t1", school_id="s1")
         user = await register_teacher(tc, db)
 
         current = {"sub": str(user.id), "role": "teacher", "tenant_id": "t1"}

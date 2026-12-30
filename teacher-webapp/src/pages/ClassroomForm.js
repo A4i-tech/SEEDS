@@ -15,6 +15,7 @@ import {
   Paper,
   InputAdornment,
   Autocomplete,
+  MenuItem,
 } from "@mui/material";
 import {
   ArrowBack as ArrowBackIcon,
@@ -33,6 +34,14 @@ import { showToast } from "../utils/toast";
 import { LoadingSpinner } from "../components/common/LoadingSpinner";
 import { PageContainer } from "../components/layout/PageContainer";
 
+const GRADES = Array.from({ length: 12 }, (_, i) => i + 1);
+const TEXT_FIELDS = [
+  ["subject", "Subject"],
+  ["board", "Board"],
+  ["medium", "Medium"],
+];
+const NO_IDENTITY = { grade: "", subject: "", board: "", medium: "" };
+
 const ClassroomForm = () => {
   const navigate = useNavigate();
   const { classroomId } = useParams();
@@ -46,6 +55,11 @@ const ClassroomForm = () => {
     students: [],
     leaders: [],
     content_ids: [],
+    grade: "",
+    section: "",
+    subject: "",
+    board: "",
+    medium: "",
   });
   const [teacherStudentsList, setTeacherStudentsList] = useState([]);
   const [isLoadingStudents, setIsLoadingStudents] = useState(false);
@@ -75,6 +89,8 @@ const ClassroomForm = () => {
         students: data.students,
         leaders: data.leaders,
         content_ids: data.content_ids,
+        section: data.section,
+        ...(data.identity ?? NO_IDENTITY),
       });
     } catch (err) {
       setErrorMsg("Failed to load classroom. Please try again.");
@@ -103,6 +119,11 @@ const ClassroomForm = () => {
       errors.students = "Duplicate students are not allowed";
     }
 
+    const identity = ["grade", "subject", "board", "medium"].map((f) => String(formData[f]).trim());
+    if (identity.some(Boolean) && !identity.every(Boolean)) {
+      errors.identity = "Fill in grade, subject, board and medium together, or clear all four.";
+    }
+
     setValidationErrors(errors);
     return Object.keys(errors).length === 0;
   };
@@ -112,6 +133,15 @@ const ClassroomForm = () => {
     if (validationErrors.name) {
       setValidationErrors({ ...validationErrors, name: "" });
     }
+  };
+
+  const handleFieldChange = (field) => (e) => {
+    setFormData({ ...formData, [field]: e.target.value });
+  };
+
+  const handleSectionChange = (e) => {
+    const section = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 3);
+    setFormData({ ...formData, section });
   };
 
   const handleAddStudent = (event, value) => {
@@ -160,8 +190,12 @@ const ClassroomForm = () => {
 
       navigate("/classrooms");
     } catch (err) {
-      setErrorMsg(err.message || "Failed to save classroom");
-      showToast.error(err.message || "Failed to save classroom");
+      const message =
+        err.response?.data.code === "DUPLICATE_SECTION"
+          ? err.response.data.message
+          : err.message || "Failed to save classroom";
+      setErrorMsg(message);
+      showToast.error(message);
     } finally {
       setSaving(false);
     }
@@ -215,6 +249,38 @@ const ClassroomForm = () => {
                 ),
               }}
             />
+            {validationErrors.identity && (
+              <Alert severity="error" sx={{ mt: 2 }}>
+                {validationErrors.identity}
+              </Alert>
+            )}
+            <Box
+              sx={{ mt: 2, display: "grid", gap: 2, gridTemplateColumns: { sm: "1fr 1fr" } }}
+            >
+              <TextField select label="Grade" value={formData.grade} onChange={handleFieldChange("grade")}>
+                <MenuItem value="">None</MenuItem>
+                {GRADES.map((grade) => (
+                  <MenuItem key={grade} value={grade}>
+                    {grade}
+                  </MenuItem>
+                ))}
+              </TextField>
+              <TextField
+                label="Section"
+                required={isEditMode}
+                value={formData.section}
+                onChange={handleSectionChange}
+                helperText={isEditMode ? undefined : "Left empty, saved as A"}
+              />
+              {TEXT_FIELDS.map(([field, label]) => (
+                <TextField
+                  key={field}
+                  label={label}
+                  value={formData[field]}
+                  onChange={handleFieldChange(field)}
+                />
+              ))}
+            </Box>
           </CardContent>
         </Card>
 

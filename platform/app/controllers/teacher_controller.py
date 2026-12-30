@@ -3,18 +3,33 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from datetime import datetime
+from typing import Annotated, Any
+from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from pydantic import AwareDatetime
 
-from app.models.requests.user_requests import TeacherUpdateRequest
+from app.models.requests.user_requests import TeacherUpdateRequest, TimetableSlotRequest
 from app.models.responses.login import MessageResponse
+from app.models.responses.teacher_schedule import (
+    ClassProfileResponse,
+    ScheduleNowResponse,
+    TimetableResponse,
+)
 from app.models.responses.user import UserPublicResponse
-from app.platform.auth.dependencies import require_role
+from app.platform.auth.dependencies import require_role, require_teacher
 from app.platform.auth.hashing import hash_password
+from app.platform.error_handling import AppError
+from app.platform.settings import get_settings
+from app.services.teacher_schedule_service import (
+    TeacherScheduleService,
+    get_teacher_schedule_service,
+)
 from app.services.user_service import UserService, get_user_service
 
 logger = logging.getLogger(__name__)
+_IST = ZoneInfo("Asia/Kolkata")
 
 router = APIRouter(prefix="/teacher", tags=["Teachers"])
 
@@ -31,6 +46,53 @@ async def list_teachers_by_school(
     result = [UserPublicResponse.from_domain(u) for u in teachers]
     result.sort(key=lambda u: u.name)
     return result
+
+
+@router.get("/class-profile", summary="Class profile for the calling teacher", status_code=status.HTTP_200_OK)
+async def get_class_profile(
+    current_user: dict[str, Any] = Depends(require_teacher),
+    service: TeacherScheduleService = Depends(get_teacher_schedule_service),
+) -> ClassProfileResponse:
+    data = await service.class_profile(current_user["sub"], current_user["school_id"])
+    return ClassProfileResponse(data=data)
+
+
+@router.get("/timetable", summary="Timetable of the calling teacher", status_code=status.HTTP_200_OK)
+async def get_timetable(
+    current_user: dict[str, Any] = Depends(require_teacher),
+    service: TeacherScheduleService = Depends(get_teacher_schedule_service),
+) -> TimetableResponse:
+    data = await service.get_timetable(current_user["sub"], current_user["school_id"])
+    return TimetableResponse(data=data)
+
+
+@router.put("/timetable", summary="Replace the timetable of the calling teacher", status_code=status.HTTP_200_OK)
+async def put_timetable(
+    body: list[TimetableSlotRequest],
+    current_user: dict[str, Any] = Depends(require_teacher),
+    service: TeacherScheduleService = Depends(get_teacher_schedule_service),
+) -> TimetableResponse:
+    data = await service.replace_timetable(current_user["sub"], current_user["school_id"], body)
+    return TimetableResponse(data=data)
+
+
+def current_time(
+    request: Request,
+    now: Annotated[AwareDatetime, Query(default_factory=lambda: datetime.now(_IST))],
+) -> datetime:
+    if "now" in request.query_params and get_settings().env != "development":
+        raise AppError("NOW_NOT_ALLOWED", "The now parameter works only in development. Remove it to use the real time.")
+    return now.astimezone(_IST)
+
+
+@router.get("/schedule/now", summary="Whether the calling teacher is in class now", status_code=status.HTTP_200_OK)
+async def get_schedule_now(
+    current: datetime = Depends(current_time),
+    current_user: dict[str, Any] = Depends(require_teacher),
+    service: TeacherScheduleService = Depends(get_teacher_schedule_service),
+) -> ScheduleNowResponse:
+    data = await service.schedule_now(current_user["sub"], current_user["school_id"], current)
+    return ScheduleNowResponse(data=data)
 
 
 @router.patch(

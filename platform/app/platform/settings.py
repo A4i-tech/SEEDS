@@ -159,7 +159,6 @@ class Settings(BaseSettings):
     auto_end_enabled: bool = True
 
     audio_analysis_enabled: bool = True
-    audio_analysis_db_logging_enabled: bool = False
     audio_silence_threshold: int = 300
     audio_webrtc_vad_aggressiveness: int = 2
     audio_vad_frame_ms: int = 20
