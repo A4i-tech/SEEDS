@@ -8300,4 +8300,4 @@ langfuse = ["langfuse"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<4.0"
-content-hash = "3838ba5c21598a197e0b719e092998fe5694bf893b34d1d1f92e29858d4c3551"
+content-hash = "db904a3f29cc1189e78d8010b746553e664e3bcd06908a668197c74288150d03"
