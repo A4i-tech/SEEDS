@@ -1,4 +1,4 @@
-import { Alert, Button, Grid, Group, Pagination, Stack, Text } from '@mantine/core';
+import { Accordion, Alert, Button, Grid, Group, Pagination, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
 import { useBlocker, useParams } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
@@ -53,8 +53,10 @@ export function ReviewRemediateScreen() {
 
   const pageIndexFor = (page: number) => Math.max(0, pages.findIndex((p) => p.pageNum === page));
   const flags = state.status === 'done' ? state.data.summary.flagged_items : [];
-  const flaggedIdx = [...new Set(flags.map((flag) => pageIndexFor(flag.page)))].sort((a, b) => a - b);
+  const flaggedIdx = [...new Set(flags.filter((flag) => flag.needs_check).map((flag) => pageIndexFor(flag.page)))].sort((a, b) => a - b);
   const pageFlags = flags.filter((flag) => pageIndexFor(flag.page) === pageIdx);
+  const pageNotes = pageFlags.filter((flag) => !flag.needs_check);
+  const flagText = (flag: (typeof flags)[number]) => (flag.text ? `${flag.reason}: ${flag.text}` : flag.reason);
   const nextFlagged = flaggedIdx.find((idx) => idx > pageIdx) ?? flaggedIdx[0];
 
   return (
@@ -136,11 +138,25 @@ export function ReviewRemediateScreen() {
                 </Group>
                 <ReviewFrame label={t('review.draft')} sync={scroll.frame(1)}>
                   <Stack gap="md">
-                    {pageFlags.map((flag) => (
+                    {pageFlags.filter((flag) => flag.needs_check).map((flag) => (
                       <Alert key={flag.id} role="note">
-                        {flag.text ? `${flag.reason}: ${flag.text}` : flag.reason}
+                        {flagText(flag)}
                       </Alert>
                     ))}
+                    {pageNotes.length > 0 && (
+                      <Accordion key={`notes-${pageIdx}`} variant="contained" radius="md">
+                        <Accordion.Item value="removed">
+                          <Accordion.Control>{t('review.removedFromPage', { count: pageNotes.length })}</Accordion.Control>
+                          <Accordion.Panel>
+                            {pageNotes.map((flag) => (
+                              <Text key={flag.id} size="sm">
+                                {flagText(flag)}
+                              </Text>
+                            ))}
+                          </Accordion.Panel>
+                        </Accordion.Item>
+                      </Accordion>
+                    )}
                     <MarkdownEditor
                       key={pageIdx}
                       jobId={jobId}

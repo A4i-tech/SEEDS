@@ -22,7 +22,6 @@ from docx.oxml.ns import nsdecls, qn
 from PIL import Image
 
 from app.models.remediation_job import ArtifactName, artifact_filename
-from app.remediation.review_compare import compare_pages
 
 logger = logging.getLogger(__name__)
 
@@ -52,11 +51,20 @@ def _sniff_image_ext(raw: bytes) -> str | None:
     return None
 
 
-def as_jpeg(raw: bytes) -> tuple[bytes, str]:
+def _image_file_name(raw: bytes, page: int, ext: str) -> str:
+    return f"{hashlib.md5(raw).hexdigest()[:12]}_{page}_img.{ext}"
+
+
+def image_file_page(name: str) -> int:
+    return int(name.split("_")[1])
+
+
+def as_jpeg(raw: bytes, width_pt: float) -> tuple[bytes, str]:
     try:
         out = io.BytesIO()
         with Image.open(io.BytesIO(raw)) as image:
-            image.convert("RGB").save(out, "JPEG", quality=85)
+            dpi = image.width * 72 / width_pt
+            image.convert("RGB").save(out, "JPEG", quality=85, dpi=(dpi, dpi))
         return out.getvalue(), "jpg"
     except Exception:
         ext = _sniff_image_ext(raw)
@@ -85,7 +93,7 @@ def _math_to_text(match: re.Match[str]) -> str:
     return match.group(2) or " ".join(_TAG_RE.sub(" ", match.group(1)).split())
 
 
-_UNLABELLED_FIGURE_RE = re.compile(r'^!\[\]\(([^)\s]+)\)\{alt="((?:[^"\\]|\\.)*)"\}$', re.MULTILINE)
+_UNLABELLED_FIGURE_RE = re.compile(r'!\[\]\(([^)\s]+)\)\{alt="((?:[^"\\]|\\.)*)"\}')
 
 
 def _alt_only_figure(match: re.Match) -> str:
@@ -280,12 +288,13 @@ def _collect_image(
     if not content_path:
         raise RuntimeError(f"Item {item.get('id')} has no content_path; detach_content did not run on it")
     raw_bytes = Path(str(content_path)).read_bytes()
-    data, ext = as_jpeg(raw_bytes)
+    left, _, right, _ = meta["bbox"]
+    data, ext = as_jpeg(raw_bytes, right - left)
 
     access = meta.get("accessibility") or {}
 
     item_id = str(item.get("id") or "")
-    fname = f"{hashlib.md5(raw_bytes).hexdigest()[:12]}_{page_num}_img.{ext}"
+    fname = _image_file_name(raw_bytes, page_num, ext)
     (images_dir / fname).write_bytes(data)
 
     labels = []
@@ -344,6 +353,15 @@ def _collect_page(
     rem = meta.get("remediation")
     if rem:
         corpus.pages.append((page_num, rem))
+        for artifact in rem.get("removed_artifacts") or []:
+            corpus.unresolved_records.append(
+                {"page": page_num, "type": "removed_text", "text": artifact["value"], "reason": artifact["kind"], "needs_check": False}
+            )
+
+    for flag in meta.get("page_flags") or []:
+        corpus.unresolved_records.append(
+            {"page": page_num, "type": flag["code"], "text": "", "reason": flag["reason"], "needs_check": True}
+        )
 
     for dropped in meta.get("dropped_figures") or []:
         corpus.unresolved_records.append(
@@ -510,8 +528,9 @@ def _render_table(builder: _MarkdownBuilder, page_num: int, block: dict[str, obj
         if row >= len(grid):
             continue
         grid[row].extend([""] * (column + 1 - len(grid[row])))
-        content = builder.figure_markdown("".join(str(figure["image_id"]).split()), "") if figure.get("image_id") else " ".join(str(figure.get("text") or "").split())
-        grid[row][column] = f"{grid[row][column]} {content}".strip()
+        image = builder.figure_markdown("".join(str(figure["image_id"]).split()), "") if figure.get("image_id") else ""
+        text = " ".join(str(figure.get("text") or "").split())
+        grid[row][column] = " ".join(part for part in (grid[row][column], image, text) if part)
     if header:
         header, rows = grid[0], grid[1:]
     else:
@@ -570,8 +589,6 @@ def _build_remediated_body(corpus: _Corpus, remediation_records: list[dict[str, 
                     "needs_check": True,
                 })
             blocks = [b for b in blocks if b.get("type") == "figure"]
-        else:
-            corpus.unresolved_records.extend(compare_pages(raw_by_page[page_num], blocks, page_num, rem.get("removed_artifacts", [])))
         _attach_cell_figures(blocks)
         for block in blocks:
             builder.render_block(page_num, block)
@@ -611,7 +628,7 @@ def _metrics(corpus: _Corpus, remediation_records: list[dict[str, object]]) -> d
         "processed_pages": total_pages,
         "diagrams_described": len(corpus.alt_records),
         "tables_fixed": len([r for r in remediation_records if r.get("rule") == "table_summary"]),
-        "flagged_items_count": len(corpus.unresolved_records),
+        "flagged_items_count": sum(r["needs_check"] for r in corpus.unresolved_records),
     }
 
 
