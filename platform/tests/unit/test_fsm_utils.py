@@ -289,9 +289,9 @@ class TestUserServiceExtended:
         from app.services.auth_service import TeacherCreate, register_teacher
         from app.services.user_service import list_users_by_tenant
 
-        tc1 = TeacherCreate(name="Alice", email="alice@t1.com", password="pass", tenant_id="t1")
-        tc2 = TeacherCreate(name="Bob", email="bob@t1.com", password="pass", tenant_id="t1")
-        tc3 = TeacherCreate(name="Carol", email="carol@t2.com", password="pass", tenant_id="t2")
+        tc1 = TeacherCreate(name="Alice", email="alice@t1.com", password="pass", tenant_id="t1", school_id="s1")
+        tc2 = TeacherCreate(name="Bob", email="bob@t1.com", password="pass", tenant_id="t1", school_id="s1")
+        tc3 = TeacherCreate(name="Carol", email="carol@t2.com", password="pass", tenant_id="t2", school_id="s1")
 
         await register_teacher(tc1, db)
         await register_teacher(tc2, db)
@@ -306,7 +306,7 @@ class TestUserServiceExtended:
         from app.services.auth_service import TeacherCreate, register_teacher
         from app.services.user_service import get_participants
 
-        tc = TeacherCreate(name="Dave", email="dave@t1.com", password="pass", tenant_id="t1")
+        tc = TeacherCreate(name="Dave", email="dave@t1.com", password="pass", tenant_id="t1", school_id="s1")
         user = await register_teacher(tc, db)
 
         current = {"sub": str(user.id), "role": "teacher", "tenant_id": "t1"}

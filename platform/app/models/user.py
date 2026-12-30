@@ -3,10 +3,13 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from bson import ObjectId
 from pydantic import BaseModel, ConfigDict, Field
+from pydantic.alias_generators import to_camel
+
+from app.models.classroom import ClassText
 
 
 class PyObjectId(str):
@@ -52,6 +55,18 @@ class UserRole(StrEnum):
     TEXTBOOK_REMEDIATION_VOLUNTEER = "textbook_remediation_volunteer"
 
 
+class TimetableSlot(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    day_of_week: int = Field(ge=1, le=7)
+    period: int = Field(ge=1, le=12)
+    from_time: str
+    to_time: str
+    grade: int = Field(alias="class")
+    section: str
+    subject: ClassText
+
+
 class User(BaseModel):
     """Unified user document stored in the 'users' collection.
 
@@ -82,6 +97,9 @@ class User(BaseModel):
     encryption_salt: str | None = None
     # Flags
     is_active: bool = True
+    timetable: list[TimetableSlot] = Field(default_factory=list)
+    timetable_source: Literal["teacher", "photo", "seed"] | None = None
+    timetable_updated_at: datetime | None = None
     # Timestamps
     created_at: datetime | None = None
     updated_at: datetime | None = None

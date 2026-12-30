@@ -64,7 +64,7 @@ class TestRegisterTeacher:
         from app.services.auth_service import TeacherCreate, register_teacher
 
         plain = "MySecret123!"
-        data = TeacherCreate(name="Teacher B", email="b@school.example", password=plain)
+        data = TeacherCreate(name="Teacher B", email="b@school.example", password=plain, school_id="s1")
         user = await register_teacher(data, mock_db)
 
         assert user.hashed_password is not None
@@ -76,11 +76,21 @@ class TestRegisterTeacher:
         from app.platform.error_handling import ConflictError
         from app.services.auth_service import TeacherCreate, register_teacher
 
-        data = TeacherCreate(name="Teacher C", email="dup@school.example", password="P@ssw0rd1")
+        data = TeacherCreate(name="Teacher C", email="dup@school.example", password="P@ssw0rd1", school_id="s1")
         await register_teacher(data, mock_db)
 
         with pytest.raises(ConflictError):
             await register_teacher(data, mock_db)
+
+    @pytest.mark.asyncio
+    async def test_register_without_school_is_refused(self, mock_db):
+        from app.platform.error_handling import ValidationError
+        from app.services.auth_service import TeacherCreate, register_teacher
+
+        data = TeacherCreate(name="Teacher D", email="d@school.example", password="P@ssw0rd1", school_id="")
+        with pytest.raises(ValidationError, match="A school is required"):
+            await register_teacher(data, mock_db)
+        assert await mock_db["users"].count_documents({}) == 0
 
 
 # ---------------------------------------------------------------------------

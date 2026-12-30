@@ -210,9 +210,14 @@ class TestDependencies:
     @pytest.mark.asyncio
     async def test_require_teacher_passes(self) -> None:
         """require_teacher returns the user dict when role == 'teacher'."""
-        user = {"sub": "u1", "role": "teacher"}
+        user = {"sub": "u1", "role": "teacher", "school_id": "s1"}
         result = await require_teacher(user=user)
         assert result == user
+
+    @pytest.mark.asyncio
+    async def test_require_teacher_blocks_teacher_without_school(self) -> None:
+        with pytest.raises(ForbiddenError):
+            await require_teacher(user={"sub": "u1", "role": "teacher", "school_id": ""})
 
     @pytest.mark.asyncio
     async def test_require_teacher_blocks_tenant(self) -> None:

@@ -9,13 +9,6 @@ window.__ENV__ = {
     REACT_APP_API_BASE_URL: 'http://localhost:3001',
 };
 
-// Mock EventSource globally
-global.EventSource = jest.fn(() => ({
-    onmessage: null,
-    onerror: null,
-    close: jest.fn(),
-}));
-
 // Mock fetch globally if not already mocked in individual tests
 if (!global.fetch) {
     global.fetch = jest.fn(() =>
