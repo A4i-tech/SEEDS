@@ -9,13 +9,10 @@ import jq
 import pytest
 import yaml
 from docx import Document
-
-pytest.importorskip("omni_ingest")
+from omni_ingest.agent.enrichment import TransformAgent
+from omni_ingest.core import model
 
 from app.remediation.detect_language import detect_language, resolve_language  # noqa: E402
-
-TransformAgent = pytest.importorskip("omni_ingest.agent.enrichment").TransformAgent
-model = pytest.importorskip("omni_ingest.core.model")
 
 
 @pytest.mark.parametrize(

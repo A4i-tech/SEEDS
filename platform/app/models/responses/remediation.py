@@ -79,7 +79,7 @@ class FlaggedItemResponse(BaseModel):
     type: str
     text: str
     reason: str
-    needs_check: bool
+    needs_check: bool = True
 
 
 class ReviewSummaryResponse(BaseModel):

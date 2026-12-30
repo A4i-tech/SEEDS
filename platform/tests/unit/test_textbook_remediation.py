@@ -516,6 +516,19 @@ async def test_removed_text_reaches_the_review_summary(repo, db):
 
 
 @pytest.mark.asyncio
+async def test_review_summary_reads_a_failed_upload_stored_without_needs_check(repo, db):
+    job = await repo.record_artifacts((await _create(repo)).job_id, {"unresolved": "https://blob/u.jsonl"}, {})
+    old = {"id": "image_a_1_img.jpg", "type": "image_upload_failed", "text": "a_1_img.jpg", "reason": "failed"}
+    new = {"id": "u2", "page": 2, "type": "removed_text", "text": "x", "reason": "print", "needs_check": False}
+    blob = _StubBlob({"https://blob/u.jsonl": f"{json.dumps(old)}\n{json.dumps(new)}".encode()})
+
+    summary = await get_review_summary(job.job_id, user={"tenant_id": "tenant-a"}, service=TextbookRemediationService(db, blob))
+
+    assert [(i.id, i.needs_check) for i in summary.flagged_items] == [(old["id"], True), ("u2", False)]
+    assert not summary.incomplete
+
+
+@pytest.mark.asyncio
 async def test_review_summary_reassembles_lines_split_across_chunks(repo, db):
     created = await _create(repo)
     alt = "\n".join([

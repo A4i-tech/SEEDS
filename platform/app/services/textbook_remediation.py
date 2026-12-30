@@ -458,14 +458,14 @@ class TextbookRemediationService:
             try:
                 async for item in self._iter_artifact_jsonl(job, ArtifactName.UNRESOLVED):
                     flagged_items.append(
-                        FlaggedItemResponse(
-                            id=str(item.get("id") or f"flag_{len(flagged_items) + 1}"),
-                            page=item.get("page", 1),
-                            type=str(item.get("type") or "unresolved_figure"),
-                            text=str(item.get("text") or item.get("alt_text") or ""),
-                            reason=str(item.get("reason") or "Needs manual check"),
-                            needs_check=item["needs_check"],
-                        )
+                        FlaggedItemResponse.model_validate({
+                            **item,
+                            "id": str(item.get("id") or f"flag_{len(flagged_items) + 1}"),
+                            "page": item.get("page", 1),
+                            "type": str(item.get("type") or "unresolved_figure"),
+                            "text": str(item.get("text") or item.get("alt_text") or ""),
+                            "reason": str(item.get("reason") or "Needs manual check"),
+                        })
                     )
             except Exception as exc:
                 logger.warning("Failed to parse unresolved artifact for job %s: %s", job.job_id, exc)

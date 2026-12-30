@@ -51,6 +51,14 @@ def _sniff_image_ext(raw: bytes) -> str | None:
     return None
 
 
+def _image_file_name(raw: bytes, page: int, ext: str) -> str:
+    return f"{hashlib.md5(raw).hexdigest()[:12]}_{page}_img.{ext}"
+
+
+def image_file_page(name: str) -> int:
+    return int(name.split("_")[1])
+
+
 def as_jpeg(raw: bytes, width_pt: float) -> tuple[bytes, str]:
     try:
         out = io.BytesIO()
@@ -286,7 +294,7 @@ def _collect_image(
     access = meta.get("accessibility") or {}
 
     item_id = str(item.get("id") or "")
-    fname = f"{hashlib.md5(raw_bytes).hexdigest()[:12]}_{page_num}_img.{ext}"
+    fname = _image_file_name(raw_bytes, page_num, ext)
     (images_dir / fname).write_bytes(data)
 
     labels = []

@@ -32,7 +32,7 @@ from app.models.remediation_job import (
 from app.platform.settings import get_settings
 from app.providers.blob_storage import BlobStorageProvider, get_blob_storage_provider
 from app.remediation.detect_language import detect_language, resolve_language
-from app.remediation.render import render_remediation
+from app.remediation.render import image_file_page, render_remediation
 from app.remediation.run_pipeline import omni_settings, run_pipeline
 from app.remediation.translate import run_translation
 from app.repositories.textbook_remediation_repository import TextbookRemediationRepository
@@ -158,7 +158,7 @@ async def _upload_images(blob_provider: BlobStorageProvider, job_id: str, search
                         with open(out / artifact_filename(ArtifactName.UNRESOLVED), "a", encoding="utf-8") as f:
                             f.write(json.dumps({
                                 "id": f"image_{img_path.name}",
-                                "page": int(img_path.name.split("_")[1]),
+                                "page": image_file_page(img_path.name),
                                 "type": "image_upload_failed",
                                 "text": img_path.name,
                                 "reason": f"Image upload failed after 3 attempts: {exc}",

@@ -960,14 +960,15 @@ steps:
       update: [items]
       value: |
         def core: ascii_downcase | gsub("\\\\[a-z]+|[^\\p{L}\\p{M}\\p{N}]"; "");
+        def short: length < 3;
         ([.items[] | select(.metadata.kind == "image") | {key: .id, value: (.metadata.accessibility.alt_text // "")}] | from_entries) as $alt
         | .items |= map(if .metadata.remediation != null then
             if .metadata.missing == null then .metadata.page_flags += [{code: "not_compared", step: "missing", reason: "the output of this page could not be compared with the print, check it for missing text"}]
             else .metadata.prints_picture as $prints_picture | ([.metadata.remediation.blocks[] | .text, ([.markers, .items] | transpose[][]), .header[], .rows[][], $alt[.image_id]] | map(. // "") | join("") | core) as $output
-              | [.metadata.missing[] | (.printed | core) as $core | select(.kind != "picture" or $prints_picture != false) | select(.kind != "text" or ($core | length) > 0 and (($core | length) < 3 or ($output | contains($core) | not)))] as $missing
+              | [.metadata.missing[] | (.printed | core) as $core | select(.kind != "picture" or $prints_picture != false) | select(.kind != "text" or ($core | length) > 0 and (($core | short) or ($output | contains($core) | not)))] as $missing
               | .metadata.page_flags = [.metadata.page_flags[]? | select(.code != "text_missing")] + [$missing[]
                   | {code: ({text: "text_missing", picture: "picture_missing", count: "count_differs"}[.kind]), step: "missing",
-                     reason: (({text: (if (.printed | core | length) < 3 then "this printed text may be missing, it is too short to look up in the output: " else "printed text is not in the output: " end), picture: "a printed picture is not in the output: ", count: "the output gives a count, a value or a mark in another way than the page: "}[.kind]) + ([.printed, .place] | map(select(. != "")) | join(" - ")))}]
+                     reason: (({text: (if (.printed | core | short) then "this printed text may be missing, it is too short to look up in the output: " else "printed text is not in the output: " end), picture: "a printed picture is not in the output: ", count: "the output gives a count, a value or a mark in another way than the page: "}[.kind]) + ([.printed, .place] | map(select(. != "")) | join(" - ")))}]
             end | del(.metadata.missing) else . end
           | if .metadata.degraded then .metadata.page_flags += [{code: "decision_failed", step: "decisions", reason: "page decision unavailable, check the whole page"}] else . end
           | if (.metadata | has("list_items")) and .metadata.list_items == null then .metadata.page_flags += [{code: "labels_unread", step: "list_labels", reason: "the printed list labels could not be read, so the numbers are those of the OCR, check them"}] else . end
