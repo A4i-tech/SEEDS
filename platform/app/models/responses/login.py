@@ -41,7 +41,7 @@ class JourneyClass(BaseModel):
 
 
 class JourneyTeacherProfile(BaseModel):
-    language: str | None = None
+    language: str = ""
     classes: list[JourneyClass] = []
 
 
@@ -71,7 +71,7 @@ class JourneyData(BaseModel):
             user=JourneyUser(
                 id=user.id, name=user.name, phone=user.phone or user.email,
                 profile={"teacher": JourneyTeacherProfile(
-                    language=user.language_preference,
+                    language=user.language_preference or "",
                     classes=[
                         JourneyClass(**c.identity.model_dump(), section=c.section)
                         for c in classes

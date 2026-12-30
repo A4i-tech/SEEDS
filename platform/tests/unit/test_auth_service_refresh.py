@@ -330,7 +330,7 @@ class TestJourneyIdentity:
             )
             body = response.model_dump(by_alias=True, exclude_none=True)
             assert body["data"]["user"] == {"id": str(teacher.id), "name": "Teach", "phone": "9000000001",
-                "profile": {"teacher": {"classes": []}},
+                "profile": {"teacher": {"language": "", "classes": []}},
             }
             assert body["data"]["permissions"] == [
                 {"permission": "agentic.journey.use", "scopeType": "SCHOOL", "dep": "school-1"}
