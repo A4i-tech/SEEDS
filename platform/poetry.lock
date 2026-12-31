@@ -1940,7 +1940,7 @@ files = [
 google-auth = ">=2.14.1,<3.0.0"
 googleapis-common-protos = ">=1.69.2,<2.0.0"
 grpcio = [
-    {version = ">=1.59.0,<2.0.0", optional = true, markers = "python_version < \"3.14\" and extra == \"grpc\""},
+    {version = ">=1.59.0,<2.0.0", optional = true, markers = "extra == \"grpc\""},
     {version = ">=1.75.1,<2.0.0", optional = true, markers = "python_version >= \"3.14\" and extra == \"grpc\""},
 ]
 grpcio-status = [
@@ -4441,14 +4441,14 @@ typing-extensions = {version = "*", markers = "python_full_version < \"3.13.0\""
 
 [[package]]
 name = "omni-ingest"
-version = "2.1.0rc1"
+version = "2.1.0"
 description = "Universal knowledge ingestion framework for multi-modal AI systems. Ingest documents, audio, and structured data into RAG-ready knowledge bases with domain-aware pipelines."
 optional = false
 python-versions = ">=3.11"
 groups = ["main"]
 files = [
-    {file = "omni_ingest-2.1.0rc1-py3-none-any.whl", hash = "sha256:799875e4a2e26ba543278183025e50f36c9e0b1f344aeaefd2a362841b8a9702"},
-    {file = "omni_ingest-2.1.0rc1.tar.gz", hash = "sha256:85b30b978d47b46af53ca48f3ddd66bef0e25db8be3cef606414309c77ea50a0"},
+    {file = "omni_ingest-2.1.0-py3-none-any.whl", hash = "sha256:4167879b9c8e02c7cc2acdc350dde41a6df6309cb195b1bc3bb2a4f05deb6938"},
+    {file = "omni_ingest-2.1.0.tar.gz", hash = "sha256:92829097842c74feb671a2080e22da8d280e2e13e1d76606047e524244637a68"},
 ]
 
 [package.dependencies]
@@ -8300,4 +8300,4 @@ langfuse = ["langfuse"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<4.0"
-content-hash = "db904a3f29cc1189e78d8010b746553e664e3bcd06908a668197c74288150d03"
+content-hash = "0a936e604d4648f25ff077c51cafa4419c4dce8169e18096c807b4b19db6e64e"
