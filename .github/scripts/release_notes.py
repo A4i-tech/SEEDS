@@ -47,12 +47,9 @@ def merged_prs(repo, rng, release=False):
 
 
 def refs_in(body):
-    out, section = [], False
+    out = []
     for line in (body or "").splitlines():
-        if re.match(r"#+\s", line):
-            section = bool(re.search(r"related issues", line, re.I))
-            continue
-        if section or REF_LINE.match(line):
+        if REF_LINE.match(line):
             for url_repo, url_num, repo, num, bare in REF_TOKEN.findall(line):
                 if url_repo: out.append((url_repo, int(url_num)))
                 elif repo: out.append((repo, int(num)))

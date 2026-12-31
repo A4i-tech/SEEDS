@@ -70,8 +70,8 @@ class Notes(unittest.TestCase):
             self.assertEqual([p["number"] for p in rn.merged_prs("o/r", "a..b")], [3])
 
     def test_refs_read_every_format(self):
-        body = "Intro\n\nRefs: A4i-tech/.github#1\n- Refs https://github.com/A4i-tech/.github/issues/2 and a/b#3\n\n## Related issues\n\nA4i-tech/.github#4, A4i-tech/.github#5\n\n## Notes\n\nsee a/b#99"
-        self.assertEqual(rn.refs_in(body), [("A4i-tech/.github", 1), ("A4i-tech/.github", 2), ("a/b", 3), ("A4i-tech/.github", 4), ("A4i-tech/.github", 5)])
+        body = "Intro\n\nRefs: A4i-tech/.github#1\n- Refs https://github.com/A4i-tech/.github/issues/2 and a/b#3\n\n## Related issues\n\nfollow-up to PR #350"
+        self.assertEqual(rn.refs_in(body), [("A4i-tech/.github", 1), ("A4i-tech/.github", 2), ("a/b", 3)])
 
     def test_text_without_markers_is_kept(self):
         with mock.patch.object(rn, "bullets", return_value=(["- x"], True)):
