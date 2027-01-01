@@ -28,7 +28,7 @@ from app.models.responses.school_response import (
     SchoolResponse,
     SchoolTeacherResponse,
 )
-from app.models.user import User, UserCreate, UserRole
+from app.models.user import TEACHING_ROLES, User, UserCreate, UserRole
 from app.platform.auth.dependencies import get_db
 from app.platform.auth.hashing import hash_password
 from app.platform.error_handling import (
@@ -180,7 +180,7 @@ class SchoolService:
         return [
             SchoolTeacherResponse(id=str(u.id), name=u.name, phone_number=u.phone, role=u.role.value)
             for u in all_users
-            if u.school_id == school_id and u.role.value in ("teacher", "content_creator")
+            if u.school_id == school_id and u.role in TEACHING_ROLES
         ]
 
     async def transfer_teacher(
@@ -213,16 +213,47 @@ class SchoolService:
 
     async def upsert_classroom(self, body: ClassroomUpsertRequest, teacher_id: str, school_id: str) -> Classroom:
         fields = body.model_dump(exclude={"id"}, exclude_unset=True)
-        if not body.id:
+        stored = await self._get_own_classroom(body.id, teacher_id, school_id) if body.id else None
+        kept = {*stored.students, *stored.leaders} if stored else set()
+        await self._reject_outsiders({*body.students, *body.leaders} - kept, school_id)
+        if not stored:
             data = ClassroomCreate(school_id=school_id, teacher=teacher_id, **fields)
             await self._reject_duplicate_section(data, teacher_id, school_id)
             return await self._store_section_id(await self.create_classroom(data))
-        stored = await self.get_classroom(body.id)
-        if stored.teacher != teacher_id:
-            raise ForbiddenError("not classroom owner")
         merged = Classroom.model_validate(stored.model_dump() | fields)
         await self._reject_duplicate_section(merged, teacher_id, school_id, body.id)
         return await self._store_section_id(await self.update_classroom(body.id, fields))
+
+    async def _require_school_teacher(self, teacher_id: str, school_id: str) -> None:
+        teacher = await self._user_repo.find_by_id(teacher_id)
+        if teacher is None or teacher.school_id != school_id or teacher.role not in TEACHING_ROLES:
+            raise NotFoundError("Teacher", teacher_id)
+
+    async def list_classrooms_by_school_teacher(self, teacher_id: str, school_id: str) -> list[Classroom]:
+        await self._require_school_teacher(teacher_id, school_id)
+        return await self.list_classrooms_by_teacher(teacher_id, school_id)
+
+    async def upsert_classroom_for_school_teacher(
+        self, body: ClassroomUpsertRequest, teacher_id: str, school_id: str
+    ) -> Classroom:
+        await self._require_school_teacher(teacher_id, school_id)
+        return await self.upsert_classroom(body, teacher_id, school_id)
+
+    async def _get_own_classroom(self, classroom_id: str, teacher_id: str, school_id: str) -> Classroom:
+        stored = await self.get_classroom(classroom_id)
+        if stored.school_id != school_id:
+            raise NotFoundError("Classroom", classroom_id)
+        if stored.teacher != teacher_id:
+            raise ForbiddenError("not classroom owner")
+        return stored
+
+    async def _reject_outsiders(self, user_ids: set[str], school_id: str) -> None:
+        found = await self._user_repo.find_many_by_ids(list(user_ids))
+        if user_ids - {u.id for u in found if u.school_id == school_id and u.role == UserRole.STUDENT}:
+            raise ValidationError(
+                "Some of the students or class leaders you added are not students of your school. "
+                "Reload the page and choose them again."
+            )
 
     async def _store_section_id(self, c: Classroom) -> Classroom:
         if "section_id" in c.model_fields_set or not c.identity:
@@ -256,9 +287,11 @@ class SchoolService:
             raise NotFoundError("Classroom", classroom_id)
         return classroom
 
-    async def get_classroom_detail(self, classroom_id: str) -> ClassroomDetailResponse:
+    async def get_classroom_detail(
+        self, classroom_id: str, teacher_id: str, school_id: str
+    ) -> ClassroomDetailResponse:
         """Fetch classroom with students and leaders hydrated into member objects."""
-        classroom = await self.get_classroom(classroom_id)
+        classroom = await self._get_own_classroom(classroom_id, teacher_id, school_id)
 
         all_ids = list(set(classroom.students) | set(classroom.leaders))
         users_by_id = {
@@ -298,13 +331,12 @@ class SchoolService:
     async def list_classrooms_by_school(self, school_id: str) -> list[Classroom]:
         return await self._class_repo.find_by_school(school_id)
 
-    async def list_classrooms_by_teacher(self, teacher_id: str) -> list[Classroom]:
-        return await self._class_repo.find_by_teacher(teacher_id)
+    async def list_classrooms_by_teacher(self, teacher_id: str, school_id: str) -> list[Classroom]:
+        return await self._class_repo.find_by_teacher_in_school(teacher_id, school_id)
 
-    async def delete_classroom(self, classroom_id: str) -> bool:
+    async def delete_classroom(self, classroom_id: str, teacher_id: str, school_id: str) -> bool:
         """Delete a classroom by ID. Raises NotFoundError if not found."""
-        if await self._class_repo.find_by_id(classroom_id) is None:
-            raise NotFoundError("Classroom", classroom_id)
+        await self._get_own_classroom(classroom_id, teacher_id, school_id)
         return await self._class_repo.delete(classroom_id)
 
 

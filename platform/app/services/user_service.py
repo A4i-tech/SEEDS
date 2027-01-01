@@ -15,7 +15,7 @@ from typing import Any
 from fastapi import Depends
 from pymongo.asynchronous.database import AsyncDatabase
 
-from app.models.user import User, UserCreate, UserRole
+from app.models.user import TEACHING_ROLES, User, UserCreate, UserRole
 from app.platform.auth.dependencies import get_db
 from app.platform.authz.ownership import assert_conference_owner
 from app.platform.authz.tenant_scope import assert_same_tenant
@@ -227,7 +227,7 @@ class UserService:
     # Teacher methods (logic from teacher_controller.py):
     async def list_teachers_for_school(self, school_id: str, tenant_id: str) -> list[User]:
         users = await self._repo.find_all_by_tenant(tenant_id)
-        return [u for u in users if u.school_id == school_id and u.role.value in ("teacher", "content_creator")]
+        return [u for u in users if u.school_id == school_id and u.role in TEACHING_ROLES]
 
     async def update_teacher(self, teacher_id: str, updates: dict[str, Any], caller_school_id: str) -> User:
         if not caller_school_id:

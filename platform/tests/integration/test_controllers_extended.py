@@ -460,9 +460,12 @@ class TestSchoolController:
     async def test_create_classroom(self, client, mock_db):
         teacher = await _seed_teacher(mock_db)
         token = _teacher_token(teacher["_id"])
+        student = await mock_db["users"].insert_one(
+            {"role": UserRole.STUDENT.value, "name": "Ext Student", "school_id": _SCHOOL_ID}
+        )
         resp = await client.post("/class", json={
             "name": "Class 5A",
-            "students": ["s1"],
+            "students": [str(student.inserted_id)],
         }, headers={"Authorization": f"Bearer {token}"})
         assert resp.status_code == 200
 
