@@ -30,6 +30,11 @@ export async function getRemediationJob(jobId: string) {
   return remediationJobDetailSchema.parse(data);
 }
 
+export async function generateBraille(jobId: string) {
+  const { data } = await apiClient.post(`/textbook-remediation/jobs/${encodeURIComponent(jobId)}/braille`);
+  return remediationJobDetailSchema.parse(data);
+}
+
 export function remediationJobStreamUrl(jobId: string) {
   return `/textbook-remediation/jobs/${encodeURIComponent(jobId)}/stream`;
 }

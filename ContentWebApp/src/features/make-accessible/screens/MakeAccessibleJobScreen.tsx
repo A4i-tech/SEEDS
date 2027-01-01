@@ -3,6 +3,7 @@ import { useNavigate, useParams } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { toApiState } from '@shared/utils/apiState';
 import { RemediationSteps } from '../components/RemediationSteps';
+import { useGenerateBraille } from '../hooks/useGenerateBraille';
 import { useRemediationJob } from '../hooks/useRemediationJob';
 import { DownloadMenu } from '@shared/components/DownloadMenu';
 import { StageProgress } from '@features/jobs/components/StageProgress';
@@ -49,6 +50,7 @@ function DoneView({ job, jobId }: { job: RemediationJobDetail; jobId: string }) 
   const { t } = useTranslation();
   const navigate = useNavigate();
   const summary = metricsSummary(job.metrics);
+  const braille = useGenerateBraille(jobId);
 
   return (
     <>
@@ -57,6 +59,11 @@ function DoneView({ job, jobId }: { job: RemediationJobDetail; jobId: string }) 
       {summary && <Text size="sm">{summary}</Text>}
       <Group gap="md">
         <DownloadMenu job={job} />
+        {job.status === 'verified' && (
+          <Button variant="outline" loading={braille.isPending} onClick={() => braille.mutate()}>
+            {t(job.artifacts.brf ? 'makeAccessible.regenerateBraille' : 'makeAccessible.generateBraille')}
+          </Button>
+        )}
         <Button onClick={() => void navigate({ to: '/review/remediate/$jobId', params: { jobId } })}>
           {t('makeAccessible.startReview')}
         </Button>
