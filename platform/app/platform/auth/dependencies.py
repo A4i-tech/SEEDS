@@ -93,10 +93,6 @@ async def get_current_user(
     settings = get_settings()
     auth_failures = get_counter("auth.failures")
 
-    # EventSource (SSE) cannot send headers — accept token from query param as fallback
-    if not token:
-        token = request.query_params.get("token")
-
     if not token:
         _log_auth_failure(request, "missing_token")
         auth_failures.add(1, {"reason": "missing_token"})
@@ -109,6 +105,7 @@ async def get_current_user(
                 "sub": firebase_payload["uid"],
                 "role": firebase_payload.get("role", ""),
                 "tenant_id": firebase_payload.get("tenant_id", ""),
+                "school_id": firebase_payload.get("school_id", ""),
                 "email": firebase_payload.get("email", ""),
             }
         else:
@@ -155,8 +152,19 @@ def require_role(*roles: str):
     return _check
 
 
+def require_school_role(*roles: str):
+    async def _check(user: dict[str, Any] = Depends(require_role(*roles))) -> dict[str, Any]:
+        if not user.get("school_id"):
+            raise ForbiddenError("school_id claim required")
+        return user
+
+    return _check
+
+
+require_teacher = require_school_role("teacher")
+
+
 # Convenience aliases kept for backward compatibility with existing Depends() callsites.
-require_teacher = require_role("teacher")
 require_tenant = require_role("tenant", "co_admin")
 require_tenant_owner = require_role("tenant")
 require_translation_reviewer = require_tenant

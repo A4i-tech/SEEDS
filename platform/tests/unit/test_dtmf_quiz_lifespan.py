@@ -4,6 +4,7 @@ Coverage for dtmf_consumer, quiz FSM builder, lifespan helpers.
 
 from __future__ import annotations
 
+import asyncio
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -160,17 +161,43 @@ class TestLifespanHelpers:
         assert hasattr(lifespan_mod, "_conference_manager")
 
     @pytest.mark.asyncio
-    async def test_make_consumer_tasks_includes_dtmf_consumer(self) -> None:
+    async def test_make_consumer_tasks_starts_only_live_consumers_and_cancels_cleanly(self) -> None:
         from app.platform.lifespan import _make_consumer_tasks
+        from app.platform.settings import get_settings
 
-        with patch("app.platform.database.get_database", return_value=MagicMock()):
-            tasks = _make_consumer_tasks(conference_manager=None)
-        try:
-            names = {t.get_name() for t in tasks}
-            assert "DtmfConsumer" in names
-        finally:
-            for t in tasks:
-                t.cancel()
+        db = MagicMock()
+        blob = MagicMock()
+        with (
+            patch("app.platform.database.get_database", return_value=db),
+            patch("app.consumers.call_event_consumer.get_database", return_value=db),
+            patch("app.consumers.dtmf_consumer.get_database", return_value=db),
+            patch("app.consumers.call_webhook_consumer.get_database", return_value=db),
+            patch("app.providers.blob_storage.get_blob_storage_provider", return_value=blob),
+            patch(
+                "app.consumers.textbook_remediation_consumer.get_blob_storage_provider",
+                return_value=blob,
+            ),
+        ):
+            tasks = _make_consumer_tasks()
+            try:
+                assert {t.get_name() for t in tasks} == {
+                    "CallEventConsumer",
+                    "DtmfConsumer",
+                    "CallWebhookConsumer",
+                    "ContentJobConsumer",
+                    "SyncJobConsumer",
+                    *(
+                        f"TextbookRemediationConsumer-{n}"
+                        for n in range(1, get_settings().remediation_workers + 1)
+                    ),
+                }
+                await asyncio.sleep(0)
+                assert all(not t.done() for t in tasks)
+            finally:
+                for t in tasks:
+                    t.cancel()
+                results = await asyncio.gather(*tasks, return_exceptions=True)
+            assert all(r is None or isinstance(r, asyncio.CancelledError) for r in results)
 
 
 # ---------------------------------------------------------------------------

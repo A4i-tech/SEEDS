@@ -10,7 +10,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.models.classroom import Classroom
+from app.models.classroom import ClassIdentity, Classroom
 from app.models.user import User
 
 
@@ -36,6 +36,10 @@ class ClassroomDetailResponse(BaseModel):
     students: list[ClassMemberResponse] = []
     leaders: list[ClassMemberResponse] = []
     content_ids: list[str] = []
+    identity: ClassIdentity | None
+    section: str
+    facilities: list[str]
+    section_id: str
     created_at: datetime | None = Field(None)
     updated_at: datetime | None = Field(None)
 
@@ -53,6 +57,10 @@ class ClassroomResponse(BaseModel):
     students: list[str] = []
     leaders: list[str] = []
     content_ids: list[str] = []
+    identity: ClassIdentity | None
+    section: str
+    facilities: list[str]
+    section_id: str
     created_at: datetime | None = Field(None)
     updated_at: datetime | None = Field(None)
 
@@ -66,6 +74,10 @@ class ClassroomResponse(BaseModel):
             students=classroom.students,
             leaders=classroom.leaders,
             content_ids=classroom.content_ids,
+            identity=classroom.identity,
+            section=classroom.section,
+            facilities=classroom.facilities,
+            section_id=classroom.section_id,
             created_at=classroom.created_at,
             updated_at=classroom.updated_at,
         )

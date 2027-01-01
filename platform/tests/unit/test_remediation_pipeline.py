@@ -14,7 +14,6 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 
 from app.remediation import render
 from app.remediation import run_pipeline as pipeline_mod
-from app.remediation.detect_language import normalize_language_name
 
 _PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
@@ -22,11 +21,11 @@ _PNG = base64.b64decode(
 
 
 def test_as_jpeg_returns_truthful_extension_for_real_images():
-    data, ext = render.as_jpeg(_PNG)
+    data, ext = render.as_jpeg(_PNG, 72)
     assert ext == "jpg"
     assert data[:3] == b"\xff\xd8\xff"
 
-    data, ext = render.as_jpeg(data)
+    data, ext = render.as_jpeg(data, 72)
     assert ext == "jpg"
     assert data[:3] == b"\xff\xd8\xff"
 
@@ -37,10 +36,10 @@ def test_as_jpeg_sniffs_format_when_conversion_fails(monkeypatch):
 
     monkeypatch.setattr(render.Image, "open", boom)
 
-    assert render.as_jpeg(b"\x89PNG\r\n\x1a\nrest")[1] == "png"
-    assert render.as_jpeg(b"\xff\xd8\xff\xe0rest")[1] == "jpg"
-    assert render.as_jpeg(b"GIF89a-rest")[1] == "gif"
-    assert render.as_jpeg(b"RIFF\x00\x00\x00\x00WEBPrest")[1] == "webp"
+    assert render.as_jpeg(b"\x89PNG\r\n\x1a\nrest", 72)[1] == "png"
+    assert render.as_jpeg(b"\xff\xd8\xff\xe0rest", 72)[1] == "jpg"
+    assert render.as_jpeg(b"GIF89a-rest", 72)[1] == "gif"
+    assert render.as_jpeg(b"RIFF\x00\x00\x00\x00WEBPrest", 72)[1] == "webp"
 
 
 def test_as_jpeg_refuses_to_mislabel_unknown_bytes(monkeypatch):
@@ -50,30 +49,7 @@ def test_as_jpeg_refuses_to_mislabel_unknown_bytes(monkeypatch):
     monkeypatch.setattr(render.Image, "open", boom)
 
     with pytest.raises(RuntimeError):
-        render.as_jpeg(b"definitely-not-an-image")
-
-
-def test_normalize_language_name_matches_whole_tokens_only():
-    assert normalize_language_name("korean") != "Odia"
-    assert normalize_language_name("Korean") != "Odia"
-    assert normalize_language_name("chinese") != "Hindi"
-    assert normalize_language_name("Origin") != "Odia"
-
-
-@pytest.mark.parametrize(
-    ("value", "expected"),
-    [
-        ("Tamil", "Tamil"),
-        ("हिन्दी", "Hindi"),
-        ("ta", "Tamil"),
-        ("kn", "Kannada"),
-        ("or", "Odia"),
-        ("odia", "Odia"),
-        ("বাংলা", "Bengali"),
-    ],
-)
-def test_normalize_language_name_resolves_real_names(value, expected):
-    assert normalize_language_name(value) == expected
+        render.as_jpeg(b"definitely-not-an-image", 72)
 
 
 def test_markdown_to_format_passes_standalone_and_resource_path(monkeypatch, tmp_path):
@@ -101,6 +77,7 @@ def test_markdown_to_format_passes_standalone_and_resource_path(monkeypatch, tmp
     [
         ('![](images/a.png){alt="Long alt"}', "Long alt"),
         ('![Fig. 5.1: Cap](images/a.png){alt="Long alt"}', "Long alt"),
+        ('| a | b |\n| --- | --- |\n| x ![](images/a.png){alt="Long alt"} Fig. 1 | y |', "Long alt"),
     ],
 )
 def test_markdown_to_format_keeps_the_alt_text_in_the_word_file(tmp_path, line, alt_text):
@@ -332,17 +309,6 @@ def test_page_without_ocr_text_drops_invented_text_blocks():
     assert corpus.unresolved_records[0]["type"] == "invented_text"
 
 
-def test_page_missing_a_raw_line_gets_missing_content_record():
-    corpus = render._Corpus()
-    corpus.raw_pages.append((1, "Water is a liquid at room temperature.\n\nBoil the water first."))
-    corpus.pages.append((1, {"blocks": [{"type": "paragraph", "text": "Water is a liquid at room temperature."}]}))
-
-    render._build_remediated_body(corpus, [], "")
-
-    assert [r["type"] for r in corpus.unresolved_records] == ["missing_content"]
-    assert "Boil" in corpus.unresolved_records[0]["text"]
-
-
 def test_page_markers_and_spoken_notes_do_not_reach_the_document(tmp_path):
     out = tmp_path / "out.txt"
     render.markdown_to_format("<!-- page 1 -->\n\nHello\n\n<!-- spoken: x\nplus y -->\n\nBye", "plain", out)
@@ -444,6 +410,15 @@ def test_a_table_without_a_header_row_is_still_a_markdown_table_with_a_blank_hea
     assert "|  |  |  |\n| --- | --- | --- |" in body
     assert '| 1. spade | ![](images/1.png){alt="A spade"} | digs |' in body
     assert '| 2. rake | ![](images/2.png){alt="A rake"} | rakes |' in body
+
+
+def test_a_figure_in_a_table_cell_keeps_its_caption():
+    corpus = _cell_figure_corpus(["Tool", "Picture", "Use"], [(1, 1), (2, 1)])
+    corpus.pages[0][1]["blocks"][1]["text"] = "Fig. 1: A spade"
+
+    body = render._build_remediated_body(corpus, [], "")
+
+    assert '| 1. spade | ![](images/1.png){alt="A spade"} Fig. 1: A spade | digs |' in body
 
 
 def test_a_figure_keeps_the_text_already_in_its_cell():

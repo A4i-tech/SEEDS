@@ -150,8 +150,8 @@ class TextbookRemediationRepository:
     async def update_progress(self, job_id: str, progress: JobProgress) -> RemediationJob | None:
         return await self._update(job_id, {"progress": progress.model_dump()})
 
-    async def update_language(self, job_id: str, language: str) -> RemediationJob | None:
-        return await self._update(job_id, {"language": language, "detected_language": language})
+    async def update_language(self, job_id: str, code: str, name: str) -> RemediationJob | None:
+        return await self._update(job_id, {"language": code, "detected_language": name})
 
     async def update_metrics(self, job_id: str, metrics: JobMetrics) -> RemediationJob | None:
         return await self._update(job_id, {"metrics": metrics.model_dump()})

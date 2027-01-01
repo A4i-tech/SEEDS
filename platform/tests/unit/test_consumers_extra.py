@@ -7,57 +7,11 @@ from __future__ import annotations
 
 import contextlib
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from tests.support import mongomock_async
-
-# ---------------------------------------------------------------------------
-# Audio recording consumer — pure message classes + queue
-# ---------------------------------------------------------------------------
-
-
-class TestAudioRecordingConsumer:
-    def test_audio_frame_creation(self) -> None:
-        from app.consumers.audio_recording_consumer import AudioFrame
-
-        frame = AudioFrame(conference_id="conf1", audio_bytes=b"audio_data")
-        assert frame.conference_id == "conf1"
-        assert frame.audio_bytes == b"audio_data"
-
-    def test_finalize_conference_creation(self) -> None:
-        from app.consumers.audio_recording_consumer import FinalizeConference
-
-        msg = FinalizeConference(conference_id="conf1")
-        assert msg.conference_id == "conf1"
-
-    def test_get_audio_analysis_queue(self) -> None:
-        import asyncio
-
-        from app.consumers.audio_recording_consumer import get_audio_analysis_queue
-
-        q = get_audio_analysis_queue()
-        assert isinstance(q, asyncio.Queue)
-
-    def test_audio_recording_consumer_instantiation(self) -> None:
-        import asyncio
-
-        from app.consumers.audio_recording_consumer import AudioRecordingConsumer
-
-        consumer = AudioRecordingConsumer()
-        assert isinstance(consumer._queue, asyncio.Queue)
-        assert consumer._capture_sessions == {}
-
-    @pytest.mark.asyncio
-    async def test_audio_recording_consumer_process_unknown_raises(self) -> None:
-        from app.consumers.audio_recording_consumer import AudioRecordingConsumer
-        from app.consumers.base_consumer import PermanentError
-
-        consumer = AudioRecordingConsumer()
-        with pytest.raises(PermanentError):
-            await consumer.process("unknown_message_type")
-
 
 # ---------------------------------------------------------------------------
 # Content job consumer — utility functions
@@ -499,34 +453,3 @@ class TestAuditRepositoryExtra:
         stored = await db["logs"].find({}).to_list(length=10)
         assert len(stored) == 3
         assert all(doc["tenant_id"] == "t1" for doc in stored)
-
-
-# ---------------------------------------------------------------------------
-# AudioAnalysisConsumer — conference_manager None guard
-# ---------------------------------------------------------------------------
-
-
-class TestAudioAnalysisConsumerNoneGuard:
-    @pytest.mark.asyncio
-    async def test_process_skips_when_conference_manager_none(self) -> None:
-        from app.consumers.audio_analysis_consumer import AudioAnalysisConsumer
-
-        consumer = AudioAnalysisConsumer(conference_manager=None)
-        # Should return without raising, not calling get_conference on None
-        await consumer.process(("conf-abc", "https://blob/audio.wav"))
-
-    @pytest.mark.asyncio
-    async def test_process_calls_get_conference_when_manager_set(self) -> None:
-        from app.consumers.audio_analysis_consumer import AudioAnalysisConsumer
-
-        mock_mgr = MagicMock()
-        mock_mgr.get_conference = MagicMock(return_value=None)  # conference gone
-
-        consumer = AudioAnalysisConsumer(conference_manager=mock_mgr)
-
-        with patch.object(consumer, "_ensure_pipeline", new_callable=AsyncMock):
-            consumer._transcriber = MagicMock()
-            consumer._hold_detector = MagicMock()
-            await consumer.process(("conf-gone", "https://blob/audio.wav"))
-
-        mock_mgr.get_conference.assert_called_once_with("conf-gone")

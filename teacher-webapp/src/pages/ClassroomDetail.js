@@ -43,6 +43,7 @@ import { DetailsPage } from "../callPage";
 import { createConference } from "../services/apiService";
 import getCurrentTime from "../utils/CurrentTime";
 import { SSE_ENDPOINTS } from "../constants/sseEndpoints";
+import { readSse } from "../services/sseStream";
 import { normalizePhoneNumber, formatStudentPhones } from "../utils/phoneUtils";
 
 const ClassroomDetail = () => {
@@ -58,8 +59,6 @@ const ClassroomDetail = () => {
   const [conferenceId, setConferenceId] = useState(null);
   const [assignLeaderDialogOpen, setAssignLeaderDialogOpen] = useState(false);
   const [selectedLeaderForCall, setSelectedLeaderForCall] = useState(null);
-  const eventSourceRef = useRef(null);
-  const isMountedRef = useRef(true);
   const handleSSEEventRef = useRef(null);
 
   const {
@@ -114,66 +113,36 @@ const ClassroomDetail = () => {
     loadData();
   }, [classroomId, getCurrentTeacher]);
 
-  // Handle SSE connection cleanup on mount/unmount
-  useEffect(() => {
-    // Track if component is mounted
-    isMountedRef.current = true;
-
-    return () => {
-      isMountedRef.current = false;
-      // Clean up SSE connection on unmount
-      if (eventSourceRef.current) {
-        eventSourceRef.current.close();
-        eventSourceRef.current = null;
-      }
-    };
-  }, []);
-
   // Handle SSE connection when conference starts
   useEffect(() => {
     if (!conferenceStarted || !conferenceId) {
       return;
     }
 
-    try {
-      const token = getAccessToken();
-      const sseEp = `${SSE_ENDPOINTS.CONFERENCE.TEACHER_CONNECT(conferenceId)}?token=${encodeURIComponent(token || "")}`;
-      const eventSource = new EventSource(sseEp);
-      eventSourceRef.current = eventSource;
-
-      eventSource.onmessage = (event) => {
-        // Only process if component is still mounted
-        if (!isMountedRef.current) return;
-
-        console.log(`${getCurrentTime()} Message from SSE:`, event.data);
-        try {
-          const parsedData = JSON.parse(event.data);
-          if (isMountedRef.current && handleSSEEventRef.current) {
-            handleSSEEventRef.current(parsedData);
-          }
-        } catch (parseError) {
-          console.error("Error parsing SSE data:", parseError);
+    const controller = new AbortController();
+    const onMessage = (data) => {
+      console.log(`${getCurrentTime()} Message from SSE:`, data);
+      try {
+        const parsedData = JSON.parse(data);
+        if (handleSSEEventRef.current) {
+          handleSSEEventRef.current(parsedData);
         }
-      };
-
-      eventSource.onerror = (err) => {
-        console.error("SSE Error:", err);
-        if (eventSourceRef.current) {
-          eventSourceRef.current.close();
-          eventSourceRef.current = null;
-        }
-      };
-    } catch (error) {
-      console.error("Error setting up SSE connection:", error);
-    }
-
-    // Cleanup on unmount or when conference ends
-    return () => {
-      if (eventSourceRef.current) {
-        eventSourceRef.current.close();
-        eventSourceRef.current = null;
+      } catch (parseError) {
+        console.error("Error parsing SSE data:", parseError);
       }
     };
+
+    readSse(
+      SSE_ENDPOINTS.CONFERENCE.TEACHER_CONNECT(conferenceId),
+      { Authorization: `Bearer ${getAccessToken()}` },
+      onMessage,
+      controller.signal
+    ).catch((err) => {
+      if (!controller.signal.aborted) console.error("SSE Error:", err);
+    });
+
+    // Cleanup on unmount or when conference ends
+    return () => controller.abort();
   }, [conferenceStarted, conferenceId]);
 
   const handleBack = () => {
