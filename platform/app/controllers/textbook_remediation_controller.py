@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Form, Query, UploadFile
+from fastapi import APIRouter, Depends, Form, Query, Request, UploadFile
 from fastapi.responses import StreamingResponse
 
-from app.models.remediation_job import AssignJobRequest
+from app.models.remediation_job import AssignJobRequest, CatalogChapter
 from app.models.requests.textbook_requests import (
     CreateJobRequest,
     DraftUpdateRequest,
@@ -13,6 +13,8 @@ from app.models.requests.textbook_requests import (
     VerifyJobRequest,
 )
 from app.models.responses.remediation import (
+    AlternativesResponse,
+    CompareResponse,
     CreateRemediationJobResponse,
     FindingsPageResponse,
     RemediationJobListResponse,
@@ -21,6 +23,7 @@ from app.models.responses.remediation import (
 )
 from app.models.user import UserRole
 from app.platform.auth.dependencies import require_role, require_tenant
+from app.providers.pedagogy_client import fetch_catalog
 from app.services.textbook_book import TextbookBookService, get_textbook_book_service
 from app.services.textbook_remediation import (
     TextbookRemediationService,
@@ -40,6 +43,12 @@ require_remediation_access = require_role(
     UserRole.SCHOOL_ADMIN.value,
     UserRole.CONTENT_CREATOR.value,
     UserRole.TEXTBOOK_REMEDIATION_VOLUNTEER.value,
+)
+require_remediation_admin = require_role(
+    UserRole.TENANT.value,
+    UserRole.CO_ADMIN.value,
+    UserRole.SCHOOL_ADMIN.value,
+    UserRole.CONTENT_CREATOR.value,
 )
 
 
@@ -190,3 +199,65 @@ async def assign_remediation_job(
     return await service.assign(
         str(user["tenant_id"]), job_id, payload.volunteer_id, payload.force
     )
+
+
+@router.get("/catalog/boards", summary="List catalog boards from the Pedagogy Layer")
+async def get_catalog_boards(
+    request: Request,
+    user: dict[str, object] = Depends(require_remediation_admin),
+) -> object:
+    return await fetch_catalog("/boards", request.query_params)
+
+
+@router.get("/catalog/books", summary="List catalog textbooks from the Pedagogy Layer")
+async def get_catalog_books(
+    request: Request,
+    user: dict[str, object] = Depends(require_remediation_admin),
+) -> object:
+    return await fetch_catalog("/books", request.query_params)
+
+
+@router.get("/catalog/chapters", summary="List catalog chapters from the Pedagogy Layer")
+async def get_catalog_chapters(
+    request: Request,
+    user: dict[str, object] = Depends(require_remediation_admin),
+) -> object:
+    return await fetch_catalog("/chapters", request.query_params)
+
+
+@router.put("/jobs/{job_id}/catalog", response_model=RemediationJobResponse, summary="Set the catalog chapter of a job")
+async def set_job_catalog(
+    job_id: str,
+    payload: CatalogChapter,
+    user: dict[str, object] = Depends(require_remediation_admin),
+    service: TextbookRemediationService = Depends(get_textbook_remediation_service),
+) -> RemediationJobResponse:
+    return await service.set_catalog(user, job_id, payload)
+
+
+@router.post("/jobs/{job_id}/catalog/choose", response_model=RemediationJobResponse, summary="Choose this job for its chapter")
+async def choose_job_for_catalog(
+    job_id: str,
+    user: dict[str, object] = Depends(require_remediation_admin),
+    service: TextbookRemediationService = Depends(get_textbook_remediation_service),
+) -> RemediationJobResponse:
+    return await service.choose(user, job_id)
+
+
+@router.get("/jobs/{job_id}/alternatives", response_model=AlternativesResponse, summary="List the jobs of the same chapter")
+async def get_job_alternatives(
+    job_id: str,
+    user: dict[str, object] = Depends(require_remediation_admin),
+    service: TextbookRemediationService = Depends(get_textbook_remediation_service),
+) -> AlternativesResponse:
+    return await service.alternatives(user, job_id)
+
+
+@router.get("/jobs/{job_id}/compare", response_model=CompareResponse, summary="Compare two jobs of the same chapter")
+async def compare_jobs(
+    job_id: str,
+    other: str = Query(...),
+    user: dict[str, object] = Depends(require_remediation_admin),
+    service: TextbookRemediationService = Depends(get_textbook_remediation_service),
+) -> CompareResponse:
+    return await service.compare(user, job_id, other)

@@ -7,6 +7,7 @@ import { formatRelativeTime } from '@shared/utils/format';
 import { toApiState } from '@shared/utils/apiState';
 import type { JobRow, JobStatus, SyncJob } from '../types/job.types';
 import { percentOf, syncJobStatus, syncTitle } from '../types/job.types';
+import { JobChapter } from '../components/JobChapter';
 import { SyncJobItemsTable } from '../components/SyncJobItemsTable';
 import { useJobs } from '../hooks/useJobs';
 import { terminalStatuses, useSyncJob } from '../hooks/useSyncJob';
@@ -77,6 +78,8 @@ export function JobDetailScreen() {
           </Stack>
         </Paper>
       )}
+
+      {row && row.type === 'make-accessible' && <JobChapter key={row.id} jobId={row.id} />}
 
       {job && !finished && (
         <Stack gap="xs">

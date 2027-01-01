@@ -108,6 +108,27 @@ class JobModels(BaseModel):
     translation: str | None = None
 
 
+class CatalogChapter(BaseModel):
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
+
+    board_code: str
+    board_name: str
+    state: str | None = None
+    class_: int = Field(alias="class")
+    subject: str
+    medium: str
+    book_title: str
+    edition: str
+    number: int
+    title: str
+
+    @property
+    def key(self) -> str:
+        return "|".join(map(str, (
+            self.board_code, self.class_, self.subject.lower(), self.medium.lower(), self.edition, self.number,
+        )))
+
+
 class RemediationJob(BaseModel):
     model_config = ConfigDict(use_enum_values=True, populate_by_name=True)
 
@@ -140,6 +161,8 @@ class RemediationJob(BaseModel):
     edit_accuracy: float = 0.0
     edit_chars_changed: int = 0
     edit_chars_total: int = 0
+    catalog: CatalogChapter | None = None
+    catalog_chosen_at: str | None = None
 
     def to_doc(self) -> dict[str, object]:
         return self.model_dump(mode="json", by_alias=True)

@@ -1,4 +1,4 @@
-import { Alert, Button, Group, Paper, Select, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
+import { Alert, Button, Checkbox, Group, Paper, Select, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { CircleAlert, Upload } from 'lucide-react';
 import { useRef, useState } from 'react';
@@ -7,6 +7,8 @@ import { RemediationSteps } from '../components/RemediationSteps';
 import { useRemediationUpload } from '../hooks/useRemediationUpload';
 import { defaultBookTitle } from '../utils/bookTitle';
 import { useRole } from '@features/auth/store/useAuthStore';
+import { ChapterPicker } from '@features/jobs/components/ChapterPicker';
+import { useChapterPicker } from '@features/jobs/hooks/useChapterPicker';
 import { BookOrganiser, sortByName, type OrganiserItem } from '@shared/components/BookOrganiser';
 import { PageTitle } from '@shared/components/PageTitle';
 import { volunteerRole } from '@shared/utils/jwt';
@@ -52,6 +54,8 @@ function UploadForm() {
   const isBook = items.length >= 2;
   const bookFiles = items.map((item) => filesById[item.id]);
   const titleBlank = title.trim() === '';
+  const [mapping, setMapping] = useState(false);
+  const picker = useChapterPicker(isBook ? items : file ? [{ id: file.name, name: file.name }] : [], mapping);
 
   const clearBook = () => {
     setItems([]);
@@ -112,7 +116,7 @@ function UploadForm() {
   const handleUpload = async () => {
     if (!file) return;
     try {
-      await upload({ file, targetLanguage });
+      await upload({ file, targetLanguage, catalogs: picker.catalogs });
     } catch {
       return;
     }
@@ -124,7 +128,7 @@ function UploadForm() {
     if (titleBlank) return;
     const count = items.length;
     uploadBook(
-      { files: bookFiles, title: title.trim(), targetLanguage },
+      { files: bookFiles, title: title.trim(), targetLanguage, catalogs: picker.catalogs },
       {
         onSuccess: () => {
           clearBook();
@@ -216,6 +220,17 @@ function UploadForm() {
             </Alert>
           )}
         </>
+      )}
+
+      {(file || isBook) && (
+        <Stack gap="sm">
+          <Checkbox
+            label={t('chapters.enable')}
+            checked={mapping}
+            onChange={(e) => setMapping(e.currentTarget.checked)}
+          />
+          {mapping && <ChapterPicker picker={picker} />}
+        </Stack>
       )}
 
       <Group gap="md" align="flex-end">
