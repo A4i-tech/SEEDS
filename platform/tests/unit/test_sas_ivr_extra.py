@@ -477,18 +477,6 @@ class TestClassroomRepository:
         results = await repo.find_by_school("s1")
         assert len(results) == 2
 
-    @pytest.mark.asyncio
-    async def test_find_classrooms_by_teacher(self, db) -> None:
-        from app.models.requests.school_requests import ClassroomCreate
-        from app.repositories.classroom_repository import ClassroomRepository
-
-        repo = ClassroomRepository(db)
-        await repo.create(ClassroomCreate(name="Class X", school_id="s1", teacher="t1"))
-        await repo.create(ClassroomCreate(name="Class Y", school_id="s1", teacher="t2"))
-
-        results = await repo.find_by_teacher("t1")
-        assert len(results) == 1
-
 
 # ---------------------------------------------------------------------------
 # Repositories — IVR

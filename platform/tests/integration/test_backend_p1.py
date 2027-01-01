@@ -364,7 +364,7 @@ async def test_list_classes_by_school(client, mock_db):
     teacher = await _seed_teacher(mock_db, "+919999999996", "Test@1234")
     token = _teacher_token(teacher["_id"])
 
-    school_id = "testschool001"
+    school_id = "school001"
     # Seed classrooms
     await mock_db["classes"].insert_one({
         "school_id": school_id,
@@ -391,9 +391,13 @@ async def test_create_class(client, mock_db):
     teacher = await _seed_teacher(mock_db, "+919999999997", "Test@1234")
     token = _teacher_token(teacher["_id"])
 
+    student = await mock_db["users"].insert_one(
+        {"role": UserRole.STUDENT.value, "name": "Test Student", "school_id": "school001"}
+    )
+
     resp = await client.post(
         "/class",
-        json={"name": "New Class", "students": ["s1"], "leaders": [], "content_ids": []},
+        json={"name": "New Class", "students": [str(student.inserted_id)], "leaders": [], "content_ids": []},
         headers={"Authorization": f"Bearer {token}"},
     )
     assert resp.status_code == 200

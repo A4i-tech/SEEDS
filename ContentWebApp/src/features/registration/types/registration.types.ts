@@ -119,10 +119,43 @@ export const studentSchema = z.object({
 
 export type Student = z.infer<typeof studentSchema>;
 
+export const teacherClassSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  students: z.array(z.string()),
+  section: z.string(),
+  identity: z.object({ grade: z.number(), subject: z.string(), board: z.string(), medium: z.string() }).nullable(),
+});
+
+export type TeacherClass = z.infer<typeof teacherClassSchema>;
+
+export const classFormSchema = z
+  .object({
+    name: z.string().trim().min(1, 'registration.errors.nameRequired'),
+    grade: z.string(),
+    section: z.string(),
+    subject: z.string().trim(),
+    board: z.string().trim(),
+    medium: z.string().trim(),
+    students: z.array(z.string()).min(1, 'registration.errors.studentRequired'),
+  })
+  .refine(
+    ({ grade, subject, board, medium }) => {
+      const filled = [grade, subject, board, medium].filter(Boolean).length;
+      return filled === 0 || filled === 4;
+    },
+    { path: ['grade'], message: 'registration.errors.classIdentity' },
+  );
+
+export type ClassForm = z.infer<typeof classFormSchema>;
+
+export type TeacherClassSave = ClassForm & { id?: string };
+
 export const registrationKeys = {
   all: ['registration'] as const,
   students: ['registration', 'students'] as const,
   teachers: ['registration', 'teachers'] as const,
+  classes: (teacherId: string) => ['registration', 'classes', teacherId] as const,
   schools: ['registration', 'schools'] as const,
   volunteers: ['registration', 'volunteers'] as const,
   coAdmins: ['registration', 'coAdmins'] as const,

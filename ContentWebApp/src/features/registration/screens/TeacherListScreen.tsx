@@ -6,6 +6,7 @@ import type { DataTableColumn } from '@shared/components/DataTable';
 import { DataTable } from '@shared/components/DataTable';
 import { LoadError } from '@shared/components/LoadError';
 import { RowActions } from '@shared/components/RowActions';
+import { TeacherClassesModal } from '../components/TeacherClassesModal';
 import { TeacherFormModal } from '../components/TeacherFormModal';
 import { TransferModal } from '../components/TeacherTransferModal';
 import { useConfirmRemove } from '../hooks/useConfirmRemove';
@@ -30,8 +31,10 @@ export function TeacherListScreen() {
   const [registerOpened, { open: openRegister, close: closeRegister }] = useDisclosure();
   const [editingId, setEditingId] = useState('');
   const [transferringId, setTransferringId] = useState('');
+  const [classesId, setClassesId] = useState('');
   const editing = teachers.find((teacher) => teacher.id === editingId);
   const transferringTeacher = teachers.find((teacher) => teacher.id === transferringId);
+  const classesTeacher = teachers.find((teacher) => teacher.id === classesId);
 
   const rows = useMemo(() => sortRows(filterByName(teachers, query), sort, SORT_VALUES), [teachers, query, sort]);
 
@@ -87,6 +90,9 @@ export function TeacherListScreen() {
             <Anchor component="button" type="button" variant="rowAction" onClick={() => setEditingId(row.id)}>
               {t('registration.edit')}
             </Anchor>
+            <Anchor component="button" type="button" variant="rowAction" onClick={() => setClassesId(row.id)}>
+              {t('registration.classes')}
+            </Anchor>
             <Anchor component="button" type="button" variant="rowAction" onClick={() => setTransferringId(row.id)}>
               {t('registration.transfer')}
             </Anchor>
@@ -112,6 +118,7 @@ export function TeacherListScreen() {
       {transferringTeacher && (
         <TransferModal teacher={transferringTeacher} onClose={() => setTransferringId('')} />
       )}
+      {classesTeacher && <TeacherClassesModal teacher={classesTeacher} onClose={() => setClassesId('')} />}
     </Stack>
   );
 }

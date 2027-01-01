@@ -29,7 +29,7 @@ class ClassroomDetailResponse(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    id: str | None
+    id: str
     school_id: str
     name: str
     teacher: str
@@ -50,7 +50,7 @@ class ClassroomDetailResponse(BaseModel):
 class ClassroomResponse(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
-    id: str | None
+    id: str
     school_id: str
     name: str
     teacher: str

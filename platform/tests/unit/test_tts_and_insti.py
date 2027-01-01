@@ -730,7 +730,7 @@ class TestSchoolServiceAdditional:
         await svc.create_classroom(c1)
         await svc.create_classroom(c2)
 
-        result = await svc.list_classrooms_by_teacher("t1")
+        result = await svc.list_classrooms_by_teacher("t1", "s1")
         assert len(result) == 2
 
 

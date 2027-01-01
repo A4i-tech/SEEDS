@@ -30,13 +30,9 @@ class ClassroomRepository(BaseRepository):
     async def count_by_school(self, school_id: str) -> int:
         return await self._col.count_documents({"school_id": school_id})
 
-    async def find_by_teacher(self, teacher_id: str) -> list[Classroom]:
-        cursor = self._col.find({"teacher": teacher_id})
-        docs = await cursor.to_list(length=None)
-        return [Classroom.from_mongo(d) for d in docs]
-
     async def find_by_teacher_in_school(self, teacher_id: str, school_id: str) -> list[Classroom]:
-        cursor = self._col.find({"teacher": teacher_id, "school_id": school_id})
+        school_ids = [school_id, self._to_id(school_id)]
+        cursor = self._col.find({"teacher": teacher_id, "school_id": {"$in": school_ids}})
         docs = await cursor.to_list(length=None)
         return [Classroom.from_mongo(d) for d in docs]
 

@@ -11,7 +11,6 @@ from app.models.requests.school_requests import ClassroomUpsertRequest
 from app.models.responses.classroom import ClassroomDetailResponse, ClassroomResponse
 from app.models.responses.login import MessageResponse
 from app.platform.auth.dependencies import require_school_role
-from app.platform.error_handling import ForbiddenError
 from app.services.school_service import SchoolService, get_school_service
 
 logger = logging.getLogger(__name__)
@@ -28,8 +27,8 @@ async def list_classes(
     service: SchoolService = Depends(get_school_service),
 ) -> list[ClassroomResponse]:
     # Legacy classRouter.js only filters by req.userId — no school_id param
-    teacher_id = current_user.get("sub", "")
-    classrooms = await service.list_classrooms_by_teacher(teacher_id)
+    teacher_id = current_user["sub"]
+    classrooms = await service.list_classrooms_by_teacher(teacher_id, current_user["school_id"])
     return [ClassroomResponse.from_domain(c) for c in classrooms]
 
 
@@ -39,10 +38,7 @@ async def get_class(
     current_user: dict[str, Any] = Depends(_require_class_access),
     service: SchoolService = Depends(get_school_service),
 ) -> ClassroomDetailResponse:
-    detail = await service.get_classroom_detail(class_id)
-    if detail.teacher != current_user["sub"]:
-        raise ForbiddenError("not classroom owner")
-    return detail
+    return await service.get_classroom_detail(class_id, current_user["sub"], current_user["school_id"])
 
 
 @router.post("", summary="Create or update a class", status_code=status.HTTP_200_OK)
@@ -51,7 +47,7 @@ async def upsert_class(
     current_user: dict[str, Any] = Depends(_require_class_access),
     service: SchoolService = Depends(get_school_service),
 ) -> ClassroomResponse:
-    teacher_id = current_user.get("sub", "")
+    teacher_id = current_user["sub"]
     school_id = current_user["school_id"]
     classroom = await service.upsert_classroom(body, teacher_id, school_id)
 
@@ -64,5 +60,5 @@ async def delete_class(
     current_user: dict[str, Any] = Depends(_require_class_access),
     service: SchoolService = Depends(get_school_service),
 ) -> MessageResponse:
-    await service.delete_classroom(class_id)
+    await service.delete_classroom(class_id, current_user["sub"], current_user["school_id"])
     return MessageResponse(message="Class deleted successfully")

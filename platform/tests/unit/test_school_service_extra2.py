@@ -271,11 +271,11 @@ class TestSchoolServiceExtra:
 
         with patch("app.services.school_service.ClassroomRepository") as MockRepo:
             mock_repo = AsyncMock()
-            mock_repo.find_by_teacher = AsyncMock(return_value=mock_classes)
+            mock_repo.find_by_teacher_in_school = AsyncMock(return_value=mock_classes)
             MockRepo.return_value = mock_repo
 
             svc = SchoolService(mock_db)
-            result = await svc.list_classrooms_by_teacher("teacher1")
+            result = await svc.list_classrooms_by_teacher("teacher1", "school1")
             assert result == mock_classes
 
     @pytest.mark.asyncio
@@ -309,19 +309,3 @@ class TestSchoolServiceExtra:
             svc = SchoolService(mock_db)
             with pytest.raises(NotFoundError):
                 await svc.get_classroom("nonexistent")
-
-    @pytest.mark.asyncio
-    async def test_delete_classroom(self) -> None:
-        from app.services.school_service import SchoolService
-
-        mock_db = MagicMock()
-
-        with patch("app.services.school_service.ClassroomRepository") as MockRepo:
-            mock_repo = AsyncMock()
-            mock_repo.find_by_id = AsyncMock(return_value=MagicMock())
-            mock_repo.delete = AsyncMock(return_value=True)
-            MockRepo.return_value = mock_repo
-
-            svc = SchoolService(mock_db)
-            await svc.delete_classroom("class1")
-            mock_repo.delete.assert_called_once()

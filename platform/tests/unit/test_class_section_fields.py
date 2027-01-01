@@ -60,8 +60,15 @@ def test_response_exposes_section_id_and_fields():
     assert r.section == "B"
 
 
-async def test_partial_update_keeps_fields_that_were_not_sent():
+async def _db_with_students():
     db = AsyncMongoMockClient()["test_seeds"]
+    for user_id in ("a", "b"):
+        await db["users"].insert_one({"_id": user_id, "name": user_id, "role": "student", "school_id": "s1"})
+    return db
+
+
+async def test_partial_update_keeps_fields_that_were_not_sent():
+    db = await _db_with_students()
     service = SchoolService(db)
     created = await service.upsert_classroom(
         ClassroomUpsertRequest(
@@ -88,7 +95,7 @@ IDENTITY = {"grade": 8, "subject": "maths", "board": "CBSE", "medium": "english"
 
 
 async def test_teacher_can_clear_the_class_identity():
-    service = SchoolService(AsyncMongoMockClient()["test_seeds"])
+    service = SchoolService(await _db_with_students())
     created = await service.upsert_classroom(
         ClassroomUpsertRequest(name="g1", students=["a"], identity=IDENTITY), "t1", "s1"
     )
@@ -101,7 +108,7 @@ async def test_teacher_can_clear_the_class_identity():
 
 
 async def test_second_class_with_the_same_section_is_refused():
-    service = SchoolService(AsyncMongoMockClient()["test_seeds"])
+    service = SchoolService(await _db_with_students())
     await service.upsert_classroom(ClassroomUpsertRequest(name="g1", students=["a"], identity=IDENTITY), "t1", "s1")
 
     with pytest.raises(AppError) as exc:
@@ -122,7 +129,7 @@ def test_partial_class_identity_and_null_section_are_refused(sent):
 
 
 async def test_section_id_stays_after_an_edit_and_is_never_shared():
-    service = SchoolService(AsyncMongoMockClient()["test_seeds"])
+    service = SchoolService(await _db_with_students())
     first = await service.upsert_classroom(
         ClassroomUpsertRequest(name="g1", students=["a"], identity=IDENTITY), "t1", "s1"
     )
@@ -137,7 +144,7 @@ async def test_section_id_stays_after_an_edit_and_is_never_shared():
 
 
 async def test_stored_class_without_subject_does_not_block_a_save():
-    db = AsyncMongoMockClient()["test_seeds"]
+    db = await _db_with_students()
     await db["classes"].insert_one({"school_id": "s1", "name": "old", "teacher": "t1", "grade": 8})
 
     saved = await SchoolService(db).upsert_classroom(

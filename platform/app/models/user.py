@@ -55,6 +55,9 @@ class UserRole(StrEnum):
     TEXTBOOK_REMEDIATION_VOLUNTEER = "textbook_remediation_volunteer"
 
 
+TEACHING_ROLES = (UserRole.TEACHER, UserRole.CONTENT_CREATOR)
+
+
 class TimetableSlot(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
 

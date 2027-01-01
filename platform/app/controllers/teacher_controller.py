@@ -10,7 +10,9 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import AwareDatetime
 
+from app.models.requests.school_requests import ClassroomUpsertRequest
 from app.models.requests.user_requests import TeacherUpdateRequest, TimetableSlotRequest
+from app.models.responses.classroom import ClassroomResponse
 from app.models.responses.login import MessageResponse
 from app.models.responses.teacher_schedule import (
     ClassProfileResponse,
@@ -18,10 +20,11 @@ from app.models.responses.teacher_schedule import (
     TimetableResponse,
 )
 from app.models.responses.user import UserPublicResponse
-from app.platform.auth.dependencies import require_role, require_teacher
+from app.platform.auth.dependencies import require_role, require_school_role, require_teacher
 from app.platform.auth.hashing import hash_password
 from app.platform.error_handling import AppError
 from app.platform.settings import get_settings
+from app.services.school_service import SchoolService, get_school_service
 from app.services.teacher_schedule_service import (
     TeacherScheduleService,
     get_teacher_schedule_service,
@@ -32,6 +35,8 @@ logger = logging.getLogger(__name__)
 _IST = ZoneInfo("Asia/Kolkata")
 
 router = APIRouter(prefix="/teacher", tags=["Teachers"])
+
+_require_school_admin = require_school_role("school_admin")
 
 
 @router.get("/teachers", summary="List teachers in admin's school", status_code=status.HTTP_200_OK)
@@ -133,3 +138,30 @@ async def delete_teacher(
     caller_school = current_user.get("school_id", "")
     await service.delete_teacher(teacher_id, caller_school)
     return MessageResponse(message="Teacher deleted successfully")
+
+
+@router.get(
+    "/{teacher_id}/classes", summary="List classes of a teacher (school_admin only)", status_code=status.HTTP_200_OK
+)
+async def list_teacher_classes(
+    teacher_id: str,
+    current_user: dict[str, Any] = Depends(_require_school_admin),
+    service: SchoolService = Depends(get_school_service),
+) -> list[ClassroomResponse]:
+    classrooms = await service.list_classrooms_by_school_teacher(teacher_id, current_user["school_id"])
+    return [ClassroomResponse.from_domain(c) for c in classrooms]
+
+
+@router.post(
+    "/{teacher_id}/classes",
+    summary="Create or update a class of a teacher (school_admin only)",
+    status_code=status.HTTP_200_OK,
+)
+async def upsert_teacher_class(
+    teacher_id: str,
+    body: ClassroomUpsertRequest,
+    current_user: dict[str, Any] = Depends(_require_school_admin),
+    service: SchoolService = Depends(get_school_service),
+) -> ClassroomResponse:
+    classroom = await service.upsert_classroom_for_school_teacher(body, teacher_id, current_user["school_id"])
+    return ClassroomResponse.from_domain(classroom)
