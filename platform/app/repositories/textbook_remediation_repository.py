@@ -14,6 +14,7 @@ from pymongo.asynchronous.database import AsyncDatabase
 from app.models.remediation_job import (
     AUTO_LANGUAGES,
     ArtifactName,
+    CatalogChapter,
     JobMetrics,
     JobModels,
     JobProgress,
@@ -91,6 +92,25 @@ class TextbookRemediationRepository:
             query["assigned_to"] = assigned_to
         docs = await self._col.find(query, {"draft_remediated_md": 0}).sort("created_at", -1).to_list(length=limit)
         return self._parse(docs)
+
+    async def get_any_tenant(self, job_id: str) -> RemediationJob | None:
+        doc = await self._col.find_one({"_id": _oid(job_id), "deleted_at": None})
+        return RemediationJob.from_doc(doc) if doc else None
+
+    async def list_mapped(self, tenant_id: str | None = None, *, deleted: bool = False) -> list[RemediationJob]:
+        query: dict[str, object] = {"catalog": {"$ne": None}, "deleted_at": {"$ne": None} if deleted else None}
+        if tenant_id is not None:
+            query["tenant_id"] = tenant_id
+        return self._parse(await self._col.find(query, {"draft_remediated_md": 0}).to_list(length=None))
+
+    async def set_catalog(self, job_id: str, catalog: CatalogChapter, *, keep_choice: bool) -> RemediationJob | None:
+        update: dict[str, object] = {"catalog": catalog.model_dump(by_alias=True)}
+        if not keep_choice:
+            update["catalog_chosen_at"] = None
+        return await self._update(job_id, update)
+
+    async def set_chosen(self, job_id: str) -> RemediationJob | None:
+        return await self._update(job_id, {"catalog_chosen_at": datetime.now(UTC).isoformat()})
 
     @staticmethod
     def _parse(docs: list[dict[str, object]]) -> list[RemediationJob]:

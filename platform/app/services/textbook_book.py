@@ -79,13 +79,6 @@ class TextbookBookService:
         }
         return [found[i] for i in book.job_ids if i in found]
 
-    async def _chapter_markdown(self, job: RemediationJob) -> str:
-        if job.draft_remediated_md is not None:
-            return job.draft_remediated_md
-
-        data, _ = await self._remediation.artifact_bytes(job, ArtifactName.REMEDIATED)
-        return data.decode("utf-8")
-
     async def create_book(
         self, tenant_id: str, payload: CreateBookRequest, files: list[UploadFile]
     ) -> CreateBookResponse:
@@ -156,7 +149,7 @@ class TextbookBookService:
             urls: dict[str, str] = {}
 
             with tempfile.TemporaryDirectory() as tmp:
-                parts = [await self._remediation.fetch_images(c, await self._chapter_markdown(c), Path(tmp)) for c in children]
+                parts = [await self._remediation.fetch_images(c, await self._remediation.markdown(c), Path(tmp)) for c in children]
 
                 out_docx, out_tex, out_pdf = await asyncio.to_thread(self._remediation.compile_verified, "\n\n".join(parts), Path(tmp))
                 container = get_settings().blob_container

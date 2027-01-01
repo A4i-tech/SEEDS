@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import re
 import tempfile
+import unicodedata
 from collections.abc import AsyncIterator
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from bson import ObjectId
@@ -18,14 +21,22 @@ from app.models.remediation_job import (
     IMAGE_CONTENT_TYPES,
     STAGES,
     ArtifactName,
+    CatalogChapter,
     JobStatus,
     RemediationJob,
     artifact_filename,
 )
 from app.models.requests.textbook_requests import CreateJobRequest
 from app.models.responses.remediation import (
+    AlternativeJob,
+    AlternativesResponse,
+    CompareBlock,
+    CompareResponse,
     CreateRemediationJobResponse,
     DiagramResponse,
+    ExportChapterResponse,
+    ExportItem,
+    ExportListResponse,
     FindingsPageResponse,
     FlaggedItemResponse,
     RemediationJobResponse,
@@ -53,6 +64,21 @@ _TERMINAL: tuple[JobStatus, ...] = (
     JobStatus.FAILED,
 )
 _IMAGE_REF = re.compile(r'\]\(images/([^)\s"]+)')
+
+
+def _chosen_id(jobs: list[RemediationJob], key: str) -> str | None:
+    marked = [j for j in jobs if j.catalog.key == key and j.catalog_chosen_at]
+    return max(marked, key=lambda j: j.catalog_chosen_at).job_id if marked else None
+
+
+def _revision(job: RemediationJob) -> str:
+    parts = f"{job.verified_at}|{job.catalog_chosen_at}|{job.catalog.model_dump_json()}"
+    return hashlib.sha256(parts.encode()).hexdigest()
+
+
+def _blocks(text: str) -> tuple[list[str], list[str]]:
+    blocks = [b.strip() for b in re.split(r"\n\s*\n", text) if b.strip()]
+    return blocks, [" ".join(unicodedata.normalize("NFC", b).split()) for b in blocks]
 
 
 class TextbookRemediationService:
@@ -90,6 +116,8 @@ class TextbookRemediationService:
             source_page_count=job.source_page_count,
             book_id=job.book_id,
             edit_accuracy=job.edit_accuracy,
+            catalog=job.catalog,
+            catalog_chosen_at=job.catalog_chosen_at,
         )
 
     @staticmethod
@@ -335,6 +363,106 @@ class TextbookRemediationService:
         # One folder per job, so figures of two chapters can never share a file name.
         return _IMAGE_REF.sub(lambda m: f"](images/{job.job_id}/{Path(m.group(1)).name}", markdown)
 
+    async def markdown(self, job: RemediationJob) -> str:
+        if job.draft_remediated_md is not None:
+            return job.draft_remediated_md
+
+        data, _ = await self.artifact_bytes(job, ArtifactName.REMEDIATED)
+        return data.decode("utf-8")
+
+    async def _choose_if_first(self, job: RemediationJob) -> RemediationJob:
+        if job.catalog is None or job.status != JobStatus.VERIFIED:
+            return job
+
+        if _chosen_id(await self._repo.list_mapped(job.tenant_id), job.catalog.key) is not None:
+            return job
+
+        return await self._repo.set_chosen(job.job_id)
+
+    async def set_catalog(
+        self, user: dict[str, object], job_id: str, catalog: CatalogChapter
+    ) -> RemediationJobResponse:
+        job = await self.require_job(user, job_id)
+        keep_choice = job.catalog is not None and job.catalog.key == catalog.key
+        updated = await self._repo.set_catalog(job.job_id, catalog, keep_choice=keep_choice)
+        return self.serialize_job(await self._choose_if_first(updated))
+
+    async def choose(self, user: dict[str, object], job_id: str) -> RemediationJobResponse:
+        job = await self.require_job(user, job_id)
+
+        if job.catalog is None or job.status != JobStatus.VERIFIED:
+            raise AppError("CONFLICT", "Set the chapter and verify this document, then choose it again.", 409)
+
+        return self.serialize_job(await self._repo.set_chosen(job.job_id))
+
+    async def alternatives(self, user: dict[str, object], job_id: str) -> AlternativesResponse:
+        job = await self.require_job(user, job_id)
+        siblings, chosen = [job], None
+
+        if job.catalog is not None:
+            mapped = await self._repo.list_mapped(job.tenant_id)
+            siblings = [j for j in mapped if j.catalog.key == job.catalog.key]
+            chosen = _chosen_id(mapped, job.catalog.key)
+
+        return AlternativesResponse(items=[
+            AlternativeJob(
+                job_id=j.job_id, title=j.title, source_name=j.source_name, status=j.status,
+                verified_at=j.verified_at, chosen=j.job_id == chosen,
+            )
+            for j in siblings
+        ])
+
+    async def compare(self, user: dict[str, object], job_id: str, other_id: str) -> CompareResponse:
+        job = await self.require_job(user, job_id)
+        other = await self.require_job(user, other_id)
+
+        if job.catalog is None or other.catalog is None or job.catalog.key != other.catalog.key:
+            raise AppError(
+                "CONFLICT", "These documents are not for the same chapter. Set the same chapter on both, then compare.", 409
+            )
+
+        left, left_norm = _blocks(await self.markdown(job))
+        right, right_norm = _blocks(await self.markdown(other))
+        opcodes = SequenceMatcher(None, left_norm, right_norm, autojunk=False).get_opcodes()
+
+        return CompareResponse(
+            blocks=[CompareBlock(op=op, left=left[i1:i2], right=right[j1:j2]) for op, i1, i2, j1, j2 in opcodes]
+        )
+
+    async def export_list(self) -> ExportListResponse:
+        mapped = await self._repo.list_mapped()
+        tenants: dict[str, list[RemediationJob]] = {}
+
+        for job in mapped:
+            tenants.setdefault(job.tenant_id, []).append(job)
+
+        return ExportListResponse(
+            items=[
+                ExportItem(
+                    job_id=j.job_id, tenant_id=j.tenant_id, key=j.catalog.key, revision=_revision(j),
+                    ingest=j.status == JobStatus.VERIFIED and _chosen_id(tenants[j.tenant_id], j.catalog.key) == j.job_id,
+                )
+                for j in mapped
+            ],
+            deleted=[j.job_id for j in await self._repo.list_mapped(deleted=True)],
+        )
+
+    async def export_chapter(self, job_id: str) -> ExportChapterResponse:
+        job = await self._repo.get_any_tenant(job_id)
+
+        if job is None or job.catalog is None:
+            raise NotFoundError("Remediation job", job_id)
+
+        chosen = _chosen_id(await self._repo.list_mapped(job.tenant_id), job.catalog.key)
+
+        if job.status != JobStatus.VERIFIED or chosen != job.job_id:
+            raise AppError("CONFLICT", "This job is not the verified, chosen job. Read the chapter list again.", 409)
+
+        return ExportChapterResponse(
+            job_id=job.job_id, tenant_id=job.tenant_id, revision=_revision(job), verified_by=job.verified_by,
+            catalog=job.catalog, text=await self.markdown(job),
+        )
+
     async def verify_job(
         self, job: RemediationJob, *, title: str, verified_by: str, edited_by: str
     ) -> RemediationJob:
@@ -394,7 +522,7 @@ class TextbookRemediationService:
                 edit_diff_pairs(previous_md, job.draft_remediated_md), accuracy,
             )
 
-        return updated
+        return await self._choose_if_first(updated)
 
     async def verify(self, user: dict[str, object], job_id: str, title: str) -> RemediationJobResponse:
         job = await self.require_job(user, job_id)

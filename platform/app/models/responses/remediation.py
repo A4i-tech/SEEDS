@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel
 
 from app.models.remediation_job import (
     ArtifactName,
+    CatalogChapter,
     JobMetrics,
     JobModels,
     JobProgress,
@@ -39,6 +42,8 @@ class RemediationJobResponse(BaseModel):
     source_page_count: int | None
     book_id: str
     edit_accuracy: float
+    catalog: CatalogChapter | None
+    catalog_chosen_at: str | None
 
 
 class BookResponse(BaseModel):
@@ -100,3 +105,48 @@ class FindingsPageResponse(BaseModel):
     total: int
     offset: int
     has_more: bool
+
+
+class AlternativeJob(BaseModel):
+    job_id: str
+    title: str | None
+    source_name: str
+    status: JobStatus
+    verified_at: str | None
+    chosen: bool
+
+
+class AlternativesResponse(BaseModel):
+    items: list[AlternativeJob]
+
+
+class CompareBlock(BaseModel):
+    op: Literal["equal", "replace", "delete", "insert"]
+    left: list[str]
+    right: list[str]
+
+
+class CompareResponse(BaseModel):
+    blocks: list[CompareBlock]
+
+
+class ExportItem(BaseModel):
+    job_id: str
+    tenant_id: str
+    key: str
+    revision: str
+    ingest: bool
+
+
+class ExportListResponse(BaseModel):
+    items: list[ExportItem]
+    deleted: list[str]
+
+
+class ExportChapterResponse(BaseModel):
+    job_id: str
+    tenant_id: str
+    revision: str
+    verified_by: str
+    catalog: CatalogChapter
+    text: str

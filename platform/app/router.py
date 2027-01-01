@@ -23,6 +23,7 @@ from app.controllers import (
     content_controller,
     device_push_controller,
     glossary_controller,
+    internal_remediation_controller,
     ivr_controller,
     # Other
     ivr_structure_controller,
@@ -82,6 +83,7 @@ api_router.include_router(content_aggregator_controller.router)
 api_router.include_router(device_push_controller.router)
 api_router.include_router(textbook_remediation_controller.router)
 api_router.include_router(textbook_book_controller.router)
+api_router.include_router(internal_remediation_controller.router)
 api_router.include_router(translation_controller.router)
 api_router.include_router(onboarding_controller.router)
 api_router.include_router(glossary_controller.router)

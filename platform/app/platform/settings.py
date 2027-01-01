@@ -185,6 +185,10 @@ class Settings(BaseSettings):
 
     ws_control_secret: str = Field(default="", repr=False)
 
+    pedagogy_url: str = ""
+    pedagogy_token: str = Field(default="", repr=False)
+    pedagogy_export_token: str = Field(default="", repr=False)
+
     feature_ph: str = ""
 
     subodha_base_url: str = "https://subodha-lms.visionempowertrust.org"
